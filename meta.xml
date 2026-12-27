@@ -1,0 +1,178 @@
+<meta>
+	<info type="script" name="dgs" description="thisdp's directx graphic user interface system" author="thisdp" version="4.0" />
+
+	<file src="shader/G2RoundedRectangle.fx" />
+	<file src="shader/RoundedRectangle.fx" />
+
+	<!-- 插件引用的 shader / 网页资源（纯下载，非脚本）：
+	     BlurBox/Gradient 用 dxCreateShader 加载 .fx，Media/PasteHandler 用
+	     CEF 浏览器加载 .html。缺失时 fileExists 静默失败、功能打折。 -->
+	<file src="plugin/BlurBox/blurBox.fx" />
+	<file src="plugin/Gradient/gradient.fx" />
+	<file src="html/media.html" />
+	<file src="pasteHandler/pasteHandler.html" />
+
+	<!-- ══════════════════════════════════════════════════════════════════════
+	     引导层 (BOOTSTRAP)
+	     ══════════════════════════════════════════════════════════════════════
+
+	     只有这一层用 <script> 直接执行。它们会立即运行，因此【不能使用任何宏】，
+	     因为此时宏预处理器要么还没加载，要么还没轮到它们。
+
+	     其余所有文件一律在 dgsComponents.xml 里声明，由 bootloader.lua
+	     统一经 macroReplace + loadstring 加载。
+
+	     加载顺序：
+	       preprocessor → utils(定义颜色宏) → classlib(定义 class) → bootloader
+	         └→ bootloader 读 dgsComponents.xml，按序加载全部其余文件
+
+	     新增文件请改 dgsComponents.xml（执行顺序），并同步下面的下载清单。
+	     ══════════════════════════════════════════════════════════════════════ -->
+	<script src="preprocessor/preprocessor.lua" type="client" />   <!-- define / macroReplace -->
+	<script src="utils/utils.lua" type="client" />                 <!-- 全局状态表 + ID生成器 + 颜色宏定义 -->
+	<script src="utils/table.lua" type="client" />                 <!-- table.find 等扩展 -->
+	<script src="utils/string.lua" type="client" />
+	<script src="utils/math.lua" type="client" />                  <!-- math.clamp 等 -->
+	<script src="utils/color.lua" type="client" />
+<script src="utils/cssUtils.lua" type="client" />
+	<script src="core/functions/classlib.lua" type="client" />      <!-- class "X" { extends = {...} } -->
+
+	<!-- ══════════════════════════════════════════════════════════════════════
+	     下载清单 (DOWNLOAD MANIFEST)
+	     ══════════════════════════════════════════════════════════════════════
+
+	     MTA 只会把 meta.xml 里列出的文件下载到客户端。bootloader 用 fileOpen
+	     读取这些文件，所以【每一个文件都必须在这里出现一次】。
+
+	     这里只负责"能不能下载到"，"按什么顺序执行"由 dgsComponents.xml 决定。
+	     两份清单必须保持一致 —— 新增文件时两边都要加。
+
+	     写错的后果：
+	       · 只写进 dgsComponents.xml → bootloader 的 assert(fileExists) 直接报错
+	       · 只写进 meta.xml          → 文件下载了但永不执行（静默失效）
+	     ══════════════════════════════════════════════════════════════════════ -->
+	<!--DGS Component Start-->
+	<!-- L0 宏定义 -->
+	<file src="core/functions/macroDefs.lua" fileType="script" />
+
+	<!-- L1 通用底层 -->
+	<file src="core/functions/function.lua" fileType="script" />
+	<file src="core/functions/drawable.lua" fileType="script" />
+	<file src="core/functions/property.lua" fileType="script" />
+	<file src="core/functions/dimensionManager.lua" fileType="script" />
+	<file src="core/functions/rtCacheManager.lua" fileType="script" />
+	<file src="core/functions/textCache.lua" fileType="script" />
+	<file src="core/functions/shadowSpec.lua" fileType="script" />
+	<file src="core/functions/blur.lua" fileType="script" />
+	<file src="core/functions/elementShadow.lua" fileType="script" />
+	<file src="shader/blur.fx" />
+	<file src="shader/blurBox.fx" />
+    <file src="shader/probe.fx" />
+    
+    
+	<file src="utils/events.lua" fileType="script" />
+	<file src="core/functions/translation.lua" fileType="script" />
+	<file src="core/functions/plugin.lua" fileType="script" />
+
+	<!-- L2 工具 -->
+	<file src="utils/dxutils.lua" fileType="script" />
+	<file src="utils/utility.lua" fileType="script" />
+	<file src="utils/dgsHTMLLoader.lua" fileType="script" />
+	<file src="utils/dgsTextUtils.lua" fileType="script" />
+	<file src="utils/dgsArabicUtils.lua" fileType="script" />
+	<file src="utils/qrcodegen.lua" fileType="script" />
+	<file src="core/functions/customCursor.lua" fileType="script" />
+
+	<!-- L3 元素基类 -->
+	<file src="core/elements/dgsElement.lua" fileType="script" />
+	<file src="core/elements/dgsElement2D.lua" fileType="script" />
+	<file src="core/elements/text.lua" fileType="script"/>
+
+	<!-- L4 基础显示组件 -->
+	<file src="core/elements/dgsWindow.lua" fileType="script" />
+	<file src="core/elements/dgsButton.lua" fileType="script" />
+	<file src="core/elements/dgsLabel.lua" fileType="script" />
+	<file src="core/elements/dgsImage.lua" fileType="script" />
+	<file src="core/elements/dgsLine.lua" fileType="script" />
+
+	<!-- L4 表单控件 -->
+	<file src="core/elements/dgsCheckBox.lua" fileType="script" />
+	<file src="core/elements/dgsRadioButton.lua" fileType="script" />
+	<file src="core/elements/dgsSwitchButton.lua" fileType="script" />
+	<file src="core/elements/dgsProgressBar.lua" fileType="script" />
+	<file src="core/elements/dgsEdit.lua" fileType="script" />
+	<file src="core/elements/dgsMemo.lua" fileType="script" />
+	<file src="core/elements/dgsComboBox.lua" fileType="script" />
+	<file src="core/elements/dgsSelector.lua" fileType="script" />
+
+	<!-- L4 导航组件 -->
+	<file src="core/elements/dgsScrollBar.lua" fileType="script" />
+	<file src="core/elements/dgsScrollPane.lua" fileType="script" />
+	<file src="core/elements/dgsTabPanel.lua" fileType="script" />
+	<file src="core/elements/dgsMenu.lua" fileType="script" />
+
+	<!-- L4 数据展示 -->
+	<file src="core/elements/dgsTable.lua" fileType="script" />
+	<file src="core/elements/dgsGridView.lua" fileType="script" />
+	<file src="core/elements/dgsDetectArea.lua" fileType="script" />
+	<file src="core/elements/dgsLayout.lua" fileType="script" />
+	<file src="core/elements/dgsBrowser.lua" fileType="script" />
+
+	<!-- L4 特效与渲染（核心） -->
+	<file src="core/elements/dgsEffectView.lua" fileType="script" />
+	<file src="core/elements/dgsCustomRenderer.lua" fileType="script" />
+
+	<!-- L4 3D 组件 -->
+	<file src="core/elements/dgs3DInterface.lua" fileType="script" />
+	<file src="core/elements/dgs3DText.lua" fileType="script" />
+	<file src="core/elements/dgs3DImage.lua" fileType="script" />
+	<file src="core/elements/dgs3DLine.lua" fileType="script" />
+
+	<!-- L4 插件（老版 plugin/ 清单，与 core/ 分离） -->
+	<file src="plugin/dgsCircle.lua" fileType="script" />
+	<file src="plugin/dgsRoundedRect.lua" fileType="script" />
+	<file src="plugin/dgsQuadrilateral.lua" fileType="script" />
+	<file src="plugin/dgsNineSlice.lua" fileType="script" />
+	<file src="plugin/dgsBlurBox.lua" fileType="script" />
+	<file src="plugin/dgsGradient.lua" fileType="script" />
+	<file src="plugin/dgsMask.lua" fileType="script" />
+	<file src="plugin/dgsDynamicShader.lua" fileType="script" />
+	<file src="plugin/dgsSVG.lua" fileType="script" />
+	<file src="plugin/dgsEffect3D.lua" fileType="script" />
+	<file src="plugin/dgsRemoteImage.lua" fileType="script" />
+	<file src="plugin/dgsQRCode.lua" fileType="script" />
+	<file src="plugin/dgsLabelBlurEffect.lua" fileType="script" />
+	<file src="plugin/dgsObjPrevSupport.lua" fileType="script" />
+	<file src="plugin/dgsCmd.lua" fileType="script" />
+	<file src="plugin/dgsGIF.lua" fileType="script" />
+	<file src="plugin/dgsChart.lua" fileType="script" />
+	<file src="plugin/dgsCanvas.lua" fileType="script" />
+	<file src="plugin/dgsColorPicker.lua" fileType="script" />
+	<file src="plugin/dgsTooltip.lua" fileType="script" />
+	<file src="plugin/dgsSmartFont.lua" fileType="script" />
+	<file src="plugin/dgsPasteHandler.lua" fileType="script" />
+	<file src="plugin/dgsScreenSource.lua" fileType="script" />
+	<file src="plugin/dgsMedia.lua" fileType="script" />
+
+	<!-- L5 主程序（必须最后） -->
+	<file src="main.lua" fileType="script" />
+
+	<!-- L6 测试（开发期） -->
+	<file src="tests/example_richtext.lua" fileType="script" />
+	<file src="utils/dgs4_test.lua" fileType="script" />
+
+	<!-- 执行清单本身也必须下载 -->
+	<file src="dgsComponents.xml" />
+	<!--DGS Component End-->
+
+	<script src="bootloader.lua" type="client" />
+
+	<min_mta_version client="1.6.0-9.21938" server="1.6.0-9.21938" />
+	<aclrequest>
+		<right name="function.fetchRemote" access="true" />
+		<right name="function.loadstring" access="true" />
+		<right name="general.ModifyOtherObjects" access="true" />
+	</aclrequest>
+	<export function="dgs4TestSnapshot" type="client" />
+	<download_priority_group>999</download_priority_group>
+</meta>

@@ -1,0 +1,166 @@
+<dgs>
+	<!-- ══════════════════════════════════════════════════════════════════════
+	     执行清单 (EXECUTION MANIFEST)
+	     ══════════════════════════════════════════════════════════════════════
+
+	     由 bootloader.lua 读取。每个条目都会：
+	       读取源文件 → macroReplace(宏展开) → loadstring → 立即执行
+
+	     与 meta.xml 的分工：
+	       meta.xml            → 文件【能不能下载到】客户端
+	       dgsComponents.xml   → 文件【按什么顺序执行】+ 是否使用宏
+	     新增文件时两份清单都要加。本文件里的每个 src 都必须在 meta.xml 的
+	     下载清单里出现过，否则 bootloader 的 assert(fileExists) 会报错。
+
+	     wake="函数名" 的条目：不立即加载，而是在该函数首次被调用时才加载。
+	     用于低频组件（避免启动时解析全部代码）。
+	     ══════════════════════════════════════════════════════════════════════ -->
+
+	<!-- ═══ L0 宏定义（必须最先，其余文件都依赖这些宏）═══ -->
+	<script src="core/functions/macroDefs.lua" />
+
+	<!-- ═══ L1 通用底层 ═══
+	     function.lua        类型识别 + 断言宏 + 严格句柄解析
+	                         （其它文件用 dgsAsrt 等宏的前提）
+	     drawable            可绘制对象解析 + 插件绘制注册表
+	                         （dgsDrawImage 等分发的前置，dxutils 依赖它）
+	     property            类型与属性系统：类型描述对象 / 运行时继承链 /
+	                         统一 get-set 管线 / 属性校验。各元素的 schema
+	                         与类定义同文件声明，见 core/elements/*.lua 末尾。
+	     dimensionManager    根元素表 / 脏列表 / 树遍历
+	     rtCacheManager      分层 RenderTarget 缓存（用 grtc* 宏，必须走宏预处理器）
+	     events              事件表 + 句柄解析（DGS 实例 ↔ MTA Element） -->
+	<script src="core/functions/function.lua" />
+	<script src="core/functions/drawable.lua" />
+	<script src="core/functions/property.lua" />
+	<script src="core/functions/dimensionManager.lua" />
+	<script src="core/functions/rtCacheManager.lua" />
+	<script src="core/functions/textCache.lua" />
+	<script src="core/functions/shadowSpec.lua" />
+	<script src="core/functions/blur.lua" />
+	<script src="core/functions/elementShadow.lua" />
+	<script src="utils/events.lua" />
+<script src="core/functions/translation.lua" />
+<script src="core/functions/plugin.lua" />
+
+	<!-- ═══ L2 工具层 ═══
+	     注意 dgsTextUtils 使用 getR/getG/getB/getA 颜色宏，
+	     因此它必须在这里（会被宏展开），不能放回 meta.xml 的引导层。 -->
+	<script src="utils/dxutils.lua" />
+	<script src="utils/utility.lua" />
+	<script src="utils/dgsHTMLLoader.lua" />
+	<script src="utils/dgsTextUtils.lua" />
+	<script src="utils/dgsArabicUtils.lua" />
+	<!-- 纯 Lua QR 生成器（无位运算，dgsQRCode 本地生成依赖） -->
+	<script src="utils/qrcodegen.lua" />
+	<!-- 全局光标服务（customCursor，非 class，维护 CursorData 状态 + API） -->
+	<script src="core/functions/customCursor.lua" />
+
+	<!-- ═══ L3 元素基类 ═══
+	     继承链：dgsElement → dgsElement2D → 具体元素
+	     text.lua 提供 dgsSegment/dgsTextSegment/dgsImageSegment/dgsRichText 等 -->
+	<script src="core/elements/dgsElement.lua" />
+	<script src="core/elements/dgsElement2D.lua" />
+	<script src="core/elements/text.lua" />
+
+	<!-- ═══ L4 基础显示组件 ═══
+	     wake="dgsWindow"：窗口按需加载，首次调用 dgsWindow() 时才解析本文件 -->
+	<script src="core/elements/dgsWindow.lua" wake="dgsWindow" />
+	<script src="core/elements/dgsButton.lua"  wake="dgsButton"/>
+	<script src="core/elements/dgsLabel.lua"  wake="dgsLabel"/>
+	<script src="core/elements/dgsImage.lua" wake="dgsImage" />
+	<script src="core/elements/dgsLine.lua" wake="dgsLine" />
+
+	<!-- ═══ L4 表单控件 ═══ -->
+	<script src="core/elements/dgsCheckBox.lua"  wake="dgsCheckBox"/>
+	<script src="core/elements/dgsRadioButton.lua"  wake="dgsRadioButton"/>
+	<script src="core/elements/dgsSwitchButton.lua"  wake="dgsSwitchButton"/>
+	<script src="core/elements/dgsProgressBar.lua"  wake="dgsProgressBar"/>
+	<script src="core/elements/dgsEdit.lua" wake="dgsEdit" />
+	<script src="core/elements/dgsMemo.lua" wake="dgsMemo" />
+	<script src="core/elements/dgsComboBox.lua" wake="dgsComboBox" />
+	<script src="core/elements/dgsSelector.lua" wake="dgsSelector" />
+
+	<!-- ═══ L4 导航组件 ═══ -->
+	<script src="core/elements/dgsScrollBar.lua" wake="dgsScrollBar" />
+	<script src="core/elements/dgsScrollPane.lua" wake="dgsScrollPane" />
+	<script src="core/elements/dgsTabPanel.lua" wake="dgsTabPanel" />
+	<script src="core/elements/dgsMenu.lua" wake="dgsMenu" />
+
+	<!-- ═══ L4 数据展示组件 ═══ -->
+	<script src="core/elements/dgsTable.lua" wake="dgsTable" />
+	<script src="core/elements/dgsGridView.lua" wake="dgsGridView" />
+	<script src="core/elements/dgsDetectArea.lua" wake="dgsDetectArea" />
+	<script src="core/elements/dgsLayout.lua" />
+	<script src="core/elements/dgsBrowser.lua" wake="dgsBrowser" />
+
+	<!-- ═══ L4 特效与渲染（核心）═══
+	     effectView / customRenderer 在老版位于 Core/，属于核心而非插件。
+	     真正走 shader 的特效（BlurBox/Gradient/Mask）见下方插件段。 -->
+	<script src="core/elements/dgsEffectView.lua" wake="dgsEffectView" />
+	<script src="core/elements/dgsCustomRenderer.lua" wake="dgsCustomRenderer" />
+
+	<!-- ═══ L4 3D 组件 ═══ -->
+	<script src="core/elements/dgs3DInterface.lua" wake="dgs3DInterface" />
+	<script src="core/elements/dgs3DText.lua" wake="dgs3DText" />
+	<script src="core/elements/dgs3DImage.lua" wake="dgs3DImage" />
+	<script src="core/elements/dgs3DLine.lua" wake="dgs3DLine" />
+
+	<!-- ═══ L4 插件（老版 plugin/ 清单，物理独立于 core/）═══
+	     老版把形状、特效、高级组件都放在 plugin/ 目录，与 Core/ 分离。
+	     它们依赖 core 的基类，但不随 core 一起加载 —— 可独立启停，
+	     第三方资源也能仿照注册自己的插件（类型系统用 tags 标记）。
+	     注意：BlurBox/Gradient 等引用的 shader 资源尚未随迁移补齐，
+	     fileExists 失败时静默退化，见 plugin/ 内各文件的 TODO。 -->
+
+	<!-- 形状 -->
+	<script src="plugin/dgsCircle.lua"  wake="dgsCircle"/>
+	<script src="plugin/dgsRoundedRect.lua"  wake="dgsRoundedRect"/>
+	<script src="plugin/dgsQuadrilateral.lua"  wake="dgsQuadrilateral"/>
+	<script src="plugin/dgsNineSlice.lua"  wake="dgsNineSlice"/>
+
+	<!-- 特效 -->
+	<script src="plugin/dgsBlurBox.lua"  wake="dgsBlurBox"/>
+	<script src="plugin/dgsGradient.lua"  wake="dgsGradient"/>
+	<script src="plugin/dgsMask.lua"  wake="dgsMask"/>
+	<!-- 动态 shader 生成器（运行时拼 HLSL 源码，可被 dgsImage 当 image 源引用） -->
+	<script src="plugin/dgsDynamicShader.lua"  wake="dgsDynamicShader"/>
+	<!-- SVG（MTA 原生 svg element 的函数式接入层，可被 dgsImage 当 image 源引用） -->
+	<script src="plugin/dgsSVG.lua"  wake="dgsCreateSVG"/>
+	<!-- Effect3D（shader 后处理插件，scrollpane filter 底层尚未构建，仅 API+状态层） -->
+	<script src="plugin/dgsEffect3D.lua"  wake="dgsCreateEffect3D"/>
+	<!-- RemoteImage（远程图片 shader 插件，fetchRemote 下载 → dxCreateTexture） -->
+	<script src="plugin/dgsRemoteImage.lua"  wake="dgsCreateRemoteImage"/>
+	<!-- QRCode（二维码 texture 插件，本地生成：utils/qrcodegen.lua 纯 Lua 编码 → dxSetTexturePixels） -->
+	<script src="plugin/dgsQRCode.lua"  wake="dgsRequestQRCode"/>
+	<!-- LabelBlurEffect（label 文本模糊垫底：RT 捕获 → BlurBox 高斯模糊 → preRender 注入） -->
+	<script src="plugin/dgsLabelBlurEffect.lua"  wake="dgsCreateBlurTextEffect"/>
+	<!-- ObjectPreview（第三方 Object Preview 资源的桥接层，依赖外部资源，无渲染树依赖） -->
+	<script src="plugin/dgsObjPrevSupport.lua"  wake="dgsCreateObjectPreviewHandle"/>
+	<!-- CMD（命令控制台：memo 输出区 + edit 输入栏 + 命令处理器；内置监控窗口 dxstatus/netstatus 依赖 gridlist 暂缓） -->
+	<script src="plugin/dgsCmd.lua"  wake="dgsCreateCmd"/>
+	<!-- GIF（动图解码与播放：纯 Lua 解析 + 后台协程逐帧解码 + 播放控制） -->
+	<script src="plugin/dgsGIF.lua"  wake="dgsCreateGIF"/>
+
+	<!-- 高级组件 -->
+	<script src="plugin/dgsChart.lua"  wake="dgsChart"/>
+	<script src="plugin/dgsCanvas.lua"  wake="dgsCanvas"/>
+	<script src="plugin/dgsColorPicker.lua"  wake="dgsColorPicker"/>
+	<script src="plugin/dgsTooltip.lua"  wake="dgsTooltip"/>
+	<script src="plugin/dgsSmartFont.lua"  wake="dgsSmartFont"/>
+	<script src="plugin/dgsPasteHandler.lua"  wake="dgsPasteHandler"/>
+	<script src="plugin/dgsScreenSource.lua"  wake="dgsScreenSource"/>
+	<script src="plugin/dgsMedia.lua"  wake="dgsMedia"/>
+
+	<!-- ═══ L5 主程序 ═══
+	     渲染循环 / 事件分发 / 输入处理。必须在所有元素之后 —— 它只做绑定，
+	     但绑定后马上就会开始每帧调用 gRenderRoots 里的元素。 -->
+	<script src="main.lua" />
+
+	<!-- ═══ L6 测试（开发期，正式发布可删）═══ -->
+	
+	<script src="utils/dgs4_test.lua" />
+	<!-- 可视示例：想看 UI 时保留；生产环境可删除这一行 -->
+	<script src="tests/example_richtext.lua" />
+
+</dgs>
