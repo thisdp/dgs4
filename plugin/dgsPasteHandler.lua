@@ -1,279 +1,105 @@
 --[[
 ================================================================================
-DGS4 Paste Handler Element - dgsPasteHandler
+DGS4 粘贴图片
 ================================================================================
 
-Global clipboard paste handler using a CEF browser element to capture
-paste events (Ctrl+V). Dispatches pasted content to focused input elements.
-Supports both text and image paste.
+MTA 自己只能粘贴文字，图片和文件要靠一个看不见的浏览器来接。
 
-This is a singleton manager element -- typically only one instance exists.
+最简单的用法：让输入框收图片
+  dgsSetProperty(memo, "acceptFiles", true)
+  addEventHandler("onDgsPaste", memo, function(data, kind, mime) … end)
+      kind   "file"：data 是文件内容，mime 是 "image/png"、"image/gif" 这样的类型
+             "tooLarge"：文件超过 16 MB，没有读
+  文字照常粘贴进输入框，不会触发这个事件。
 
-Inheritance chain: dgsElement -> dgsElement2D -> dgsPasteHandler
+DGS3 的用法：自己管什么时候接收，事件在 DGS 的根元素上触发，文字也会给
+  dgsPasteHandlerSetEnabled(true)
+  dgsPasteHandlerSetFocused(true)
+  addEventHandler("onDgsPaste", root, function(data, kind, mime) … end)
+
+要接到 Ctrl+V，浏览器得先拿到键盘。MTA 先把按键给浏览器，再触发 onClientKey，所以等到按下 V 就晚了：
+按下 Ctrl 时把键盘交给浏览器，松开时还回来。本地网页拿着键盘时，输入框和脚本照样收得到按键。
 ]]
 
--- @dgsLazy 首次调用 dgsPasteHandler 才加载
-class "dgsPasteHandler" { extends = {dgsElement2D},
---[[
-================================================================================
-Constructor
-================================================================================
-]]
-    dgsPasteHandler = function(self)
-        dgsElement2D.dgsElement2D(self, "dgs-pastehandler")
+local handler               -- 整个游戏只要一个
+local receiver              -- 正在输入、愿意收文件的输入框
+local manual = false        -- 脚本调用过 dgsPasteHandlerSetFocused(true)
 
-        -- PasteHandler-specific properties
-        self.dt.browser = nil           -- CEF browser for paste capture
-        self.dt.isEnabled = false
-        self.dt.isReady = false
-        self.dt.focusedElement = nil    -- currently focused input element
-        self.dt.filterCallbacks = {}    -- registered filter functions
-
-        -- Clipboard content cache
-        self.dt.lastPasteText = ""
-        self.dt.lastPasteType = ""      -- "text" or "image"
-
-        -- Disable rendering for this invisible element
-        self.dt.visible = false
-
+class "dgsPasteHandler" { extends = { dgsElement },
+    dgsPasteHandler = function(self, browser)
+        dgsElement.dgsElement(self, "dgs-pastehandler", browser)
+        self.dt.asPlugin = "dgs-pastehandler"
+        addEventHandler("onClientBrowserCreated", browser, function()
+            loadBrowserURL(browser, "http://mta/local/pasteHandler/pasteHandler.html")
+        end, false)
+        addEventHandler("onClientBrowserDocumentReady", browser, function() self.dt.isReady = true end, false)
+        addEventHandler("DGSI_Paste", browser, function(data, kind, mime)
+            if kind == "file" then data = decodeString("base64", data:match(",(.*)$") or "") end
+            if not data then return end
+            if manual then
+                dgsTriggerEvent("onDgsPaste", resourceRoot, data, kind, mime)
+            elseif receiver and receiver.dt.valid and kind ~= "string" then
+                dgsTriggerEvent("onDgsPaste", receiver, data, kind, mime)
+            end
+        end, false)
         return self
-    end,
-
---[[
-================================================================================
-Destruction
-================================================================================
-]]
-    destroy = function(self)
-        -- Disable paste handler first (destroys browser)
-        self:setEnabled(false)
-
-        self.dt.filterCallbacks = nil
-        self.dt.focusedElement = nil
-
-        dgsElement2D.destroy(self)
-    end,
-
---[[
-================================================================================
-Enable/Disable
-================================================================================
-]]
-    setEnabled = function(self, state)
-        if state and not self.dt.isEnabled then
-            -- Create browser for paste capture
-            local browser = createBrowser(1, 1, true, true)
-            if not isElement(browser) then return false end
-
-            self.dt.browser = browser
-            self.dt.isEnabled = true
-            self.dt.isReady = false
-
-            -- Browser created callback
-            addEventHandler("onClientBrowserCreated", browser, function()
-                loadBrowserURL(browser, "http://mta/local/pasteHandler/pasteHandler.html")
-            end, false)
-
-            -- Browser ready callback
-            addEventHandler("onClientBrowserDocumentReady", browser, function()
-                self.dt.isReady = true
-            end, false)
-
-            -- Paste event handler from CEF
-            addEventHandler("DGSI_Paste", browser, function(data, theType)
-                if theType == "file" then
-                    local result = decodeString("base64", split(data, ",")[2] or "")
-                    self.dt.lastPasteText = result
-                    self.dt.lastPasteType = "image"
-                    self:triggerEvent("onDgsPaste", result, "image")
-                elseif theType == "string" then
-                    self.dt.lastPasteText = data
-                    self.dt.lastPasteType = "text"
-                    self:triggerEvent("onDgsPaste", data, "text")
-                end
-
-                -- Dispatch to focused element
-                self:dispatchToFocusedElement(data, theType)
-            end)
-
-            -- Register key event for Ctrl+V detection
-            self:registerPasteKeyHandler()
-
-            return true
-
-        elseif not state and self.dt.isEnabled then
-            -- Destroy browser
-            if isElement(self.dt.browser) then
-                destroyElement(self.dt.browser)
-            end
-            self.dt.browser = nil
-            self.dt.isEnabled = false
-            self.dt.isReady = false
-
-            -- Unregister key handler
-            self:unregisterPasteKeyHandler()
-
-            return true
-        end
-
-        return false
-    end,
-
-    isEnabled = function(self)
-        return self.dt.isEnabled
-    end,
-
-    isReady = function(self)
-        return self.dt.isReady
-    end,
-
---[[
-================================================================================
-Focus Management
-================================================================================
-]]
-    setFocused = function(self, state)
-        if not self.dt.isEnabled then return false end
-        if state then
-            if isElement(self.dt.browser) then
-                return focusBrowser(self.dt.browser)
-            end
-        else
-            if isElement(self.dt.browser) and isBrowserFocused(self.dt.browser) then
-                return focusBrowser()
-            end
-        end
-        return false
-    end,
-
-    isFocused = function(self)
-        return isElement(self.dt.browser) and isBrowserFocused(self.dt.browser)
-    end,
-
---[[
-================================================================================
-Focused Element Dispatch
-================================================================================
-]]
-    setFocusedElement = function(self, element)
-        self.dt.focusedElement = element
-    end,
-
-    getFocusedElement = function(self)
-        return self.dt.focusedElement
-    end,
-
-    -- Internal: dispatch paste content to focused input element
-    dispatchToFocusedElement = function(self, data, dataType)
-        local focused = self.dt.focusedElement
-        if not focused or not focused:isValid() then return end
-
-        -- Run filter callbacks
-        for _, callback in ipairs(self.dt.filterCallbacks) do
-            if type(callback) == "function" then
-                local filteredData = callback(data, dataType)
-                if filteredData == false then
-                    return  -- filter rejected the paste
-                elseif filteredData ~= nil then
-                    data = filteredData
-                end
-            end
-        end
-
-        -- Dispatch based on element type
-        if dataType == "text" or dataType == "string" then
-            -- Text paste: insert into edit/memo elements
-            if focused.insertText then
-                focused:insertText(data)
-            elseif focused.setText then
-                focused:setText(data)
-            end
-        end
-    end,
-
---[[
-================================================================================
-Filter Callbacks
-================================================================================
-]]
-    addFilter = function(self, callback)
-        if type(callback) ~= "function" then return false end
-        table.insert(self.dt.filterCallbacks, callback)
-        return #self.dt.filterCallbacks
-    end,
-
-    removeFilter = function(self, index)
-        if not self.dt.filterCallbacks[index] then return false end
-        table.remove(self.dt.filterCallbacks, index)
-        return true
-    end,
-
-    clearFilters = function(self)
-        self.dt.filterCallbacks = {}
-        return true
-    end,
-
---[[
-================================================================================
-Clipboard Content Access
-================================================================================
-]]
-    getLastPasteText = function(self)
-        return self.dt.lastPasteText
-    end,
-
-    getLastPasteType = function(self)
-        return self.dt.lastPasteType
-    end,
-
---[[
-================================================================================
-Key Event Handlers
-================================================================================
-]]
-    registerPasteKeyHandler = function(self)
-        -- Register global key handler for Ctrl+V
-        -- The actual paste detection is handled by the CEF browser;
-        -- this handler provides the focus switch to the browser.
-        addEventHandler("onClientKey", root, function(button, press)
-            if not press then return end
-            if not self.dt.isEnabled then return end
-            if not self.dt.isReady then return end
-
-            -- Detect Ctrl+V
-            if button == "v" and (getKeyState("lctrl") or getKeyState("rctrl")) then
-                -- Focus the paste handler browser to capture the paste
-                self:setFocused(true)
-            end
-        end)
-    end,
-
-    unregisterPasteKeyHandler = function(self)
-        -- Handler is on root element; can't easily remove specific handler
-        -- The handler checks self.dt.isEnabled, so it's effectively disabled
-    end,
-
---[[
-================================================================================
-Update (no-op for manager type)
-================================================================================
-]]
-    update = function(self)
-        dgsElement2D.update(self)
-        -- PasteHandler is a manager, no visual update needed
-    end,
-
---[[
-================================================================================
-Render (no-op for manager type)
-================================================================================
-]]
-    render = function(self)
-        -- PasteHandler is a manager type, no rendering
     end,
 }
 
+local function browser() return handler and handler.dt.valid and handler.dt.element end
 
--- 类型标记：声明本组件为插件（位于 plugin/ 目录），区别于 core/ 的核心元素。
--- 运行时用 dgsIsPluginType(name) 或 instance:isPlugin() 查询。
-dgsRegisterType("dgs-pastehandler", { plugin = true })
+local function give()
+    if browser() then focusBrowser(browser()) end
+end
+local function takeBack()
+    if browser() and not manual and isBrowserFocused(browser()) then focusBrowser() end
+end
+
+local function onKey(button, press)
+    if button ~= "lctrl" and button ~= "rctrl" then return end
+    if press then give() else takeBack() end
+end
+
+-- 输入框得到或失去焦点时调用
+function dgsUsePasteHandler(element, focused)
+    if focused then
+        dgsPasteHandlerSetEnabled(true)
+        if not receiver then addEventHandler("onClientKey", root, onKey) end
+        receiver = element
+        if getKeyState("lctrl") or getKeyState("rctrl") then give() end
+    elseif receiver == element then
+        receiver = nil
+        removeEventHandler("onClientKey", root, onKey)
+        takeBack()
+    end
+end
+
+-- ==================== DGS3 的函数 ====================
+
+function dgsPasteHandlerSetEnabled(state)
+    if state and not browser() then
+        local created = createBrowser(1, 1, true, true)
+        if not created then return false end        -- 玩家关掉了浏览器功能
+        handler = dgsPasteHandler(created)
+    elseif not state and browser() then
+        manual = false
+        takeBack()
+        handler:destroy()
+        handler = nil
+    end
+    return true
+end
+function dgsPasteHandlerIsEnabled() return browser() and true or false end
+
+function dgsPasteHandlerSetFocused(state)
+    if not browser() then return false end
+    if state then
+        manual = true
+        return focusBrowser(browser())
+    end
+    if not manual then return false end
+    manual = false
+    takeBack()
+    return true
+end
+function dgsPasteHandlerIsFocused() return browser() and isBrowserFocused(browser()) or false end

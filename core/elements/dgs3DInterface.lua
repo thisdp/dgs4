@@ -1,615 +1,255 @@
 --[[
 ================================================================================
-DGS4 3DInterface — 3D 世界空间交互界面元素
+DGS4 3D 面板：放在世界里的一块界面，里面可以放任何 2D 组件，也能用鼠标操作
 ================================================================================
 
-功能：在 3D 世界空间中放置一个可交互的 GUI 面板。将 2D 子元素渲染到内部
-      RenderTarget，再将纹理通过 dxDrawMaterialLine3D 投影到 3D 世界。
-      支持朝向控制、距离渐隐、附加到游戏元素和射线命中检测。
+  local board = dgs3DInterface(x, y, z, 宽, 高, 画布宽, 画布高)     宽高是游戏里的米，画布是像素
+  local button = dgsButton(board, 10, 10, 100, 30, "OK")            子元素的坐标是画布上的像素
 
-继承链：dgsElement → dgsElement3D → dgs3DInterface
-类型名："dgs-3dinterface"
-================================================================================
+子元素画在自己的画布上，画布再贴到世界里：
+  画布只在里面的内容变了的时候才重画，静止的面板每帧只有一次贴图。
+  太远、看不见时不画；一段时间不画就把画布释放掉，需要时再建。
+
+鼠标：没有 2D 界面挡着时，从镜头往鼠标方向找最近的面板，把位置换算成画布坐标，
+之后和 2D 界面走同一套输入（core/functions/input.lua）。里面元素收到的 x、y 是画布坐标。
+
+朝向 setFaceTo(fx, fy, fz, 相对于)：
+  不给               一直正对镜头
+  "self"（默认）      正面朝着这个方向
+  "world"            正面朝着世界里的这个点
 ]]
+dgsNeed("dgsElement3D")
 
-local cos = math.cos
-local sin = math.sin
-local rad = math.rad
-local atan2 = math.atan2
-local sqrt = math.sqrt
+local dxDrawMaterialLine3D, getWorldFromScreenPosition = dxDrawMaterialLine3D, getWorldFromScreenPosition
+local cos, sin = math.cos, math.sin
 
-local dxDrawMaterialLine3D = dxDrawMaterialLine3D
-local dxDrawImage = dxDrawImage
-local dxSetRenderTarget = dxSetRenderTarget
-local dxSetBlendMode = dxSetBlendMode
-local dxSetShaderValue = dxSetShaderValue
-local dxSetTextureEdge = dxSetTextureEdge
-local getScreenFromWorldPosition = getScreenFromWorldPosition
+-- 场景的滤色（天气的颜色）会染到面板上，这里先除掉，界面的颜色才准
+local filterFrame, filterR, filterG, filterB = -1, 1, 1, 1
+local function readColorFilter()
+    local frame = gRenderStats.frameCount
+    if frame == filterFrame then return end
+    filterFrame = frame
+    local r1, g1, b1, a1, r2, g2, b2, a2 = getColorFilter(false)
+    filterR = 127 / 255 + (r1 * a1 + r2 * a2) / 65535 * 0.5
+    filterG = 127 / 255 + (g1 * a1 + g2 * a2) / 65535 * 0.5
+    filterB = 127 / 255 + (b1 * a1 + b2 * a2) / 65535 * 0.5
+end
 
--- @dgsLazy 首次调用才加载本文件（tools/scan_lazy.py 扫描生成 wake）
-class "dgs3DInterface" { extends = {dgsElement},
-    dgs3DInterface = function(self, x, y, z, w, h, resX, resY, parent)
-        dgsElement.dgsElement(self, "dgs-3dinterface")
-
-        -- 3D-specific position in world space
-        self.dt.position3D = {x = x or 0, y = y or 0, z = z or 0}
-
-        -- Size in world units (not pixels)
-        self.dt.size3D = {w = w or 2, h = h or 1}
-
-        -- RenderTarget resolution (pixels) — higher = sharper
-        self.dt.resolution = {w = resX or 256, h = resY or 128}
-
-        -- 3D transform
-        self.dt.rotation3D = {rx = 0, ry = 0, rz = 0}
-        self.dt.scale3D = {sx = 1, sy = 1}
-        self.dt.roll = 0  -- Roll angle (radians)
-
-        -- Face-to target (nil = auto face camera)
-        self.dt.faceTo = {}
-        self.dt.faceRelativeTo = "self"  -- "self" or "world"
-
-        -- Distance management
-        self.dt.maxDistance = 200
-        self.dt.fadeDistance = 180
-
-        -- Dimension / interior filtering
-        self.dt.dimension = -1
-        self.dt.interior = -1
-
-        -- Visual
-        self.dt.color = tocolor(255, 255, 255, 255)
-        self.dt.blendMode = "blend"
-        self.dt.doublesided = true
-
-        -- RenderTarget
-        self.dt.mainRT = nil
-        self.dt.rtNeedsRebuild = true
-
-        -- Cached screen-space position (from world projection)
-        self.dt.screenPosition = {x = 0, y = 0, visible = false}
-
-        -- Hit detection data
-        self.dt.hitData = {}
-        self.dt.cameraDistance = 0
-
-        -- Attachment
-        self.dt.attachTo = false  -- {element, offX, offY, offZ, offFaceX, offFaceY, offFaceZ}
-
-        -- Cache for 2D child element rendering
-        self.dt.cache = {
-            position = {x = 0, y = 0},
-            size = {w = resX or 256, h = resY or 128},
-            absSize = {w = resX or 256, h = resY or 128},
-            visible = true,
-            isDirty = true,
-        }
-
-        self:setParent(parent)
+class "dgs3DInterface" { extends = { dgsElement3D },
+    dgs3DInterface = function(self, x, y, z, w, h, resX, resY, color, fx, fy, fz, distance, roll)
+        dgsElement3D.dgsElement3D(self, "dgs-3dinterface", x, y, z, distance or 200)
+        local dt = self.dt
+        dt.fadeDistance = distance or 180
+        dt.color = color or 0xFFFFFFFF
+        dt.worldSize, dt.size = { w or 2, h or 1 }, { w = resX or 256, h = resY or 128 }
+        dt.faceTo, dt.faceRelativeTo, dt.roll = { fx, fy, fz }, "self", roll or 0
+        dt.doublesided, dt.enableColorFilter = true, false
+        dt.ownsChildren = true          -- 子元素由自己画，不进 2D 的绘制表
+        local cache = dt.cache
+        cache.exactX, cache.exactY, cache.alpha = 0, 0, 1
+        self.basis = {}                 -- 面板在世界里的位置和方向，每帧更新
+        self.stale = true               -- 子元素的绘制表要重建
+        self.redraw = true              -- 画布要重画
+        self.shown = false              -- 这一帧画了
+        self.lastShown = 0
+        gSurfaces[#gSurfaces + 1] = self
+        gCanvases[#gCanvases + 1] = self
+        self:markDirty()
         return self
     end,
 
-    --[[
-    ============================================================================
-    3D 位置管理
-    ============================================================================
-    ]]
-
-    setPosition3D = function(self, x, y, z)
-        local p = self.dt.position3D
-        if p.x ~= x or p.y ~= y or p.z ~= z then
-            p.x = x
-            p.y = y
-            p.z = z
-            self:markDirty()
+    destroy = function(self)
+        for _, list in ipairs({ gSurfaces, gCanvases }) do
+            local index = table.find(list, self)
+            if index then table.remove(list, index) end
         end
+        dgsReleaseCanvas(self)
+        if isElement(self.shader) then destroyElement(self.shader) end
+        return dgsElement3D.destroy(self)
     end,
 
-    getPosition3D = function(self)
-        local p = self.dt.position3D
-        return p.x, p.y, p.z
-    end,
+    onChildAdded = function(self) self.stale = true end,
+    onChildRemoved = function(self) self.stale = true end,
 
-    --[[
-    ============================================================================
-    3D 旋转管理
-    ============================================================================
-    ]]
+    -- ==================== 设置 ====================
 
-    setRotation3D = function(self, rx, ry, rz)
-        local r = self.dt.rotation3D
-        r.rx = rx or 0
-        r.ry = ry or 0
-        r.rz = rz or 0
+    -- 面板在世界里的大小。画布的大小用 setResolution
+    setSize = function(self, w, h) self.dt.worldSize = { w, h } return true end,
+    getSize = function(self) return self.dt.worldSize[1], self.dt.worldSize[2] end,
+    getPixelSize = function(self) return self.dt.size.w, self.dt.size.h end,
+
+    setResolution = function(self, w, h)
+        self.dt.size = { w = w, h = h }
+        dgsReleaseCanvas(self)
         self:markDirty()
+        return true
     end,
+    getResolution = function(self) return self:getPixelSize() end,
 
-    getRotation3D = function(self)
-        local r = self.dt.rotation3D
-        return r.rx, r.ry, r.rz
+    setFaceTo = function(self, x, y, z, relativeTo)
+        self.dt.faceTo = { x, y, z }
+        if x then self.dt.faceRelativeTo = relativeTo == "world" and "world" or "self" end
+        return true
     end,
-
-    setRoll = function(self, roll)
-        self.dt.roll = roll or 0
-        self:markDirty()
-    end,
-
-    getRoll = function(self)
-        return self.dt.roll
-    end,
-
-    --[[
-    ============================================================================
-    3D 缩放和尺寸管理
-    ============================================================================
-    ]]
-
-    setScale3D = function(self, sx, sy)
-        self.dt.scale3D.sx = sx or 1
-        self.dt.scale3D.sy = sy or 1
-        self:markDirty()
-    end,
-
-    getScale3D = function(self)
-        local s = self.dt.scale3D
-        return s.sx, s.sy
-    end,
-
-    setSize3D = function(self, w, h)
-        if type(w) == "number" and type(h) == "number" then
-            self.dt.size3D.w = w
-            self.dt.size3D.h = h
-            self:markDirty()
-        end
-    end,
-
-    getSize3D = function(self)
-        local s = self.dt.size3D
-        return s.w, s.h
-    end,
-
-    --[[
-    ============================================================================
-    分辨率管理
-    ============================================================================
-    ]]
-
-    setResolution = function(self, resW, resH)
-        if type(resW) == "number" and type(resH) == "number" then
-            self.dt.resolution.w = resW
-            self.dt.resolution.h = resH
-            self.dt.rtNeedsRebuild = true
-            -- Update cache size for child element coordinate system
-            self.dt.cache.size.w = resW
-            self.dt.cache.size.h = resH
-            self:markDirty()
-        end
-    end,
-
-    getResolution = function(self)
-        local r = self.dt.resolution
-        return r.w, r.h
-    end,
-
-    --[[
-    ============================================================================
-    朝向 (Face-To) 管理
-    ============================================================================
-    ]]
-
-    setFaceTo = function(self, fx, fy, fz, relativeTo)
-        if not fx and not fy and not fz then
-            self.dt.faceTo = {}
-        else
-            self.dt.faceTo = {fx, fy, fz}
-        end
-        self.dt.faceRelativeTo = relativeTo == "world" and "world" or "self"
-        self:markDirty()
-    end,
-
     getFaceTo = function(self)
-        local ft = self.dt.faceTo
-        return ft[1], ft[2], ft[3], self.dt.faceRelativeTo
+        local face = self.dt.faceTo
+        return face[1], face[2], face[3], self.dt.faceRelativeTo
     end,
 
-    --[[
-    ============================================================================
-    距离管理
-    ============================================================================
-    ]]
-
-    setMaxDistance = function(self, dist)
-        if type(dist) == "number" then
-            self.dt.maxDistance = dist
-        end
+    DEFAULT_OFFSETS = { 0, 0, 0, 0, 1, 0 },     -- 位置，再加朝向（相对元素自己）
+    onFollow = function(self, offsets, m)
+        local x, y, z, face = offsets[5], offsets[6], offsets[7], self.dt.faceTo
+        for i = 1, 3 do face[i] = x * m[1][i] + y * m[2][i] + z * m[3][i] end
+        self.dt.faceRelativeTo = "self"
     end,
 
-    getMaxDistance = function(self)
-        return self.dt.maxDistance
-    end,
+    -- ==================== 在世界里的位置 ====================
 
-    setFadeDistance = function(self, dist)
-        if type(dist) == "number" then
-            self.dt.fadeDistance = dist
-        end
-    end,
+    -- 算出中心、正面、往右和往下三个方向。面板没有厚度可言时返回 false
+    orient = function(self)
+        local dt, b = self.dt, self.basis
+        local p, face, camera = dt.worldPosition, dt.faceTo, gCamera
+        local x, y, z = p[1], p[2], p[3]
+        local nx, ny, nz = face[1], face[2], face[3]
+        if not (nx and ny and nz) then nx, ny, nz = camera.x - x, camera.y - y, camera.z - z
+        elseif dt.faceRelativeTo == "world" then nx, ny, nz = nx - x, ny - y, nz - z end
+        local length = (nx * nx + ny * ny + nz * nz) ^ 0.5
+        if length == 0 then return false end
+        nx, ny, nz = nx / length, ny / length, nz / length
 
-    getFadeDistance = function(self)
-        return self.dt.fadeDistance
-    end,
-
-    --[[
-    ============================================================================
-    附加到游戏元素
-    ============================================================================
-    ]]
-
-    attachToElement = function(self, element, offX, offY, offZ, offFaceX, offFaceY, offFaceZ)
-        if not isElement(element) then return false end
-        self.dt.attachTo = {
-            element,
-            offX or 0, offY or 0, offZ or 0,
-            offFaceX or 0, offFaceY or 1, offFaceZ or 0
-        }
+        local flat = (nx * nx + ny * ny) ^ 0.5          -- 朝正上或正下时，画面的上方朝北
+        local sinZ, cosZ = flat > 0 and nx / flat or 0, flat > 0 and ny / flat or 1
+        local sinR, cosR = sin(dt.roll), cos(dt.roll)
+        local dx, dy, dz = nz * cosR * sinZ + cosZ * sinR, nz * cosR * cosZ - sinZ * sinR, -flat * cosR
+        b.x, b.y, b.z, b.nx, b.ny, b.nz, b.dx, b.dy, b.dz = x, y, z, nx, ny, nz, dx, dy, dz
+        b.rx, b.ry, b.rz = ny * dz - nz * dy, nz * dx - nx * dz, nx * dy - ny * dx
         return true
     end,
 
-    detachFromElement = function(self)
-        self.dt.attachTo = false
-        return true
+    -- 射线和面板所在平面的交点：交点坐标，和它在面板上的位置（左上角 0,0，右下角 1,1）
+    intersect = function(self, sx, sy, sz, ex, ey, ez)
+        local b, size = self.basis, self.dt.worldSize
+        local rx, ry, rz = ex - sx, ey - sy, ez - sz
+        local toward = rx * b.nx + ry * b.ny + rz * b.nz
+        if toward == 0 then return end          -- 平行
+        local t = ((b.x - sx) * b.nx + (b.y - sy) * b.ny + (b.z - sz) * b.nz) / toward
+        if t <= 0 then return end               -- 在后面
+        local x, y, z = sx + rx * t, sy + ry * t, sz + rz * t
+        local px, py, pz = x - b.x, y - b.y, z - b.z
+        return x, y, z, 0.5 + (px * b.rx + py * b.ry + pz * b.rz) / size[1], 0.5 + (px * b.dx + py * b.dy + pz * b.dz) / size[2]
     end,
 
-    isAttached = function(self)
-        return self.dt.attachTo and true or false
+    -- 射线打中面板没有。返回 打中没有, 交点 x, y, z, 在面板上的位置 u, v
+    processLineOfSight = function(self, sx, sy, sz, ex, ey, ez)
+        if not self:orient() then return false end
+        local x, y, z, u, v = self:intersect(sx, sy, sz, ex, ey, ez)
+        if not x then return false end
+        return u >= 0 and u <= 1 and v >= 0 and v <= 1, x, y, z, u, v
     end,
 
-    getAttachedElement = function(self)
-        local a = self.dt.attachTo
-        return a and a[1] or nil
+    -- 屏幕坐标 → 画布坐标，再加离镜头多远。超出面板的也照样换算（拖动时会拖出去）
+    toCanvas = function(self, sx, sy)
+        local camera, size = gCamera, self.dt.size
+        local wx, wy, wz = getWorldFromScreenPosition(sx, sy, 1)
+        if not wx or not self.basis.x then return end
+        local x, y, z, u, v = self:intersect(camera.x, camera.y, camera.z, wx, wy, wz)
+        if not x then return end
+        local dx, dy, dz = x - camera.x, y - camera.y, z - camera.z
+        u, v = u * size.w, v * size.h
+        return u - u % 1, v - v % 1, (dx * dx + dy * dy + dz * dz) ^ 0.5
     end,
 
-    --[[
-    ============================================================================
-    外观属性
-    ============================================================================
-    ]]
-
-    setDoubleSided = function(self, enabled)
-        self.dt.doublesided = enabled and true or false
-    end,
-
-    getDoubleSided = function(self)
-        return self.dt.doublesided
-    end,
-
-    --[[
-    ============================================================================
-    RenderTarget 管理
-    ============================================================================
-    ]]
-
-    rebuildRenderTarget = function(self)
-        if isElement(self.dt.mainRT) then
-            destroyElement(self.dt.mainRT)
-        end
-        self.dt.mainRT = nil
-
-        local res = self.dt.resolution
-        if res.w > 0 and res.h > 0 then
-            local rt = dxCreateRenderTarget(res.w, res.h, true)
-            if rt then
-                dxSetTextureEdge(rt, "mirror")
-                self.dt.mainRT = rt
-                self:addToDestructionList(rt)
-            end
-        end
-        self.dt.rtNeedsRebuild = false
-    end,
-
-    getRenderTarget = function(self)
-        return self.dt.mainRT
-    end,
-
-    --[[
-    ============================================================================
-    更新逻辑：计算屏幕位置
-    ============================================================================
-    ]]
+    -- ==================== 画布 ====================
 
     update = function(self)
-        dgsElement.update(self)
+        local dt, cache = self.dt, self.dt.cache
+        cache.exactW, cache.exactH, cache.size.w, cache.size.h = dt.size.w, dt.size.h, dt.size.w, dt.size.h
+        cache.enabled, cache.visible, cache.alpha = dt.enabled, dt.visible, 1
+        dt.isDirty = false
+        self.stale = true
+        self:updateChildren(true)
+    end,
 
-        -- Step 1: Handle attachment
-        local attach = self.dt.attachTo
-        if attach then
-            local element = attach[1]
-            if isElement(element) then
-                local ex, ey, ez = getElementPosition(element)
-                local ox, oy, oz = attach[2], attach[3], attach[4]
-                local ofx, ofy, ofz = attach[5], attach[6], attach[7]
-                local px, py, pz = getPositionFromElementOffset(element, ox, oy, oz)
-                local tx, ty, tz = getPositionFromElementOffset(element, ofx, ofy, ofz)
-                self.dt.position3D.x = px
-                self.dt.position3D.y = py
-                self.dt.position3D.z = pz
-                self.dt.faceTo = {tx - ex, ty - ey, tz - ez}
-            else
-                self.dt.attachTo = false
+    prepare = function(self)
+        if self.shown then dgsPrepareCanvas(self, self.dt.size.w, self.dt.size.h) end
+    end,
+    refresh = function(self)
+        if self.shown and self.list then dgsRefreshCanvas(self, self.dt.size.w, self.dt.size.h, "mirror") end
+    end,
+    onCanvasCreated = function(self)
+        if not isElement(self.shader) then self.shader = dxCreateShader("shader/surface3D.fx") end
+        if self.shader then dxSetShaderValue(self.shader, "sourceTexture", self.canvas) end
+    end,
+
+    onDisappear = function(self) self.shown = false end,
+
+    drawWorld = function(self, _, alpha)
+        self.shown = false
+        if not self:orient() then return end
+        local dt, b, camera = self.dt, self.basis, gCamera
+        local w, h = dt.worldSize[1], dt.worldSize[2]
+        local x, y, z = b.x - camera.x, b.y - camera.y, b.z - camera.z
+        if not dt.doublesided and x * b.nx + y * b.ny + z * b.nz >= 0 then return end      -- 在看背面
+        local reach = (w * w + h * h) ^ 0.5 / 2
+        if x * camera.fx + y * camera.fy + z * camera.fz < -reach * (camera.fx ^ 2 + camera.fy ^ 2 + camera.fz ^ 2) ^ 0.5 then return end   -- 在镜头后面
+        self.shown = true
+        local canvas, shader = self.canvas, self.shader
+        if not isElement(canvas) then return end        -- 第一帧还没画好
+        if shader then
+            readColorFilter()
+            local r, g, blue = filterR, filterG, filterB
+            if dt.enableColorFilter then r, g, blue = 1, 1, 1 end
+            if self.filterR ~= r or self.filterG ~= g or self.filterB ~= blue then
+                self.filterR, self.filterG, self.filterB = r, g, blue
+                dxSetShaderValue(shader, "colorFilter", r, g, blue)
             end
         end
-
-        -- Step 2: Project 3D position to screen space
-        local px, py, pz = self.dt.position3D.x, self.dt.position3D.y, self.dt.position3D.z
-        local sx, sy = getScreenFromWorldPosition(px, py, pz, 0.5)
-
-        if sx and sy then
-            self.dt.screenPosition.x = sx
-            self.dt.screenPosition.y = sy
-            self.dt.screenPosition.visible = true
-        else
-            -- Behind camera or off screen
-            self.dt.screenPosition.visible = false
-        end
-
-        -- Step 3: Calculate camera distance (for fading)
-        local cx, cy, cz = getCameraMatrix()
-        local dx = cx - px
-        local dy = cy - py
-        local dz = cz - pz
-        self.dt.cameraDistance = sqrt(dx * dx + dy * dy + dz * dz)
-
-        -- Step 4: Rebuild RT if needed
-        if self.dt.rtNeedsRebuild then
-            self:rebuildRenderTarget()
-        end
-
-        -- Handle visibility-based RT cleanup
-        if not self:isVisible() then
-            if isElement(self.dt.mainRT) then
-                destroyElement(self.dt.mainRT)
-                self.dt.mainRT = nil
-                self.dt.rtNeedsRebuild = true
-            end
-        elseif not self.dt.mainRT and self.dt.resolution.w > 0 and self.dt.resolution.h > 0 then
-            self:rebuildRenderTarget()
-        end
-
-        -- Update cache for child elements (they use RT resolution as coordinate space)
-        self.dt.cache.visible = self:isVisible()
-        self.dt.isDirty = false
+        local dx, dy, dz = b.dx * h / 2, b.dy * h / 2, b.dz * h / 2
+        dxDrawMaterialLine3D(b.x - dx, b.y - dy, b.z - dz, b.x + dx, b.y + dy, b.z + dz, shader or canvas, w,
+            applyColorAlpha(dt.color, alpha), b.x + b.nx, b.y + b.ny, b.z + b.nz)
     end,
 
-    --[[
-    ============================================================================
-    RenderTarget 子元素渲染（2D pass）
-    将子元素渲染到内部 RenderTarget
-    ============================================================================
-    ]]
-
-    renderChildrenToRT = function(self)
-        local rt = self.dt.mainRT
-        if not rt or not isElement(rt) then return end
-
-        dxSetRenderTarget(rt, true)
-
-        local children = self:getChildren()
-        for i = 1, #children do
-            local child = children[i]
-            if child and child:isValid() then
-                if child.update then child:update() end
-                if child.render then child:render() end
-            end
+    hitChildren = function(self, x, y)
+        local children = self.children
+        for i = children and #children or 0, 1, -1 do
+            local hit = dgsHitTest(children[i], x, y)
+            if hit then return hit end
         end
-
-        dxSetRenderTarget()
-    end,
-
-    --[[
-    ============================================================================
-    3D 世界空间渲染
-    ============================================================================
-    ]]
-
-    -- 绘制 3D 面板（使用 dxDrawMaterialLine3D）
-    -- 此方法在 render() 中调用
-    render = function(self)
-        if not self:isVisible() then return end
-
-        local camDist = self.dt.cameraDistance
-        local maxDist = self.dt.maxDistance
-
-        -- Distance culling
-        if camDist > maxDist then return end
-
-        -- Step 1: Render children to RT first
-        self:renderChildrenToRT()
-
-        -- Step 2: Calculate fade alpha
-        local fadeAlpha = 1
-        local fadeDist = self.dt.fadeDistance
-        if maxDist > fadeDist and camDist >= fadeDist then
-            fadeAlpha = 1 - (camDist - fadeDist) / (maxDist - fadeDist)
-        end
-        fadeAlpha = math.max(0, math.min(1, fadeAlpha))
-
-        -- Step 3: Get 3D position and direction
-        local px, py, pz = self.dt.position3D.x, self.dt.position3D.y, self.dt.position3D.z
-        local w, h = self.dt.size3D.w, self.dt.size3D.h
-        local roll = self.dt.roll
-
-        -- Determine face direction
-        local faceTo = self.dt.faceTo
-        local fx, fy, fz = faceTo[1], faceTo[2], faceTo[3]
-
-        if not fx or not fy or not fz then
-            -- Auto face camera
-            local cx, cy, cz = getCameraMatrix()
-            fx, fy, fz = cx - px, cy - py, cz - pz
-        end
-
-        if self.dt.faceRelativeTo == "world" then
-            fx, fy, fz = fx - px, fy - py, fz - pz
-        end
-
-        -- Step 4: Calculate color with fade
-        local color = self.dt.color
-        local r = getR(color)
-        local g = getG(color)
-        local b = getB(color)
-        local a = math.floor(getA(color) * fadeAlpha)
-        color = tocolor(r, g, b, a)
-
-        -- Step 5: Draw the panel in 3D
-        local rt = self.dt.mainRT
-        if rt and isElement(rt) and w > 0 and h > 0 then
-            -- Draw using dxDrawMaterialLine3D
-            -- The line goes from top-center to bottom-center; width = w
-            local offFaceX = atan2(fz, sqrt(fx * fx + fy * fy))
-            local offFaceZ = atan2(fx, fy)
-            local cRoll = cos(roll) * h * 0.5
-            local sRoll = sin(roll) * h * 0.5
-            local cZ = cos(offFaceZ)
-            local sZ = sin(offFaceZ)
-            local cX = cos(offFaceX)
-            local sX = sin(offFaceX)
-
-            -- Calculate top offset vector
-            local topX = sX * cRoll * sZ + cZ * sRoll
-            local topY = sX * cRoll * cZ - sZ * sRoll
-            local topZ = -cX * cRoll
-
-            dxDrawMaterialLine3D(
-                px - topX, py - topY, pz - topZ,
-                px + topX, py + topY, pz + topZ,
-                rt, w, color,
-                px + fx, py + fy, pz + fz
-            )
-        end
-
-        gRenderStats.elementsRendered = gRenderStats.elementsRendered + 1
-    end,
-
-    --[[
-    ============================================================================
-    命中检测（基于 3D 射线）
-    ============================================================================
-    ]]
-
-    -- 计算鼠标射线与 3D 面板的交点
-    -- 返回：isHit, hitU, hitV (UV coordinates 0-1)
-    processLineOfSight = function(self, startX, startY, startZ, endX, endY, endZ)
-        local px, py, pz = self.dt.position3D.x, self.dt.position3D.y, self.dt.position3D.z
-        local w, h = self.dt.size3D.w, self.dt.size3D.h
-        local roll = self.dt.roll
-
-        -- Direction vector of ray
-        local dx = endX - startX
-        local dy = endY - startY
-        local dz = endZ - startZ
-
-        -- Face direction (normal of the panel plane)
-        local faceTo = self.dt.faceTo
-        local fx, fy, fz = faceTo[1], faceTo[2], faceTo[3]
-        if not fx or not fy or not fz then
-            local cx, cy, cz = getCameraMatrix()
-            fx, fy, fz = cx - px, cy - py, cz - pz
-        end
-        if self.dt.faceRelativeTo == "world" then
-            fx, fy, fz = fx - px, fy - py, fz - pz
-        end
-
-        -- Normalize face direction
-        local fnLen = sqrt(fx * fx + fy * fy + fz * fz)
-        if fnLen == 0 then return false end
-        local fnx, fny, fnz = fx / fnLen, fy / fnLen, fz / fnLen
-
-        -- Plane: dot(n, P - panelPos) = 0
-        -- Ray: P = start + t * dir
-        -- t = dot(n, panelPos - start) / dot(n, dir)
-        local vpt = dx * fnx + dy * fny + dz * fnz
-        if vpt == 0 then return false end  -- Ray parallel to plane
-
-        local t = ((px - startX) * fnx + (py - startY) * fny + (pz - startZ) * fnz) / vpt
-        if t <= 0 then return false end  -- Behind ray origin
-
-        -- Intersection point in world space
-        local ix = startX + dx * t
-        local iy = startY + dy * t
-        local iz = startZ + dz * t
-
-        -- Convert intersection to panel local coordinates
-        -- Build panel local basis vectors: forward, up, right
-        local offFaceX = atan2(fnz, sqrt(fnx * fnx + fny * fny))
-        local offFaceZ = atan2(fnx, fny)
-        local cRoll = cos(roll)
-        local sRoll = sin(roll)
-        local cZ = cos(offFaceZ)
-        local sZ = sin(offFaceZ)
-        local sX = sin(offFaceX)
-
-        -- Up vector (top direction of the panel)
-        local upx = sX * sZ * cRoll + sRoll * cZ
-        local upy = sX * cZ * cRoll - sRoll * sZ
-        local upz = -cos(offFaceX) * cRoll
-        local upLen = sqrt(upx * upx + upy * upy + upz * upz)
-        upx, upy, upz = upx / upLen, upy / upLen, upz / upLen
-
-        -- Right vector (cross product of up and forward)
-        local rtx = upy * fnz - upz * fny
-        local rty = upz * fnx - upx * fnz
-        local rtz = upx * fny - upy * fnx
-
-        -- Vector from panel center to intersection
-        local vx = ix - px
-        local vy = iy - py
-        local vz = iz - pz
-
-        -- Project onto right and up
-        local halfW = w / 2
-        local halfH = h / 2
-        local projRight = (vx * rtx + vy * rty + vz * rtz) / halfW  -- -1 to 1
-        local projUp = (vx * upx + vy * upy + vz * upz) / halfH       -- -1 to 1
-
-        -- Convert to UV (0 to 1)
-        local u = (projRight + 1) / 2
-        local v = (projUp + 1) / 2
-
-        if u >= 0 and u <= 1 and v >= 0 and v <= 1 then
-            return true, u, v, ix, iy, iz
-        end
-
-        return false
-    end,
-
-    -- 获取鼠标在当前 3D 面板上的命中位置
-    -- 需要在外部获取 cursorPos3D 后调用
-    getMouseHitOnPanel = function(self, cursorWorldX, cursorWorldY, cursorWorldZ)
-        if not cursorWorldX then return false end
-        local cx, cy, cz = getCameraMatrix()
-        return self:processLineOfSight(cx, cy, cz, cursorWorldX, cursorWorldY, cursorWorldZ)
-    end,
-
-    isHit = function(self, mouseX, mouseY)
-        -- 3D Interface uses 3D ray casting, not 2D hit test
-        -- This is handled externally by the framework's 3D hit system
-        return false
-    end,
-
-    --[[
-    ============================================================================
-    清理
-    ============================================================================
-    ]]
-
-    destroy = function(self)
-        -- Release RenderTarget
-        if isElement(self.dt.mainRT) then
-            destroyElement(self.dt.mainRT)
-            self.dt.mainRT = nil
-        end
-
-        self.dt.attachTo = false
-
-        dgsElement.destroy(self)
+        return self
     end,
 }
+dgsPlainMethods(dgs3DInterface, "none", "doublesided", "roll", "blendMode")
+
+-- 鼠标指着的面板里离镜头最近的那个：返回 元素, 画布上的 x, y, 面板
+function dgsFindOnSurfaces(sx, sy)
+    local nearest, best, bx, by
+    for i = 1, #gSurfaces do
+        local surface = gSurfaces[i]
+        local size = surface.dt.size
+        if surface.shown and surface.dt.enabled then
+            local x, y, distance = surface:toCanvas(sx, sy)
+            if x and x >= 0 and y >= 0 and x < size.w and y < size.h and (not nearest or distance < nearest) then
+                nearest, best, bx, by = distance, surface, x, y
+            end
+        end
+    end
+    if not best then return end
+    return best:hitChildren(bx, by), bx, by, best
+end
+
+dgsRegisterProperties("dgs-3dinterface", dgsMergeProperties(
+    dgsPlainProperties("none", "faceTo", "faceRelativeTo", "roll", "doublesided", "enableColorFilter", "blendMode"), {
+        size = { dirty = false,
+            onSet = function(instance, w, h)
+                if type(w) == "table" then w, h = w[1], w[2] end
+                instance:setSize(w, h)
+            end,
+            onGet = function(instance) return { instance:getSize() } end },
+        resolution = { dirty = false,
+            onSet = function(instance, w, h)
+                if type(w) == "table" then w, h = w[1], w[2] end
+                instance:setResolution(w, h)
+            end,
+            onGet = function(instance) return { instance:getResolution() } end },
+        mainRT = { readOnly = true, onGet = function(instance) return instance.canvas or false end },
+    }))

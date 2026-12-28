@@ -1,381 +1,212 @@
 --[[
 ================================================================================
-DGS4 进度条元素 - dgsProgressBar
+DGS4 进度条
 ================================================================================
 
-进度条显示控件，支持水平和垂直方向。
-进度值范围 0-100。
-继承链：dgsElement → dgsElement2D → dgsProgressBar
+progress 一直是 0~100；map 决定对外的数。
+  style            "normal-horizontal" 从左往右，"normal-vertical" 从下往上，
+                   "ring-round" 圆头圆环，"ring-plain" 平头圆环
+  indicatorImage / indicatorColor   给两个值时，第二个画在没走到的那一段
+  indicatorMode    true 时图片按进度切开，不压扁
+圆环的参数：radius 半径，thickness 粗细，rotation 起始角度，isClockwise 顺时针，bg… 是底环自己的。
 ]]
 
--- @dgsLazy 首次调用 dgsProgressBar 才加载
-class "dgsProgressBar" { extends = {dgsElement2D},
+local RING_COMMON = [[
+#define PI2 6.283185307179586
+float borderSoft = 0.02;
+float radius = 0.2;
+float thickness = 0.02;
+float4 indicatorColor = float4(1,1,1,1);
+float4 blend(float4 c1, float4 c2) {
+    float alp = c1.a + c2.a - c1.a * c2.a;
+    return float4((c1.rgb * c1.a * (1.0 - c2.a) + c2.rgb * c2.a) / max(alp, 0.0001), alp);
+}
+]]
+local RING_TECHNIQUE = [[
+technique ring { pass p0 {
+    SeparateAlphaBlendEnable = true; SrcBlendAlpha = One; DestBlendAlpha = InvSrcAlpha;
+    PixelShader = compile ps_2_a main();
+} }
+]]
+
+-- 圆环上从 progress.x 到 progress.y 的一段。圆头时两端各补半个圆，平头时按离切线的距离抗锯齿。
+local RING = RING_COMMON .. [[
+float2 progress = float2(0,0.1);
+bool roundCap = true;
+float4 main(float2 tex : TEXCOORD0) : COLOR0 {
+    float2 p = tex - 0.5;
+    float2 dxy = float2(length(ddx(tex)), length(ddy(tex)));
+    float soft = borderSoft * sqrt(dxy.x * dxy.y) * 100;
+    float ring = saturate(1 - (abs(length(p) - radius) - thickness + soft) / soft);
+    float angle = atan2(p.y, -p.x) + 0.5 * PI2;
+    float2 ends = progress * PI2;
+    float inside = angle > ends.x && angle < ends.y ? 1 : 0;
+    float2 e1 = float2(cos(ends.x), -sin(ends.x));
+    float2 e2 = float2(cos(ends.y), -sin(ends.y));
+    float edge;
+    if (roundCap) {
+        edge = max(saturate(1 - (distance(e1 * radius, p) - thickness + soft) / soft),
+                   saturate(1 - (distance(e2 * radius, p) - thickness + soft) / soft));
+    } else {
+        float d1 = dot(p, e1) > 0 ? abs(dot(p, float2(e1.y, -e1.x))) : 1;
+        float d2 = dot(p, e2) > 0 ? abs(dot(p, float2(e2.y, -e2.x))) : 1;
+        edge = saturate(1 - min(d1, d2) / soft) * ring;
+    }
+    float4 color = indicatorColor;
+    color.a *= max(inside * ring, edge) * (progress.y > progress.x ? 1 : 0);
+    return color;
+}
+]] .. RING_TECHNIQUE
+
+class "dgsProgressBar" { extends = { dgsElement2D },
     dgsProgressBar = function(self, parent, x, y, w, h, progress)
-        -- 调用父类初始化
         dgsElement2D.dgsElement2D(self, "dgs-progressbar")
-
-        x = x or 0
-        y = y or 0
-        w = w or 200
-        h = h or 20
-
-        -- 核心数据
-        self.dt.progress = math.clamp(progress or 0, 0, 100)
-        self.dt.progressReverse = false
-        self.dt.map = {0, 100}                  -- 进度映射范围
-
-        -- 样式
-        self.dt.style = "normal-horizontal"     -- "normal-horizontal" or "normal-vertical"
-        self.dt.indicatorMode = false           -- false=两段式, true=UV裁剪
-
-        -- 颜色
-        self.dt.bgColor = tocolor(5, 10, 20, 200)
-        self.dt.indicatorColor = tocolor(80, 140, 210, 200)
-
-        -- 图片
-        self.dt.bgImage = nil
-        self.dt.indicatorImage = nil
-
-        -- 内边距: {horizontal, vertical}
-        self.dt.padding = {2, 2}
-
-        -- 环形样式专用（预留）
-        self.dt.isClockwise = false
-        self.dt.rotation = 0
-        self.dt.radius = 0.2
-        self.dt.thickness = 0.02
-        self.dt.antiAliased = 0.005
-
-        self:setPosition(x, y)
-        self:setSize(w, h)
+        local style, owner = self:useStyle("progressbar")
+        local dt = self.dt
+        dt.bgColor, dt.indicatorColor = style.bgColor, style.indicatorColor
+        dt.bgImage = dgsCreateTextureFromStyle(nil, owner, style.bgImage)
+        dt.indicatorImage = dgsCreateTextureFromStyle(nil, owner, style.indicatorImage)
+        dt.padding = style.padding or { 2, 2 }
+        dt.style, dt.indicatorMode = "normal-horizontal", false
+        dt.map = { 0, 100 }
+        dt.progress = math.clamp(progress or 0, 0, 100)
+        self:setPosition(x or 0, y or 0)
+        self:setSize(w or 200, h or 20)
         self:setParent(parent)
         return self
     end,
 
-    -- 辅助函数: 应用透明度
-    _applyAlpha = function(self, color)
-        local r = getR(color)
-        local g = getG(color)
-        local b = getB(color)
-        local a = math.floor(getA(color) * self.dt.transparent)
-        return tocolor(r, g, b, a)
+    destroy = function(self)
+        self:freeShaders()
+        return dgsElement2D.destroy(self)
     end,
 
---[[
-================================================================================
-进度管理
-================================================================================
-]]
-    setProgress = function(self, progress)
-        progress = math.clamp(progress or 0, 0, 100)
-        if self.dt.progress ~= progress then
-            local oldProgress = self.dt.progress
-            self.dt.progress = progress
-            self:markDirty()
-            self:triggerEvent("onDgsStateChange", progress, oldProgress)
+    freeShaders = function(self)
+        local dt = self.dt
+        if isElement(dt.ring) then destroyElement(dt.ring) end
+        if isElement(dt.ringBg) then destroyElement(dt.ringBg) end
+        dt.ring, dt.ringBg = nil, nil
+    end,
+
+    -- 直接给 0~100 的位置
+    _setRaw = function(self, progress)
+        progress = math.clamp(progress, 0, 100)
+        local old = self.dt.progress
+        if old == progress then return true end
+        self.dt.progress = progress
+        self:markPaint()
+        dgsTriggerEvent("onDgsProgressBarChange", self, progress, old)
+        return true
+    end,
+    setProgress = function(self, progress, isAbsolute)
+        if not isAbsolute then
+            local map = self.dt.map
+            progress = (progress - map[1]) / (map[2] - map[1]) * 100
         end
+        return self:_setRaw(progress)
     end,
-    getProgress = function(self)
-        return self.dt.progress
-    end,
-
-    setProgressReverse = function(self, reverse)
-        self.dt.progressReverse = reverse and true or false
-        self:markDirty()
-    end,
-    getProgressReverse = function(self)
-        return self.dt.progressReverse
+    getProgress = function(self, isAbsolute)
+        local map, progress = self.dt.map, self.dt.progress
+        return isAbsolute and progress or progress / 100 * (map[2] - map[1]) + map[1]
     end,
 
---[[
-================================================================================
-样式管理
-================================================================================
-]]
-    setStyle = function(self, style)
-        if style == "normal-horizontal" or style == "normal-vertical" then
-            self.dt.style = style
-            self:markDirty()
+    setStyle = function(self, style, settings)
+        if style ~= "normal-horizontal" and style ~= "normal-vertical" and style ~= "ring-round" and style ~= "ring-plain" then return false end
+        local dt = self.dt
+        dt.style = style
+        if style:sub(1, 4) == "ring" then
+            dt.isClockwise, dt.antiAliased, dt.ringRotation = false, 0.005, 0
+            dt.radius, dt.thickness = 0.2, 0.02
+            dt.bgRotation, dt.bgRadius, dt.bgThickness, dt.bgProgress = nil, nil, nil, nil
+        else
+            self:freeShaders()
         end
+        for key, value in pairs(settings or {}) do dt[key == "rotation" and "ringRotation" or key] = value end
+        self:markPaint()
+        return true
     end,
-    getStyle = function(self)
-        return self.dt.style
-    end,
+    getStyle = function(self) return self.dt.style end,
 
-    setIndicatorMode = function(self, mode)
-        self.dt.indicatorMode = mode and true or false
-        self:markDirty()
-    end,
-    getIndicatorMode = function(self)
-        return self.dt.indicatorMode
-    end,
-
---[[
-================================================================================
-颜色管理
-================================================================================
-]]
-    setBackgroundColor = function(self, color)
-        self.dt.bgColor = color
-        self:markDirty()
-    end,
-    getBackgroundColor = function(self)
-        return self.dt.bgColor
-    end,
-
-    setIndicatorColor = function(self, color)
-        self.dt.indicatorColor = color
-        self:markDirty()
-    end,
-    getIndicatorColor = function(self)
-        return self.dt.indicatorColor
-    end,
-
---[[
-================================================================================
-图片管理
-================================================================================
-]]
-    setBackgroundImage = function(self, image)
-        self.dt.bgImage = image
-        self:markDirty()
-    end,
-    getBackgroundImage = function(self)
-        return self.dt.bgImage
-    end,
-
-    setIndicatorImage = function(self, image)
-        self.dt.indicatorImage = image
-        self:markDirty()
-    end,
-    getIndicatorImage = function(self)
-        return self.dt.indicatorImage
-    end,
-
---[[
-================================================================================
-内边距管理
-================================================================================
-]]
-    setPadding = function(self, horizontal, vertical)
-        self.dt.padding = {
-            horizontal or self.dt.padding[1] or 2,
-            vertical or self.dt.padding[2] or 2
-        }
-        self:markDirty()
-    end,
-    getPadding = function(self)
-        return self.dt.padding[1], self.dt.padding[2]
-    end,
-
---[[
-================================================================================
-进度映射
-================================================================================
-]]
-    setMap = function(self, minVal, maxVal)
-        self.dt.map = {minVal or 0, maxVal or 100}
-        self:markDirty()
-    end,
-    getMap = function(self)
-        return self.dt.map[1], self.dt.map[2]
-    end,
-
---[[
-================================================================================
-更新与渲染
-================================================================================
-]]
-    update = function(self)
-        dgsElement2D.update(self)
+    renderRing = function(self, x, y, w, h, progress, alpha)
+        local dt = self.dt
+        if not isElement(dt.ring) then
+            dt.ring, dt.ringBg = dxCreateShader(RING), dxCreateShader(RING)
+            if not dt.ring then return end
+        end
+        local function ring(shader, amount, color, radius, thickness, rotation)
+            if amount <= 0 then return end
+            local from, to = 0, amount
+            if dt.isClockwise then from, to = 1 - amount, 1 end
+            dxSetShaderValue(shader, "progress", from, to)
+            dxSetShaderValue(shader, "roundCap", dt.style == "ring-round" and amount < 1)
+            dxSetShaderValue(shader, "radius", radius)
+            dxSetShaderValue(shader, "thickness", thickness)
+            color = applyColorAlpha(color, alpha)
+            dxSetShaderValue(shader, "indicatorColor", getR(color) / 255, getG(color) / 255, getB(color) / 255, getA(color) / 255)
+            dxDrawImage(x, y, w, h, shader, rotation, 0, 0, 0xFFFFFFFF, dt.postGUI)
+        end
+        local front = type(dt.indicatorColor) == "table" and dt.indicatorColor[1] or dt.indicatorColor
+        ring(dt.ringBg, dt.bgProgress or 1, dt.bgColor, dt.bgRadius or dt.radius, dt.bgThickness or dt.thickness, dt.bgRotation or dt.ringRotation)
+        ring(dt.ring, progress, front, dt.radius, dt.thickness, dt.ringRotation)
     end,
 
     render = function(self)
-        if not self:isVisible() then return end
-        local cache = self.dt.cache
-        local x, y = cache.position.x, cache.position.y
-        local w, h = cache.size.w, cache.size.h
+        local dt = self.dt
+        local c = dt.cache
+        local x, y, w, h, alpha, postGUI = c.position.x, c.position.y, c.size.w, c.size.h, c.alpha, dt.postGUI
+        local progress = dt.progress / 100
+        if dt.progressReverse then progress = 1 - progress end      -- 和 DGS3 一样反转填充比例
+        if dt.style:sub(1, 4) == "ring" then return self:renderRing(x, y, w, h, progress, alpha) end
 
-        local bgColor = self:_applyAlpha(self.dt.bgColor)
-        local bgImage = self.dt.bgImage
-        local indicatorImage = self.dt.indicatorImage
-        local indicatorColor = self.dt.indicatorColor
+        if dt.bgColor then dgsDrawFill(dt.bgImage, x, y, w, h, applyColorAlpha(dt.bgColor, alpha), postGUI) end
+        local padding = dt.padding
+        x, y, w, h = x + padding[1], y + padding[2], w - padding[1] * 2, h - padding[2] * 2
+        local images, colors = dt.indicatorImage, dt.indicatorColor
+        local image1, image2, color1, color2 = images, images, colors, nil
+        if type(images) == "table" and not images.dt then image1, image2 = images[1], images[2] end
+        if type(colors) == "table" then color1, color2 = colors[1], colors[2] end
 
-        -- 指示器颜色可能为 {color1, color2} 双色数组
-        if type(indicatorColor) == "table" then
-            indicatorColor = {
-                self:_applyAlpha(indicatorColor[1] or tocolor(255,255,255,255)),
-                self:_applyAlpha(indicatorColor[2] or tocolor(255,255,255,255))
-            }
-        else
-            indicatorColor = self:_applyAlpha(indicatorColor)
-        end
-
-        local padding = self.dt.padding
-        local progress = self.dt.progress * 0.01  -- 0-1
-        if self.dt.progressReverse then
-            progress = 1 - progress
-        end
-
-        if self.dt.style == "normal-horizontal" then
-            -- 水平进度条
-            local iX = x + padding[1]
-            local iY = y + padding[2]
-            local iW = w - padding[1] * 2
-            local iH = h - padding[2] * 2
-            local fillW = iW * progress
-
-            -- 背景
-            if bgImage then
-                dxDrawImage(x, y, w, h, bgImage, 0, 0, 0, bgColor, self.dt.postGUI)
-            else
-                dxDrawRectangle(x, y, w, h, bgColor, self.dt.postGUI)
+        -- from ~ to 是这一段占整条的比例（竖着的从下往上算）
+        local function part(image, color, from, to)
+            if not color or to <= from then return end
+            color = applyColorAlpha(color, alpha)
+            local px, py, pw, ph = x + w * from, y, w * (to - from), h
+            local u, v, us, vs = from, 0, to - from, 1
+            if dt.style == "normal-vertical" then
+                px, py, pw, ph = x, y + h * (1 - to), w, h * (to - from)
+                u, v, us, vs = 0, 1 - to, 1, to - from
             end
-
-            -- 指示器 (前景)
-            if indicatorImage then
-                if type(indicatorImage) == "table" then
-                    -- 双图片模式: [1]=完成段, [2]=未完成段
-                    if self.dt.indicatorMode then
-                        -- UV 裁剪模式
-                        local matW, matH = 0, 0
-                        if indicatorImage[1] then
-                            matW, matH = dxGetMaterialSize(indicatorImage[1])
-                        end
-                        if indicatorImage[1] then
-                            dxDrawImageSection(iX, iY, fillW, iH,
-                                0, 0, matW * progress, matH,
-                                indicatorImage[1], 0, 0, 0,
-                                type(indicatorColor) == "table" and indicatorColor[1] or indicatorColor,
-                                self.dt.postGUI)
-                        end
-                        if indicatorImage[2] then
-                            local matW2, matH2 = dxGetMaterialSize(indicatorImage[2])
-                            dxDrawImageSection(iX + fillW, iY, iW - fillW, iH,
-                                matW2 * progress, 0, matW2 * (1 - progress), matH2,
-                                indicatorImage[2], 0, 0, 0,
-                                type(indicatorColor) == "table" and indicatorColor[2] or indicatorColor,
-                                self.dt.postGUI)
-                        end
-                    else
-                        -- 两段式
-                        if indicatorImage[1] then
-                            dxDrawImage(iX, iY, fillW, iH, indicatorImage[1], 0, 0, 0,
-                                type(indicatorColor) == "table" and indicatorColor[1] or indicatorColor,
-                                self.dt.postGUI)
-                        end
-                        if indicatorImage[2] then
-                            dxDrawImage(iX + fillW, iY, iW - fillW, iH, indicatorImage[2], 0, 0, 0,
-                                type(indicatorColor) == "table" and indicatorColor[2] or indicatorColor,
-                                self.dt.postGUI)
-                        end
-                    end
-                else
-                    -- 单图片模式
-                    if self.dt.indicatorMode then
-                        local matW, matH = dxGetMaterialSize(indicatorImage)
-                        dxDrawImageSection(iX, iY, fillW, iH,
-                            0, 0, matW * progress, matH,
-                            indicatorImage, 0, 0, 0,
-                            type(indicatorColor) == "table" and indicatorColor[1] or indicatorColor,
-                            self.dt.postGUI)
-                    else
-                        dxDrawImage(iX, iY, fillW, iH, indicatorImage, 0, 0, 0,
-                            type(indicatorColor) == "table" and indicatorColor[1] or indicatorColor,
-                            self.dt.postGUI)
-                    end
-                end
+            if dt.indicatorMode and isElement(image) then
+                local mw, mh = w, h
+                if getElementType(image) ~= "shader" then mw, mh = dxGetMaterialSize(image) end
+                dgsDrawImageSection(px, py, pw, ph, u * mw, v * mh, us * mw, vs * mh, image, 0, 0, 0, color, postGUI)
             else
-                -- 纯色前景
-                if type(indicatorColor) == "table" then
-                    dxDrawRectangle(iX, iY, fillW, iH, indicatorColor[1], self.dt.postGUI)
-                    local remainW = iW - fillW
-                    if remainW > 0 then
-                        dxDrawRectangle(iX + fillW, iY, remainW, iH, indicatorColor[2], self.dt.postGUI)
-                    end
-                else
-                    dxDrawRectangle(iX, iY, fillW, iH, indicatorColor, self.dt.postGUI)
-                end
-            end
-
-        elseif self.dt.style == "normal-vertical" then
-            -- 垂直进度条（从底部向上填充）
-            local iX = x + padding[1]
-            local iY = y + padding[2]
-            local iW = w - padding[1] * 2
-            local iH = h - padding[2] * 2
-            local fillH = iH * progress
-            local fillY = iY + iH - fillH  -- 底部对齐
-
-            -- 背景
-            if bgImage then
-                dxDrawImage(x, y, w, h, bgImage, 0, 0, 0, bgColor, self.dt.postGUI)
-            else
-                dxDrawRectangle(x, y, w, h, bgColor, self.dt.postGUI)
-            end
-
-            -- 指示器 (前景)
-            if indicatorImage then
-                if type(indicatorImage) == "table" then
-                    if self.dt.indicatorMode then
-                        local matW, matH = 0, 0
-                        if indicatorImage[1] then
-                            matW, matH = dxGetMaterialSize(indicatorImage[1])
-                        end
-                        if indicatorImage[1] then
-                            dxDrawImageSection(iX, fillY, iW, fillH,
-                                0, matH * (1 - progress), matW, matH * progress,
-                                indicatorImage[1], 0, 0, 0,
-                                type(indicatorColor) == "table" and indicatorColor[1] or indicatorColor,
-                                self.dt.postGUI)
-                        end
-                        if indicatorImage[2] then
-                            local matW2, matH2 = dxGetMaterialSize(indicatorImage[2])
-                            dxDrawImageSection(iX, iY, iW, iH - fillH,
-                                0, 0, matW2, matH2 * (1 - progress),
-                                indicatorImage[2], 0, 0, 0,
-                                type(indicatorColor) == "table" and indicatorColor[2] or indicatorColor,
-                                self.dt.postGUI)
-                        end
-                    else
-                        if indicatorImage[1] then
-                            dxDrawImage(iX, fillY, iW, fillH, indicatorImage[1], 0, 0, 0,
-                                type(indicatorColor) == "table" and indicatorColor[1] or indicatorColor,
-                                self.dt.postGUI)
-                        end
-                        if indicatorImage[2] then
-                            dxDrawImage(iX, iY, iW, iH - fillH, indicatorImage[2], 0, 0, 0,
-                                type(indicatorColor) == "table" and indicatorColor[2] or indicatorColor,
-                                self.dt.postGUI)
-                        end
-                    end
-                else
-                    if self.dt.indicatorMode then
-                        local matW, matH = dxGetMaterialSize(indicatorImage)
-                        dxDrawImageSection(iX, fillY, iW, fillH,
-                            0, matH * (1 - progress), matW, matH * progress,
-                            indicatorImage, 0, 0, 0,
-                            type(indicatorColor) == "table" and indicatorColor[1] or indicatorColor,
-                            self.dt.postGUI)
-                    else
-                        dxDrawImage(iX, fillY, iW, fillH, indicatorImage, 0, 0, 0,
-                            type(indicatorColor) == "table" and indicatorColor[1] or indicatorColor,
-                            self.dt.postGUI)
-                    end
-                end
-            else
-                if type(indicatorColor) == "table" then
-                    dxDrawRectangle(iX, fillY, iW, fillH, indicatorColor[1], self.dt.postGUI)
-                    local remainH = iH - fillH
-                    if remainH > 0 then
-                        dxDrawRectangle(iX, iY, iW, remainH, indicatorColor[2], self.dt.postGUI)
-                    end
-                else
-                    dxDrawRectangle(iX, fillY, iW, fillH, indicatorColor, self.dt.postGUI)
-                end
+                dgsDrawFill(image, px, py, pw, ph, color, postGUI)
             end
         end
-
-        gRenderStats.elementsRendered = gRenderStats.elementsRendered + 1
+        part(image1, color1, 0, progress)
+        part(image2, color2, progress, 1)
     end,
 }
+dgsPlainMethods(dgsProgressBar, "paint", "indicatorMode", "indicatorColor", "indicatorImage")
+dgsProgressBar.setMode, dgsProgressBar.getMode = dgsProgressBar.setIndicatorMode, dgsProgressBar.getIndicatorMode
+dgsProgressBar.setBackgroundColor = function(self, color) return dgsSetProperty(self, "bgColor", color) end
+dgsProgressBar.getBackgroundColor = function(self) return self.dt.bgColor end
+dgsProgressBar.setBackgroundImage = function(self, image) return dgsSetProperty(self, "bgImage", image) end
+dgsProgressBar.getBackgroundImage = function(self) return self.dt.bgImage end
+dgsProgressBar.setPadding = function(self, x, y) return dgsSetProperty(self, "padding", { x, y or x }) end
+dgsProgressBar.getPadding = function(self) return self.dt.padding[1], self.dt.padding[2] end
+
+dgsRegisterProperties("dgs-progressbar", dgsMergeProperties(
+    dgsPlainProperties("paint", "bgColor", "bgImage", "indicatorColor", "indicatorImage", "indicatorMode", "padding", "map",
+        "progressReverse", "isClockwise", "radius", "thickness", "antiAliased", "bgRotation", "bgRadius", "bgThickness", "bgProgress"), {
+        progress = { type = "number", onSet = function(instance, value) instance:_setRaw(value) end,
+            onGet = function(instance) return instance.dt.progress end, dirty = false },
+        style = { onSet = function(instance, value) instance:setStyle(value) end,
+            onGet = function(instance) return instance.dt.style end, dirty = false },
+        -- 圆环的起始角度（普通进度条就是整个元素的旋转）
+        rotation = { type = "number", onSet = function(instance, value)
+            instance.dt.ringRotation = value
+            instance:markPaint()
+        end, onGet = function(instance) return instance.dt.ringRotation or 0 end, dirty = false },
+    }))

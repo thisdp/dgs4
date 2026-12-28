@@ -105,6 +105,8 @@ function createElement(elementType)
     return { __isElement = true, type = elementType, id = H.elementCount }
 end
 
+function setElementParent() return true end
+
 function destroyElement()
     H.elementCount = H.elementCount - 1
     return true
@@ -375,24 +377,32 @@ H.COMPONENTS = {
     "core/functions/function.lua",
     "core/functions/drawable.lua",
     "core/functions/property.lua",
+    "core/functions/renderer.lua",
     "core/functions/dimensionManager.lua",
     "utils/events.lua",
+    "core/functions/input.lua",
+    "core/functions/animation.lua",
     "core/functions/translation.lua",
+    "core/functions/style.lua",
+    "core/functions/common.lua",
     "core/functions/plugin.lua",
-    "core/functions/textCache.lua",
     "core/functions/shadowSpec.lua",
     "core/functions/blur.lua",
     "core/functions/elementShadow.lua",
     "utils/dxutils.lua",
     "utils/dgsArabicUtils.lua",
-    "utils/dgsTextUtils.lua",
+    "utils/dgsBidi.lua",
+    "core/functions/textLayout.lua",
+    "core/functions/richText.lua",
     "core/elements/dgsElement.lua",
     "core/elements/dgsElement2D.lua",
-    "core/elements/text.lua",
     "core/elements/dgsLabel.lua",
     "core/elements/dgsButton.lua",
     "core/elements/dgsLayout.lua",
 }
+
+-- 测试里全部直接加载，没有"用到才加载"
+function dgsNeed(name) return _G[name] end
 
 function H.boot()
     -- 与 meta.xml 的引导层一致：preprocessor 本身不经过宏展开

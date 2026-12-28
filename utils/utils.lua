@@ -30,6 +30,12 @@ end
 -- GUI树根节点列表（决定顶层窗口的渲染顺序）
 gRenderRoots = {}
 
+-- 全局渲染设置（旧版 dgsGetRenderSetting / dgsSetRenderSetting 读写同一张表）
+gDGSRenderSettings = {
+    renderPriority = "normal",
+    postGUI = false,
+}
+
 -- 脏元素列表（需要更新的元素）
 gDirtyList = {}
 
@@ -53,7 +59,7 @@ gElementState = {
 -- 统一的输入状态管理（鼠标、键盘等）
 gInputState = {
     -- 鼠标位置
-    mousePos = {x = 0, y = 0},
+    mousePos = {x = 0, y = 0, screenX = 0, screenY = 0},
     lastMousePos = {x = 0, y = 0},
     
     -- 按键状态
@@ -81,16 +87,11 @@ function setFocusedElement(element)
 end
 
 
--- 调试和监控
-gDGSDebug = false               -- 调试模式开启标志
-
--- 性能统计（唯一定义处：main.lua 与 dimensionManager.lua 都读这里，不要再重复定义）
+-- 每帧的统计，调试层（/debugdgs）显示它
 gRenderStats = {
-    frameCount = 0,
-    elementsRendered = 0,
-    elementsUpdated = 0,
-    lastFrameTime = 0,
-    renderTime = 0,
+    frameCount = 0,             -- 第几帧
+    elementsUpdated = 0,        -- 这一帧重新排版的元素
+    elementsPainted = 0,        -- 这一帧重新画的元素
 }
 
 -- ==================== 全局Lua宏定义 ====================
@@ -120,3 +121,14 @@ define "getA(@color)" "((@color - (@color % 0x1000000)) / 0x1000000)"
 define "dgsColor(@r,@g,@b,@a)" "(FLR(@b) + FLR(@g) * 0x100 + FLR(@r) * 0x10000 + FLR(@a) * 0x1000000)"
 define "dgsAlphaColor(@rgb,@a)" "((@rgb - @rgb % 0x1000000) + FLR(@a) * 0x1000000)"
 define "FLR(@x)" "(@x-@x%1)"
+
+-- 对外的类型名沿用 DGS 3 的：dgs-button → dgs-dxbutton
+local legacyNames = {}
+function dgsLegacyTypeName(typeName)
+	local name = legacyNames[typeName]
+	if not name then
+		name = typeName:gsub("^dgs%-", "dgs-dx", 1)
+		legacyNames[typeName] = name
+	end
+	return name
+end

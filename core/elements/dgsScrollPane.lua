@@ -1,535 +1,330 @@
 --[[
 ================================================================================
-DGS4 滚动面板元素 - dgsScrollPane
+DGS4 滚动面板
 ================================================================================
 
-带滚动条的容器面板。包含垂直和水平两个子 dgsScrollBar。
-子元素超出面板边界时可通过滚动条滚动查看。
+里面的元素照常按"没滚动时"的坐标摆放，滚动只改一个内容偏移（cache.contentX / contentY），
+里面的东西跟着平移，不重新布局、不重新绘制。看得见的范围用 cache.clip 告诉绘制管线：
+没有东西越界时直接画，越界时才经过共用画布裁剪（见 renderer.lua）。
 
-继承链：dgsElement → dgsElement2D → dgsScrollPane
-类型名: "dgs-scrollpane"
-
-关键设计：
-  - scrollBarState: {vertical, horizontal} (true=强制显示, false=强制隐藏, nil=自动)
-  - 内容区域 = 元素尺寸 - 滚动条占用空间
-  - 自动检测内容是否超出可视区域来决定滚动条显隐
-  - 通过调整子元素 dt.position 实现滚动位移
-================================================================================
+  scrollBarState      { 竖, 横 }：true 一直显示，false 一直隐藏，nil 需要时才显示
+  scrollBarAlignment  { "right" | "left", "bottom" | "top" }
+  moveHardness        { 滚轮, 拖动 }：内容追上滚动条的快慢，1 立刻到位
+  minViewSize         内容至少算这么大
+  filter              着色器，内容先画到自己的画布再经过它（参数名 sourceTexture）
 ]]
 
--- @dgsLazy 首次调用才加载本文件（tools/scan_lazy.py 扫描生成 wake）
-class "dgsScrollPane" { extends = {dgsElement2D},
---[[
-================================================================================
-构造函数
-================================================================================
-]]
+local abs, max, ceil = math.abs, math.max, math.ceil
+
+class "dgsScrollPane" { extends = { dgsElement2D },
     dgsScrollPane = function(self, parent, x, y, w, h)
-        dgsElement2D.dgsElement2D(self, "dgs-scrollpane")
-
-        x = x or 0
-        y = y or 0
-        w = w or 300
-        h = h or 200
-
-        -- 滚动条配置
-        self.dt.scrollBarThick = 16
-        self.dt.scrollBarState = {nil, nil}          -- {vertical, horizontal}: true=强制显示, false=强制隐藏, nil=自动
-        self.dt.scrollBarAlignment = {"right", "bottom"}  -- {水平方向对齐, 垂直方向对齐}
-        self.dt.moveHardness = {0.15, 0.9}           -- {慢速(滚轮), 快速(拖动)} lerp系数
-
-        -- 内容区域配置
-        self.dt.padding = {0, 0, false}              -- {x, y, isRelative}
-        self.dt.minViewSize = {0, 0, false}          -- {w, h, isRelative}: 最小内容区域
-        self.dt.overflow = "auto"                    -- "scroll"=始终显示, "hidden"=隐藏滚动, "auto"=自动
-
-        -- 外观
-        self.dt.bgColor = nil                        -- 背景色
-        self.dt.bgImage = nil                        -- 背景图
-
-        -- 内部状态
-        self.dt._scrollBarV = nil
-        self.dt._scrollBarH = nil
-        self.dt._contentWidth = 0                    -- 内容总宽度(相对坐标)
-        self.dt._contentHeight = 0                   -- 内容总高度(相对坐标)
-        self.dt._scrollOffsetX = 0                   -- 当前水平滚动偏移(像素)
-        self.dt._scrollOffsetY = 0                   -- 当前垂直滚动偏移(像素)
-        self.dt._targetOffsetX = 0                   -- 目标水平偏移(用于平滑滚动)
-        self.dt._targetOffsetY = 0                   -- 目标垂直偏移(用于平滑滚动)
-        self.dt._childOrigins = {}                   -- {[child] = {x=原始dt.pos.x, y=原始dt.pos.y}} 子元素原始位置
-        self.dt._prevScrollPosV = 0                  -- 上一帧垂直滚动条位置
-        self.dt._prevScrollPosH = 0                  -- 上一帧水平滚动条位置
-        self.dt._configPending = true                -- 需要在render时配置滚动条
-
-        self:setPosition(x, y)
-        self:setSize(w, h)
+        self:initScrollArea("dgs-scrollpane", "scrollpane")
+        self:setPosition(x or 0, y or 0)
+        self:setSize(w or 200, h or 200)
         self:setParent(parent)
-
-        -- 创建垂直滚动条
-        local sbV = dgsScrollBar(nil, 0, 0, self.dt.scrollBarThick, h, false)
-        sbV:setParent(self)
-        self.dt._scrollBarV = sbV
-
-        -- 创建水平滚动条
-        local sbH = dgsScrollBar(nil, 0, 0, w, self.dt.scrollBarThick, true)
-        sbH:setParent(self)
-        self.dt._scrollBarH = sbH
-
-        -- 监听滚动条位置变化
-        sbV:addEventListener("onDgsScroll", function(newPos, oldPos)
-            if self:isValid() then
-                self:markDirty()
-                self.dt._configPending = true
-            end
-        end)
-        sbH:addEventListener("onDgsScroll", function(newPos, oldPos)
-            if self:isValid() then
-                self:markDirty()
-                self.dt._configPending = true
-            end
-        end)
-
-        -- 初始隐藏滚动条
-        sbV:setVisible(false)
-        sbH:setVisible(false)
-
         return self
     end,
 
---[[
-================================================================================
-属性 Getter/Setter
-================================================================================
-]]
+    -- 表格也用这一套：两条滚动条、平滑滚动、内容偏移。返回这种组件的样式
+    initScrollArea = function(self, typeName, section)
+        dgsElement2D.dgsElement2D(self, typeName)
+        local style = self:useStyle(section)
+        local dt = self.dt
+        dt.scrollBarThick = style.scrollBarThick or 15
+        dt.scrollBarAlignment, dt.scrollBarState, dt.scrollBarLength = { "right", "bottom" }, {}, {}
+        dt.scrollSize = 60
+        dt.moveHardness = { 0.1, 0.9 }
+        dt.padding, dt.minViewSize, dt.basePointOffset = { 0, 0, true }, { 0, 0, true }, { 0, 0, true }
+        dt.maxChildSize = { 0, 0 }
+        dt.horizontalMoveOffset, dt.verticalMoveOffset = 0, 0
+        dt.horizontalMoveOffsetRelative, dt.verticalMoveOffsetRelative = 0, 0
+        dt.bgColor, dt.bgImage = false, false
+        dt.cache.contentX, dt.cache.contentY = 0, 0
 
-    setScrollBarThick = function(self, thick)
-        self.dt.scrollBarThick = tonumber(thick) or 16
-        self.dt._configPending = true
-        self:markDirty()
-        return true
-    end,
-    getScrollBarThick = function(self)
-        return self.dt.scrollBarThick
-    end,
-
-    setScrollBarState = function(self, vertical, horizontal)
-        self.dt.scrollBarState = {vertical, horizontal}
-        self.dt._configPending = true
-        self:markDirty()
-        return true
-    end,
-    getScrollBarState = function(self)
-        return self.dt.scrollBarState[1], self.dt.scrollBarState[2]
+        local function bar(horizontal, kind)
+            local element = dgsScrollBar(self, 0, 0, 1, 1, horizontal)
+            local b = element.dt
+            b.outsideClip, b.ignoreContentOffset, b.internalPart = true, true, true
+            b.ownerPane, b.scrollType, b.minLength = self, kind, 10
+            b.cursorLength, b.multiplier = { 1, true }, { 1, true }
+            b.visible = false
+            return element
+        end
+        dt.scrollbars = { bar(false, "Vertical"), bar(true, "Horizontal") }
+        return style
     end,
 
+    destroy = function(self)
+        if isElement(self.dt.filterRT) then destroyElement(self.dt.filterRT) end
+        return dgsElement2D.destroy(self)
+    end,
+
+    -- ==================== 布局 ====================
+
+    onChildLayout = function(self)
+        if not self.dt.measuring then
+            self.dt.needMeasure = true
+            self:markDirty()
+        end
+    end,
+
+    onChildRemoved = function(self, child)
+        if not child.dt.internalPart then self:onChildLayout() end
+    end,
+
+    -- 里面的东西一共占多大（没滚动时的坐标）
+    measure = function(self)
+        local dt = self.dt
+        local c = dt.cache
+        local originX, originY = c.exactX + c.contentX, c.exactY + c.contentY
+        local w, h = 0, 0
+        local children = self.children
+        for i = 1, #children do
+            local child = children[i]
+            local cc = child.dt.cache
+            if not child.dt.internalPart and cc.exactX then
+                w, h = max(w, cc.exactX - originX + cc.exactW), max(h, cc.exactY - originY + cc.exactH)
+            end
+        end
+        dt.maxChildSize = { w, h }
+    end,
+
+    -- 内容总尺寸和内边距
+    getContentSize = function(self)
+        local dt = self.dt
+        local w, h = dt.cache.exactW, dt.cache.exactH
+        local px, py = dgsResolvePair(dt.padding, w, h)
+        local mw, mh = dgsResolvePair(dt.minViewSize, w, h)
+        return max(dt.maxChildSize[1], mw) + px * 2, max(dt.maxChildSize[2], mh) + py * 2, px, py
+    end,
+
+    -- 滚动条要不要显示、放哪里、滑块多长
+    configure = function(self)
+        local dt = self.dt
+        local w, h = dt.cache.exactW, dt.cache.exactH
+        local thick = dt.scrollBarThick
+        local contentW, contentH = self:getContentSize()
+        local showV, showH
+        if contentW > w then showH = true elseif contentW < w - thick then showH = false end
+        if contentH > h then showV = true elseif contentH < h - thick then showV = false end
+        -- 差一点点就满：另一条显示了才需要这一条
+        if showH == nil then showH = showV end
+        if showV == nil then showV = showH end
+        local forced = dt.scrollBarState
+        if forced[1] ~= nil then showV = forced[1] end
+        if forced[2] ~= nil then showH = forced[2] end
+        showV, showH = showV and true or false, showH and true or false
+
+        local viewW, viewH = w - (showV and thick or 0), h - (showH and thick or 0)
+        dt.viewW, dt.viewH = viewW, viewH
+        self:setRoom(max(0, contentW - viewW), max(0, contentH - viewH))
+        local vertical, horizontal = dt.scrollbars[1], dt.scrollbars[2]
+        vertical:setVisible(showV)
+        horizontal:setVisible(showH)
+        vertical:setPosition(dt.scrollBarAlignment[1] == "left" and 0 or w - thick, 0)
+        vertical:setSize(thick, viewH)
+        horizontal:setPosition(0, dt.scrollBarAlignment[2] == "top" and 0 or h - thick)
+        horizontal:setSize(viewW, thick)
+        vertical:setEnabled(dt.maxY > 0)
+        horizontal:setEnabled(dt.maxX > 0)
+        self:fitBar(vertical, viewH, contentH, dt.maxY, dt.scrollBarLength[1], dt.scrollSize)
+        self:fitBar(horizontal, viewW, contentW, dt.maxX, dt.scrollBarLength[2], dt.scrollSize * 5)
+    end,
+
+    -- 滑块多长，滚一格走多少
+    fitBar = function(self, bar, view, content, room, length, amount)
+        dgsSetProperty(bar, "cursorLength", length or { math.min(0.95, content > 0 and view / content or 1), true })
+        bar.dt.multiplier = { room > 0 and amount / room or 1, true }
+    end,
+
+    -- 还能滚多远。内容变长变短时停在原来看的地方；本来就在最底下的继续贴着底
+    setRoom = function(self, maxX, maxY)
+        local dt = self.dt
+        local function keep(bar, old, new)
+            local b = bar.dt
+            if not old or old <= 0 or new <= 0 or old == new or b.scrollPosition <= 0 or b.scrollPosition >= 100
+                or b.grades and b.grades > 0 then return end
+            b.scrollPosition = math.min(100, old * b.scrollPosition / new)
+            bar:markPaint()
+        end
+        keep(dt.scrollbars[1], dt.maxY, maxY)
+        keep(dt.scrollbars[2], dt.maxX, maxX)
+        dt.maxX, dt.maxY = maxX, maxY
+    end,
+
+    -- 按滚动条的位置算内容该挪多少。instant 时一步到位，否则由 onFrame 慢慢追
+    targetOffset = function(self)
+        local dt = self.dt
+        return -(dt.maxX or 0) * dt.scrollbars[2].dt.scrollPosition / 100, -(dt.maxY or 0) * dt.scrollbars[1].dt.scrollPosition / 100
+    end,
+
+    applyOffset = function(self)
+        local dt = self.dt
+        local c = dt.cache
+        local w, h = c.exactW, c.exactH
+        local px, py = dgsResolvePair(dt.padding, w, h)
+        local bx, by = dgsResolvePair(dt.basePointOffset, w, h)
+        local x = ceil(dt.horizontalMoveOffset - 0.5) + math.floor(bx + px)
+        local y = ceil(dt.verticalMoveOffset - 0.5) + math.floor(by + py)
+        dt.horizontalMoveOffsetRelative = dt.maxX and dt.maxX > 0 and -dt.horizontalMoveOffset / dt.maxX or 0
+        dt.verticalMoveOffsetRelative = dt.maxY and dt.maxY > 0 and -dt.verticalMoveOffset / dt.maxY or 0
+        local dx, dy = x - c.contentX, y - c.contentY
+        if dx == 0 and dy == 0 then return end
+        c.contentX, c.contentY = x, y
+        self:moveChildren(dx, dy, true)
+    end,
+
+    onBarMoved = function(self, bar, old)
+        self.dt.moveTick = getTickCount()
+        dgsRequestFrame(self)
+        dgsTriggerEvent("onDgsElementScroll", self, bar.dt.element, bar:getScrollPosition(), old)
+    end,
+
+    onFrame = function(self, now)
+        local dt = self.dt
+        local tx, ty = self:targetOffset()
+        local frames = (now - (dt.moveTick or now)) * 0.06       -- 过了几个 1/60 秒
+        dt.moveTick = now
+        local done = true
+        local function chase(value, goal, how)
+            local hardness = how == "slow" and dt.moveHardness[1] or how == "fast" and dt.moveHardness[2] or 1
+            if hardness < 1 then
+                value = value + (goal - value) * (1 - (1 - hardness) ^ frames)
+                if abs(goal - value) > 0.5 then done = false return value end
+            end
+            return goal
+        end
+        dt.horizontalMoveOffset = chase(dt.horizontalMoveOffset, tx, dt.scrollbars[2].dt.moveType)
+        dt.verticalMoveOffset = chase(dt.verticalMoveOffset, ty, dt.scrollbars[1].dt.moveType)
+        self:applyOffset()
+        if done then
+            dt.scrollbars[1].dt.moveType, dt.scrollbars[2].dt.moveType = nil, nil
+        else
+            dgsRequestFrame(self)
+        end
+    end,
+
+    update = function(self)
+        local dt = self.dt
+        dt.measuring = true
+        dgsElement2D.update(self)
+        self:measure()
+        dt.measuring, dt.needMeasure = false, false
+        self:configure()
+        if not gLiveElements[self] then      -- 内容变大变小，马上对齐，不要慢慢滑
+            dt.horizontalMoveOffset, dt.verticalMoveOffset = self:targetOffset()
+        end
+        self:applyOffset()
+        self:updateChildren(false)
+
+        local c = dt.cache
+        local x, y = c.position.x, c.position.y
+        if dt.scrollBarAlignment[1] == "left" and dt.scrollbars[1].dt.visible then x = x + dt.scrollBarThick end
+        if dt.scrollBarAlignment[2] == "top" and dt.scrollbars[2].dt.visible then y = y + dt.scrollBarThick end
+        local clip = c.clip
+        if not clip then clip = {}; c.clip = clip; gTreeChanged = true end
+        clip[1], clip[2], clip[3], clip[4] = x, y, x + math.floor(dt.viewW), y + math.floor(dt.viewH)
+        clip.always = dt.filter and true or false
+        gLayoutChanged = true
+    end,
+
+    -- ==================== 对外 ====================
+
+    getScrollBar = function(self) return self.dt.scrollbars[1], self.dt.scrollbars[2] end,
     setScrollPosition = function(self, vertical, horizontal)
-        local sbv = self.dt._scrollBarV
-        local sbh = self.dt._scrollBarH
-        if vertical and sbv then sbv:setScrollPosition(vertical) end
-        if horizontal and sbh then sbh:setScrollPosition(horizontal) end
+        if vertical then self.dt.scrollbars[1]:setScrollPosition(vertical) end
+        if horizontal then self.dt.scrollbars[2]:setScrollPosition(horizontal) end
         return true
     end,
     getScrollPosition = function(self)
-        local v = self.dt._scrollBarV
-        local h = self.dt._scrollBarH
-        return (v and v:getScrollPosition() or 0), (h and h:getScrollPosition() or 0)
+        return self.dt.scrollbars[1]:getScrollPosition(), self.dt.scrollbars[2]:getScrollPosition()
     end,
 
-    getScrollBar = function(self)
-        return self.dt._scrollBarV, self.dt._scrollBarH
+    -- 内容往左上挪了多少像素
+    getViewOffset = function(self)
+        local x, y = self:targetOffset()
+        return -x, -y
+    end,
+    setViewOffset = function(self, x, y)
+        dgsUpdateDirtyElements()        -- 刚加的内容还没量过
+        local dt = self.dt
+        if x and dt.maxX > 0 then dt.scrollbars[2]:_moveTo(x / dt.maxX * 100, "fast") end
+        if y and dt.maxY > 0 then dt.scrollbars[1]:_moveTo(y / dt.maxY * 100, "fast") end
+        return true
     end,
 
-    setOverflow = function(self, mode)
-        if mode == "scroll" or mode == "hidden" or mode == "auto" then
-            self.dt.overflow = mode
-            self.dt._configPending = true
-            self:markDirty()
-            return true
-        end
-        return false
-    end,
-    getOverflow = function(self)
-        return self.dt.overflow
-    end,
-
-    setBackgroundColor = function(self, color)
-        self.dt.bgColor = color
+    setScrollBarState = function(self, vertical, horizontal)
+        self.dt.scrollBarState = { vertical, horizontal }
         self:markDirty()
         return true
     end,
-    getBackgroundColor = function(self)
-        return self.dt.bgColor
-    end,
+    getScrollBarState = function(self) return self.dt.scrollBarState[1], self.dt.scrollBarState[2] end,
 
-    setBackgroundImage = function(self, image)
-        self.dt.bgImage = image
-        self:markDirty()
+    onScroll = function(self, down)
+        local dt = self.dt
+        local bar = dt.scrollbars[1].dt.visible and dt.scrollbars[1] or dt.scrollbars[2].dt.visible and dt.scrollbars[2]
+        if not bar or (dt.maxX or 0) <= 0 and (dt.maxY or 0) <= 0 then return false end
+        bar:step(down, 1, "slow")
         return true
-    end,
-    getBackgroundImage = function(self)
-        return self.dt.bgImage
-    end,
-
-    setMoveHardness = function(self, slow, fast)
-        self.dt.moveHardness = {slow or 0.15, fast or 0.9}
-        return true
-    end,
-    getMoveHardness = function(self)
-        return self.dt.moveHardness[1], self.dt.moveHardness[2]
-    end,
-
-    setPadding = function(self, x, y, relative)
-        self.dt.padding = {x or 0, y or 0, relative or false}
-        self.dt._configPending = true
-        self:markDirty()
-        return true
-    end,
-    getPadding = function(self)
-        return self.dt.padding[1], self.dt.padding[2], self.dt.padding[3]
-    end,
-
-    setScrollBarAlignment = function(self, horizontal, vertical)
-        if horizontal == "left" or horizontal == "right" then
-            self.dt.scrollBarAlignment[1] = horizontal
-        end
-        if vertical == "top" or vertical == "bottom" then
-            self.dt.scrollBarAlignment[2] = vertical
-        end
-        self.dt._configPending = true
-        self:markDirty()
-        return true
-    end,
-    getScrollBarAlignment = function(self)
-        return self.dt.scrollBarAlignment[1], self.dt.scrollBarAlignment[2]
-    end,
-
---[[
-================================================================================
-内部方法
-================================================================================
-]]
-
-    -- 配置滚动条: 位置/大小/滑块长度/显隐
-    _configScrollBars = function(self)
-        local c = self.dt.cache
-        local x, y = c.position.x, c.position.y
-        local w, h = c.size.w, c.size.h
-
-        local sbv = self.dt._scrollBarV
-        local sbh = self.dt._scrollBarH
-        if not sbv or not sbh then return end
-        if not sbv:isValid() or not sbh:isValid() then return end
-
-        local scbThick = self.dt.scrollBarThick
-        local overflow = self.dt.overflow
-        local forceState = self.dt.scrollBarState
-        local align = self.dt.scrollBarAlignment
-
-        -- 解析 minViewSize 和 padding
-        local minViewW = self.dt.minViewSize[3] and self.dt.minViewSize[1] * w or self.dt.minViewSize[1]
-        local minViewH = self.dt.minViewSize[3] and self.dt.minViewSize[2] * h or self.dt.minViewSize[2]
-        local padX = self.dt.padding[3] and self.dt.padding[1] * w or self.dt.padding[1]
-        local padY = self.dt.padding[3] and self.dt.padding[2] * h or self.dt.padding[2]
-
-        -- 计算内容边界(含padding和minViewSize)
-        local contentW = math.max(self.dt._contentWidth + padX * 2, minViewW)
-        local contentH = math.max(self.dt._contentHeight + padY * 2, minViewH)
-
-        -- 判断滚动条是否应该显示
-        local showV, showH
-        if overflow == "scroll" then
-            showV, showH = true, true
-        elseif overflow == "hidden" then
-            showV, showH = false, false
-        else  -- "auto"
-            -- 垂直: 内容高度超出容器高度时显示
-            -- 水平: 内容宽度超出容器宽度时显示
-            -- 但当其中一个方向显示后,会占用另一方向的空间,需要二次判断
-            showV = (contentH > h)
-            showH = (contentW > w)
-
-            -- 二次判断: 如果垂直显示,占用水平空间; 如果水平显示,占用垂直空间
-            if showV and not showH then
-                if contentW > w - scbThick then showH = true end
-            elseif showH and not showV then
-                if contentH > h - scbThick then showV = true end
-            end
-        end
-
-        -- 强制状态覆盖
-        if forceState[1] ~= nil then showV = forceState[1] end
-        if forceState[2] ~= nil then showH = forceState[2] end
-
-        -- 计算滚动条占据的空间
-        local scbThickV = showV and scbThick or 0
-        local scbThickH = showH and scbThick or 0
-
-        -- 可见区域尺寸(减去滚动条厚度)
-        local viewW = w - scbThickV
-        local viewH = h - scbThickH
-
-        -- 设置滚动条可见性
-        sbv:setVisible(showV)
-        sbh:setVisible(showH)
-
-        if showV then
-            -- 垂直滚动条位置
-            if align[1] == "left" then
-                sbv:setPosition(0, 0)
-            else  -- "right"
-                -- 相对位置: 滚动条在右侧
-                sbv.dt.position.x = w - scbThick
-                sbv.dt.position.y = 0
-            end
-            sbv:setSize(scbThick, viewH)
-
-            -- 计算滑块长度(相对于可视区域)
-            if contentH > 0 then
-                local cursorRatio = viewH / contentH
-                if cursorRatio > 1 then cursorRatio = 1 end
-                -- 限制最大0.95, 保证最小可拖动
-                if cursorRatio > 0.95 then cursorRatio = 0.95 end
-                sbv.dt.cursorLength = {cursorRatio, true}
-            end
-
-            -- 设置滚动倍率(使滚轮滚动一致)
-            local scrollRange = contentH - viewH
-            if scrollRange > 0 then
-                local multiplier = 60 / scrollRange  -- 每次滚轮滚动60像素
-                sbv.dt.multiplier = {multiplier, true}
-            end
-        end
-
-        if showH then
-            -- 水平滚动条位置
-            if align[2] == "top" then
-                sbh:setPosition(0, 0)
-            else  -- "bottom"
-                sbh.dt.position.x = 0
-                sbh.dt.position.y = h - scbThick
-            end
-            sbh:setSize(viewW, scbThick)
-
-            if contentW > 0 then
-                local cursorRatio = viewW / contentW
-                if cursorRatio > 1 then cursorRatio = 1 end
-                if cursorRatio > 0.95 then cursorRatio = 0.95 end
-                sbh.dt.cursorLength = {cursorRatio, true}
-            end
-
-            local scrollRange = contentW - viewW
-            if scrollRange > 0 then
-                local multiplier = 60 / scrollRange
-                sbh.dt.multiplier = {multiplier, true}
-            end
-        end
-
-        -- 存储可视区域信息
-        self.dt._viewW = viewW
-        self.dt._viewH = viewH
-        self.dt._contentW = contentW
-        self.dt._contentH = contentH
-    end,
-
-    -- 计算滚动偏移(含平滑插值)
-    _calcScrollOffset = function(self)
-        local c = self.dt.cache
-        local contentW = self.dt._contentW or c.size.w
-        local contentH = self.dt._contentH or c.size.h
-        local viewW = self.dt._viewW or c.size.w
-        local viewH = self.dt._viewH or c.size.h
-
-        local sbv = self.dt._scrollBarV
-        local sbh = self.dt._scrollBarH
-
-        -- 计算目标偏移(从滚动条位置推导)
-        local targetX = 0
-        local targetY = 0
-
-        if sbh and sbh:isValid() and sbh:isVisible() then
-            local scrollRange = contentW - viewW
-            if scrollRange > 0 then
-                targetX = -(scrollRange * sbh:getScrollPosition() / 100)
-            end
-        end
-
-        if sbv and sbv:isValid() and sbv:isVisible() then
-            local scrollRange = contentH - viewH
-            if scrollRange > 0 then
-                targetY = -(scrollRange * sbv:getScrollPosition() / 100)
-            end
-        end
-
-        self.dt._targetOffsetX = targetX
-        self.dt._targetOffsetY = targetY
-
-        -- 平滑插值(lerp)
-        local mh = self.dt.moveHardness
-        local curX = self.dt._scrollOffsetX
-        local curY = self.dt._scrollOffsetY
-
-        -- 检测滚动条是否处于"快速"模式(拖动)或"慢速"模式(滚轮)
-        -- 如果差值较大, 使用快速硬度; 否则使用慢速硬度
-        local hx = (math.abs(targetX - curX) > 2) and mh[2] or mh[1]
-        local hy = (math.abs(targetY - curY) > 2) and mh[2] or mh[1]
-
-        local newX = curX + (targetX - curX) * hx
-        local newY = curY + (targetY - curY) * hy
-
-        -- 如果接近目标(< 1px), 直接对齐
-        if math.abs(targetX - newX) < 0.5 then newX = targetX end
-        if math.abs(targetY - newY) < 0.5 then newY = targetY end
-
-        -- 偏移量不能为正(不能滚出内容区域)
-        if newX > 0 then newX = 0 end
-        if newY > 0 then newY = 0 end
-
-        self.dt._scrollOffsetX = newX
-        self.dt._scrollOffsetY = newY
-    end,
-
---[[
-================================================================================
-更新与渲染
-================================================================================
-]]
-
-    update = function(self)
-        dgsElement2D.update(self)
-        local c = self.dt.cache
-
-        -- Step 1: 计算内容总大小(遍历子元素, 排除滚动条)
-        local maxW, maxH = 0, 0
-        if self.children then
-            for _, child in ipairs(self.children) do
-                if child ~= self.dt._scrollBarV and child ~= self.dt._scrollBarH then
-                    if child:isValid() and child:isVisible() then
-                        local cc = child.dt.cache
-                        -- 子元素在scrollpane内的相对位置
-                        local relX = child.dt.position.x
-                        local relY = child.dt.position.y
-                        local childRight = relX + (cc.size.w or 0)
-                        local childBottom = relY + (cc.size.h or 0)
-                        if childRight > maxW then maxW = childRight end
-                        if childBottom > maxH then maxH = childBottom end
-                    end
-                end
-            end
-        end
-        self.dt._contentWidth = maxW
-        self.dt._contentHeight = maxH
-
-        -- Step 2: 配置滚动条(显隐/位置/大小/滑块长度)
-        if self.dt._configPending then
-            self:_configScrollBars()
-            self.dt._configPending = false
-        end
-
-        -- Step 3: 计算滚动偏移(含平滑插值)
-        self:_calcScrollOffset()
-
-        local offsetX = self.dt._scrollOffsetX
-        local offsetY = self.dt._scrollOffsetY
-
-        -- Step 4: 更新和调整子元素位置(应用滚动偏移)
-        -- 使用child origin追踪: 记录每个子元素第一次出现时的原始位置
-        -- 然后每帧设置 = 原始位置 + 滚动偏移
-        local activeChildren = {}
-        if self.children then
-            for _, child in ipairs(self.children) do
-                if child ~= self.dt._scrollBarV and child ~= self.dt._scrollBarH then
-                    if child:isValid() then
-                        activeChildren[child] = true
-                        local origins = self.dt._childOrigins
-                        if not origins[child] then
-                            -- 首次记录原始位置
-                            origins[child] = {
-                                x = child.dt.position.x,
-                                y = child.dt.position.y
-                            }
-                        end
-
-                        local origin = origins[child]
-                        local newRelX = origin.x + offsetX
-                        local newRelY = origin.y + offsetY
-
-                        -- 更新子元素的相对位置
-                        if child.dt.position.x ~= newRelX or child.dt.position.y ~= newRelY then
-                            child.dt.position.x = newRelX
-                            child.dt.position.y = newRelY
-
-                            -- 立即更新子元素的缓存位置, 避免等待下一帧update
-                            child.dt.cache.position.x = c.position.x + newRelX
-                            child.dt.cache.position.y = c.position.y + newRelY
-                            child.dt.cache.size.w = child:resolveValue(child.dt.size.w, c.size.w, "w")
-                            child.dt.cache.size.h = child:resolveValue(child.dt.size.h, c.size.h, "h")
-                        end
-                    end
-                end
-            end
-        end
-
-        -- 清理已不存在的子元素的origin记录
-        for child, _ in pairs(self.dt._childOrigins) do
-            if not activeChildren[child] then
-                self.dt._childOrigins[child] = nil
-            end
-        end
-
-        -- 更新滚动条自身的缓存(它们也需要正确的绝对位置)
-        local sbv = self.dt._scrollBarV
-        local sbh = self.dt._scrollBarH
-        if sbv and sbv:isValid() then
-            sbv.dt.cache.position.x = c.position.x + sbv.dt.position.x
-            sbv.dt.cache.position.y = c.position.y + sbv.dt.position.y
-            sbv.dt.cache.size.w = sbv:resolveValue(sbv.dt.size.w, c.size.w, "w")
-            sbv.dt.cache.size.h = sbv:resolveValue(sbv.dt.size.h, c.size.h, "h")
-        end
-        if sbh and sbh:isValid() then
-            sbh.dt.cache.position.x = c.position.x + sbh.dt.position.x
-            sbh.dt.cache.position.y = c.position.y + sbh.dt.position.y
-            sbh.dt.cache.size.w = sbh:resolveValue(sbh.dt.size.w, c.size.w, "w")
-            sbh.dt.cache.size.h = sbh:resolveValue(sbh.dt.size.h, c.size.h, "h")
-        end
     end,
 
     render = function(self)
-        if not self:isVisible() then return end
-        local c = self.dt.cache
-        local x, y = c.position.x, c.position.y
-        local w, h = c.size.w, c.size.h
-
-        -- 绘制背景
-        if self.dt.bgColor then
-            local r = getR(self.dt.bgColor)
-            local g = getG(self.dt.bgColor)
-            local b = getB(self.dt.bgColor)
-            local a = math.floor(getA(self.dt.bgColor) * self.dt.transparent)
-            local bgColor = tocolor(r, g, b, a)
-
-            if self.dt.bgImage then
-                dxDrawImage(x, y, w, h, self.dt.bgImage, 0, 0, 0, bgColor, self.dt.postGUI)
-            else
-                dxDrawRectangle(x, y, w, h, bgColor, self.dt.postGUI)
-            end
-        end
-
-        -- 滚动条由 DGS4 中央渲染循环的 dgsRenderElement 遍历 children 进行绘制
-        -- 因为滚动条已正确设置了 dt.position 和 dt.cache, 它们会在正确位置渲染
-        -- 内容子元素也由中央循环渲染, 且位置已在 update() 中被调整为含滚动偏移
-
-        gRenderStats.elementsRendered = gRenderStats.elementsRendered + 1
+        local dt = self.dt
+        if not dt.bgColor then return end
+        local c = dt.cache
+        dgsDrawFill(dt.bgImage or nil, c.position.x, c.position.y, dt.viewW or c.size.w, dt.viewH or c.size.h,
+            applyColorAlpha(dt.bgColor, c.alpha), dt.postGUI)
     end,
 
---[[
-================================================================================
-销毁
-================================================================================
-]]
-    destroy = function(self)
-        -- 子滚动条会随父类destroy递归销毁(self.children中包含它们)
-        -- 清理origin缓存
-        self.dt._childOrigins = {}
-        return dgsElement2D.destroy(self)
+    -- 有 filter 时：先从共用画布抄到自己的画布，再经过着色器画出来
+    drawClip = function(self, sheet, x, y, w, h, back)
+        local dt = self.dt
+        local filter = dt.filter
+        local shader = type(filter) == "table" and filter[1] or filter
+        if not shader or not isElement(shader) then
+            dxDrawImageSection(x, y, w, h, x, y, w, h, sheet, 0, 0, 0, 0xFFFFFFFF, dt.postGUI)
+            return
+        end
+        local rt = dt.filterRT
+        local rw, rh = 0, 0
+        if isElement(rt) then rw, rh = dxGetMaterialSize(rt) end
+        if rw ~= w or rh ~= h then
+            if isElement(rt) then destroyElement(rt) end
+            rt = dxCreateRenderTarget(w, h, true)
+            dt.filterRT = rt
+            if not rt then return end
+            dxSetShaderValue(shader, "sourceTexture", rt)
+            dxSetShaderValue(shader, "textureLoad", true)
+        end
+        if dt.filterUsed ~= shader then
+            dt.filterUsed = shader
+            dxSetShaderValue(shader, "sourceTexture", rt)
+            dxSetShaderValue(shader, "textureLoad", true)
+        end
+        if type(filter) == "table" then dxSetShaderTransform(shader, unpack(filter, 2, 11)) end
+        dgsCopyClip(sheet, rt, x, y, w, h)
+        dxDrawImage(x, y, w, h, shader, 0, 0, 0, 0xFFFFFFFF, dt.postGUI)
     end,
 }
+dgsNeed("dgsScrollBar")
+
+dgsPlainMethods(dgsScrollPane, "layout", "scrollBarThick")
+dgsScrollPane.setMoveHardness = function(self, slow, fast) return dgsSetProperty(self, "moveHardness", { slow, fast or slow }) end
+dgsScrollPane.getMoveHardness = function(self) return self.dt.moveHardness[1], self.dt.moveHardness[2] end
+dgsScrollPane.setPadding = function(self, x, y, relative) return dgsSetProperty(self, "padding", { x, y, relative or false }) end
+dgsScrollPane.getPadding = function(self) return self.dt.padding[1], self.dt.padding[2], self.dt.padding[3] end
+dgsScrollPane.setScrollBarAlignment = function(self, horizontal, vertical)
+    return dgsSetProperty(self, "scrollBarAlignment", { horizontal, vertical })
+end
+dgsScrollPane.getScrollBarAlignment = function(self) return self.dt.scrollBarAlignment[1], self.dt.scrollBarAlignment[2] end
+dgsScrollPane.setBackgroundColor = function(self, color) return dgsSetProperty(self, "bgColor", color) end
+dgsScrollPane.getBackgroundColor = function(self) return self.dt.bgColor end
+dgsScrollPane.setBackgroundImage = function(self, image) return dgsSetProperty(self, "bgImage", image) end
+dgsScrollPane.getBackgroundImage = function(self) return self.dt.bgImage end
+
+dgsRegisterProperties("dgs-scrollpane", dgsMergeProperties(
+    dgsPlainProperties("layout", "scrollBarThick", "scrollBarAlignment", "scrollBarState", "scrollBarLength", "scrollSize",
+        "padding", "minViewSize", "basePointOffset", "filter"),
+    dgsPlainProperties("paint", "bgColor", "bgImage"),
+    dgsPlainProperties("none", "moveHardness", "maxChildSize", "horizontalMoveOffset", "verticalMoveOffset",
+        "horizontalMoveOffsetRelative", "verticalMoveOffsetRelative", "scrollbars")))

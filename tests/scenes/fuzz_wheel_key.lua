@@ -1,0 +1,20 @@
+-- 随机对比 seed 1：滚轮不仅发给鼠标下的控件，还像其它键一样发给焦点。
+showCursor(true)
+local edit = dgsCreateEdit(20, 20, 130, 28, "", false)
+local under = dgsCreateButton(200, 20, 130, 28, "hover", false)
+Sim.step(2)
+Sim.click(50, 34)
+Sim.move(240, 34)
+Sim.step(2)
+local seen = {}
+addEventHandler("onDgsMouseWheel", root, function(dir)
+    seen[#seen+1] = (source == under and "button" or "other")..":wheel:"..dir
+end)
+addEventHandler("onDgsKey", root, function(key, down)
+    seen[#seen+1] = (source == edit and "edit" or "other")..":"..key..":"..tostring(down)
+end)
+Sim.wheel(true)
+Sim.move(500, 500)
+Sim.step(2)
+Sim.wheel(false)
+note("wheel", table.concat(seen, ","))

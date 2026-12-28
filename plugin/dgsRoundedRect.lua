@@ -269,7 +269,8 @@ If key unchanged → RT still valid → skip shader entirely.
         local cr = self.dt.cornerRadius
         local c = self.dt.color
         local bc = self.dt.borderColor
-        return ("%d_%d_%d_%d_%d_%d_%d_%d_%d_%d_%d_%d"):format(
+        -- %s：圆角可以是 0.2 这样的比例，颜色会超过 32 位有符号整数，%d 都会丢掉
+        return ("%s_%d_%s_%d_%s_%d_%s_%d_%s_%s_%s"):format(
             cr[1][1], cr[1][2] and 1 or 0,
             cr[2][1], cr[2][2] and 1 or 0,
             cr[3][1], cr[3][2] and 1 or 0,
@@ -294,8 +295,8 @@ Shader runs exclusively on property change, never per-frame.
 
         local key = self:_buildCacheKey()
         if key == self.dt._rtCacheKey and isElement(self.dt._rt) then
-            local rts = dxGetMaterialSize(self.dt._rt)
-            if rts and math_floor(rts[1]) == math_floor(w) and math_floor(rts[2]) == math_floor(h) then
+            local rw, rh = dxGetMaterialSize(self.dt._rt)
+            if rw and math_floor(rw) == math_floor(w) and math_floor(rh) == math_floor(h) then
                 return self.dt._rt  -- Cache hit — zero work
             end
         end
@@ -314,8 +315,8 @@ Shader runs exclusively on property change, never per-frame.
         -- Create or resize fill RT
         local rt = self.dt._rt
         if isElement(rt) then
-            local rts = dxGetMaterialSize(rt)
-            if not rts or math_floor(rts[1]) ~= math_floor(w) or math_floor(rts[2]) ~= math_floor(h) then
+            local rw, rh = dxGetMaterialSize(rt)
+            if not rw or math_floor(rw) ~= math_floor(w) or math_floor(rh) ~= math_floor(h) then
                 destroyElement(rt)
                 rt = dxCreateRenderTarget(w, h, true)
                 self.dt._rt = rt
@@ -358,8 +359,8 @@ Shader runs exclusively on property change, never per-frame.
             if not isElement(self.dt._borderRT) then
                 self.dt._borderRT = dxCreateRenderTarget(brtW, brtH, true)
             else
-                local bsz = dxGetMaterialSize(self.dt._borderRT)
-                if not bsz or math_floor(bsz[1]) ~= math_floor(brtW) or math_floor(bsz[2]) ~= math_floor(brtH) then
+                local rw, rh = dxGetMaterialSize(self.dt._borderRT)
+                if not rw or math_floor(rw) ~= math_floor(brtW) or math_floor(rh) ~= math_floor(brtH) then
                     destroyElement(self.dt._borderRT)
                     self.dt._borderRT = dxCreateRenderTarget(brtW, brtH, true)
                 end
@@ -410,12 +411,12 @@ Render — zero per-frame shader cost (just blits cached RT textures)
 
         local rt = self:_ensureRT(w, h)
         if rt then
-            local a = math_floor(getA(self.dt.color) * self.dt.transparent)
+            local a = math_floor(getA(self.dt.color) * self.dt.cache.alpha)
 
             -- Border layer (behind fill)
             if self.dt.borderWidth > 0 and isElement(self.dt._borderRT) then
                 local bw = self.dt.borderWidth
-                local ba = math_floor(getA(self.dt.borderColor) * self.dt.transparent)
+                local ba = math_floor(getA(self.dt.borderColor) * self.dt.cache.alpha)
                 dxDrawImage(x - bw, y - bw, w + bw * 2, h + bw * 2,
                     self.dt._borderRT, 0, 0, 0, tocolor(255, 255, 255, ba), self.dt.postGUI)
             end
@@ -425,11 +426,10 @@ Render — zero per-frame shader cost (just blits cached RT textures)
         else
             -- Fallback: plain rectangle (shader not available)
             local r, g, b = getR(self.dt.color), getG(self.dt.color), getB(self.dt.color)
-            local a = math_floor(getA(self.dt.color) * self.dt.transparent)
+            local a = math_floor(getA(self.dt.color) * self.dt.cache.alpha)
             dxDrawRectangle(x, y, w, h, tocolor(r, g, b, a), self.dt.postGUI)
         end
 
-        gRenderStats.elementsRendered = gRenderStats.elementsRendered + 1
     end,
 }
 

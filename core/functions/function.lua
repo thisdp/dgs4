@@ -5,7 +5,7 @@ DGS4 类型识别与参数断言（通用底层 L1）
 
 本文件提供两样东西：
 
-  1. 类型识别：dgsIsInstanceType / dgsGetType / dgsIsDGSHandle
+  1. 类型识别：dgsIsInstanceType / dgsTypeOf / dgsIsDGSHandle
      把"DGS 实例 / MTA Element / 已销毁残留 / 普通 Lua 值"统一成可判断的类型串。
 
   2. 参数断言宏：dgsAsrt / dgsArgTypeAsrt / dgsArgRangeAsrt / dgsWarn
@@ -31,7 +31,7 @@ function dgsIsDGSHandle(mixed)
 end
 
 -- 统一类型串
-function dgsGetType(mixed)
+function dgsTypeOf(mixed)
 	if dgsIsInstanceType(mixed) then
 		-- DGS 实例：类型存在 dt.type（旧架构是 mixed.dgsType，已废弃）
 		return mixed.dt.type or "dgs-element"
@@ -81,13 +81,13 @@ end
 define "dgsAsrt(@fncName,@info)" "error('[DGS]Bad argument @'..tostring(@fncName)..', '@info)"
 
 -- 类型断言：实参类型不符则抛错
-define "dgsArgTypeAsrt(@fncName,@argIndex,@argExpectedType,@arg)" "error('[DGS]Bad argument @'..tostring(@fncName)..', at argument @argIndex, expected @argExpectedType, got '..tostring(dgsGetType(@arg)))"
+define "dgsArgTypeAsrt(@fncName,@argIndex,@argExpectedType,@arg)" "error('[DGS]Bad argument @'..tostring(@fncName)..', at argument @argIndex, expected @argExpectedType, got '..tostring(dgsTypeOf(@arg)))"
 
 -- 范围断言：实参超出范围则抛错
-define "dgsArgRangeAsrt(@fncName,@argIndex,@argExpectedType,@argExpectedRange,@arg)" "error('[DGS]Bad argument @'..tostring(@fncName)..', at argument @argIndex, expected @argExpectedType @argExpectedRange, got '..tostring(dgsGetType(@arg))..' ('..tostring(@arg)..')')"
+define "dgsArgRangeAsrt(@fncName,@argIndex,@argExpectedType,@argExpectedRange,@arg)" "error('[DGS]Bad argument @'..tostring(@fncName)..', at argument @argIndex, expected @argExpectedType @argExpectedRange, got '..tostring(dgsTypeOf(@arg))..' ('..tostring(@arg)..')')"
 
 -- 类型警告：不抛错，只输出调试信息（用于宽松兼容场景）
-define "dgsWarn(@fncName,@argIndex,@argExpectedType,@arg)" "outputDebugString('[DGS]Bad argument @'..tostring(@fncName)..', at argument @argIndex, expected @argExpectedType, got '..tostring(dgsGetType(@arg)),2)"
+define "dgsWarn(@fncName,@argIndex,@argExpectedType,@arg)" "outputDebugString('[DGS]Bad argument @'..tostring(@fncName)..', at argument @argIndex, expected @argExpectedType, got '..tostring(dgsTypeOf(@arg)),2)"
 
 -- ==================== 常用校验工具（函数形式，供非宏场景使用）====================
 
@@ -108,4 +108,10 @@ end
 function dgsToString(value, default)
 	if value == nil then return default end
 	return tostring(value)
+end
+
+-- 别的资源传来的相对路径是相对那个资源的
+function dgsGetCallerPath(path)
+	if path:find(":", 1, true) then return path end
+	return ":" .. getResourceName(sourceResource or resource) .. "/" .. path:gsub("^/", "")
 end

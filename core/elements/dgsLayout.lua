@@ -1,195 +1,748 @@
 --[[
-================================================================================
-DGS4 布局管理器元素 - dgsLayout
-================================================================================
+布局容器：自己不画任何东西，只负责把里面的元素排好。
 
-自动排列子元素的位置和大小。
+用法有三层，都可以混着用：
+  · DGS3：dgsCreateLayout(x, y, w, h, "horizontal" / "vertical")，间距 spacing，按 priority 从大到小排，容器大小跟着内容变
+  · CSS flex：direction、wrap、justify-content、align-items、align-content、gap、padding，
+    每个元素可以写 flex（flexGrow / flexShrink / flexBasis）、alignSelf、order、margin
+  · CSS grid：columns / rows 写成 3、"100px 1fr 2fr"、"repeat(3, 1fr)"、"repeat(auto-fill, 80px)"，
+    每个元素可以写 gridColumn / gridRow（2、"2 / 4"、"span 2"）、justifySelf、alignSelf
+  也可以自己写排法：layout:setArranger(function(items, w, h, layout) … end)
 
-继承链: dgsElement -> dgsElement2D -> dgsLayout
-类型名: "dgs-layout"
+排好的结果放在每个元素的 dt.place = { x, y, 宽, 高 }，元素自己的 position / size 不改，拿出来以后还是原来的大小。
+只有位置或大小真的变了的元素才会更新，所以改一个按钮的文字不会让整排重画。
 
-支持的布局类型:
-  - "horizontal": 水平排列
-  - "vertical":   垂直排列
-  - "grid":       网格排列
-  - "absolute":   绝对定位(保留子元素原有位置)
-
-特性:
-  - 间距控制 (gap)
-  - 边距 (padding)
-  - 尺寸模式: fixed/auto/fill
-  - 对齐方式: start/center/end/stretch
-  - 子元素权重 (flex-grow)
-  - 支持百分比大小 (如 "50%")
-  - update() 中自动计算并应用子元素位置
-
-================================================================================
+和 CSS 不同的地方（都是为了不改变 DGS 里已有的习惯）：
+  · 放不下时默认不缩小，要写 flexShrink
+  · row-reverse / column-reverse / wrap-reverse 只反转先后，仍然从左边、上边开始排
+  · align-items: stretch 会拉满写了固定高度的元素
 ]]
 
-class "dgsLayout" { extends = {dgsElement2D},
+local max, min, floor = math.max, math.min, math.floor
+local AUTO = { u = 1 }
+
+local function lookup(list)
+    local map = {}
+    for _, name in ipairs(list) do map[name] = name end
+    map.start, map["end"], map.left, map.right, map.top, map.bottom = "flex-start", "flex-end", "flex-start", "flex-end", "flex-start", "flex-end"
+    return map
+end
+local ITEM = lookup({ "flex-start", "center", "flex-end", "stretch" })                                        -- 元素在格子里怎么放
+local SPACE = lookup({ "flex-start", "center", "flex-end", "space-between", "space-around", "space-evenly", "stretch" })     -- 多出来的空间怎么分
+local DIRECTION = { row = "row", ["row-reverse"] = "row-reverse", column = "column", ["column-reverse"] = "column-reverse",
+    horizontal = "row", vertical = "column" }
+local WRAP = { nowrap = "nowrap", wrap = "wrap", ["wrap-reverse"] = "wrap-reverse", [true] = "wrap", [false] = "nowrap" }
+local SHORT = { ["flex-start"] = "start", ["flex-end"] = "end" }
+
+-- 多出来 free 这么多，分给 count 个：返回开头空多少、每两个之间多空多少
+local function distribute(how, free, count)
+    if how == "center" then return free / 2, 0 end
+    if how == "flex-end" then return free, 0 end
+    if free <= 0 then return 0, 0 end
+    if how == "space-between" then return 0, count > 1 and free / (count - 1) or 0 end
+    if how == "space-around" then return free / count / 2, free / count end
+    if how == "space-evenly" then return free / (count + 1), free / (count + 1) end
+    return 0, 0
+end
+
+local function put(child, x, y, w, h)
+    local dt = child.dt
+    local place = dt.place
+    if not place then
+        dt.place = { x, y, w, h }
+    elseif place[1] ~= x or place[2] ~= y or place[3] ~= w or place[4] ~= h then
+        place[1], place[2], place[3], place[4] = x, y, w, h
+    else
+        return
+    end
+    dt.isDirty = true
+end
+
+local function alignOne(how, free) return how == "center" and free / 2 or how == "flex-end" and free or 0 end
+
+-- 四个边：10、{ 左, 上, 右, 下 }，或者 CSS 的写法 "10 20"（上下 左右）、"上 右 下 左"
+local function parseSides(value)
+    if type(value) == "number" then return { value, value, value, value } end
+    if type(value) == "table" then return { value[1] or 0, value[2] or 0, value[3] or 0, value[4] or 0 } end
+    if type(value) ~= "string" then return nil end
+    local n = {}
+    for part in value:gmatch("%S+") do n[#n + 1] = dgsCSSParseLength(part) or 0 end
+    if #n == 0 then return nil end
+    local top, right = n[1], n[2] or n[1]
+    return { n[4] or right, top, right, n[3] or top }
+end
+
+-- 网格线：2、"2 / 4"、"span 2"、"2 / span 3"、{ 从第几格, 占几格 }  →  从第几格（没写是 nil）, 占几格
+local function parseSpan(value)
+    if type(value) == "number" then return { value, 1 } end
+    if type(value) == "table" then return { value[1], value[2] or 1 } end
+    if type(value) ~= "string" then return nil end
+    local from, to = value:match("^%s*(.-)%s*/%s*(.-)%s*$")
+    from = from or value
+    local start, span = tonumber(from), tonumber(from:match("span%s+(%d+)"))
+    if to then
+        local finish = tonumber(to)
+        span = tonumber(to:match("span%s+(%d+)")) or finish and start and max(1, finish - start) or span
+    end
+    return { start, span or 1 }
+end
+
+-- 一排格子的宽度："100px 1fr auto"、"repeat(3, 1fr)"、3、{ 100, "1fr" }  →  { 每格的写法…, fill = 自动算个数 }
+local function parseTracks(value)
+    if value == nil or value == false or value == "auto" then return nil end
+    local out = {}
+    if type(value) == "number" then
+        for i = 1, max(1, floor(value)) do out[i] = { u = 4, v = 1 } end
+        return out
+    end
+    local function add(text)
+        for part in text:gmatch("%S+") do out[#out + 1] = dgsCSSParseUnit(part) end
+    end
+    if type(value) == "table" then
+        for i, one in ipairs(value) do out[i] = dgsCSSParseUnit(one) end
+        return out
+    end
+    local at = 1
+    while at <= #value do
+        local from, to, count, inner = value:find("repeat%s*%(%s*([%w%-]+)%s*,%s*([^)]*)%)", at)
+        add(value:sub(at, (from or #value + 1) - 1))
+        if not from then break end
+        if tonumber(count) then
+            for _ = 1, tonumber(count) do add(inner) end
+        else
+            add(inner)
+            out.fill = true
+        end
+        at = to + 1
+    end
+    return out[1] and out or nil
+end
+
+local function byOrder(a, b)
+    local x, y = a.dt.order or 0, b.dt.order or 0
+    if x ~= y then return x < y end
+    return a.dt.flow.index < b.dt.flow.index
+end
+
+local function byPriority(a, b)
+    local x, y = a.dt.sortPriority or 0, b.dt.sortPriority or 0
+    if x ~= y then return x > y end
+    return a.dt.flow.index < b.dt.flow.index
+end
+
 --[[
-================================================================================
-构造函数
-================================================================================
+主轴上按比例分 free（可以是负数）。超出自己最小、最大尺寸的先定下来，剩下的再分一遍，和 CSS 的算法一样。
+info.main 从 info.base 出发改成分完以后的大小
 ]]
+local function resolveLine(items, first, last, free, side)
+    local growing = free > 0
+    for i = first, last do items[i].dt.flow.fixed = false end
+    for _ = first, last do
+        local total, grow = 0, 0
+        for i = first, last do
+            local info = items[i].dt.flow
+            if not info.fixed then
+                grow = grow + info.grow
+                total = total + (growing and info.grow or info.shrink * info.base)
+            end
+        end
+        if total <= 0 then return end
+        local share = growing and grow < 1 and free * grow or free         -- 加起来不到 1 就只分那么多
+        local over = 0
+        for i = first, last do
+            local dt = items[i].dt
+            local info = dt.flow
+            if not info.fixed then
+                local want = info.base + share * (growing and info.grow or info.shrink * info.base) / total
+                local low, high = dt.minSize and dt.minSize[side] or 0, dt.maxSize and dt.maxSize[side]
+                local real = max(high and min(want, high) or want, low)
+                info.main, info.over = real, real - want
+                over = over + real - want
+            end
+        end
+        local again = false
+        for i = first, last do
+            local info = items[i].dt.flow
+            if not info.fixed and info.over ~= 0 and (over == 0 or (over > 0) == (info.over > 0)) then
+                info.fixed, again = true, true
+                free = free - (info.main - info.base)
+            end
+        end
+        if not again then return end
+    end
+end
+
+class "dgsLayout" { extends = { dgsElement2D },
     dgsLayout = function(self, parent, x, y, w, h, layoutType)
         dgsElement2D.dgsElement2D(self, "dgs-layout")
-
-        x = x or 0
-        y = y or 0
-        w = w or 300
-        h = h or 200
-
-        self.dt.position = {x = x, y = y}
-        self.dt.size = {w = w, h = h}
-
-        -- 布局类型: "horizontal" / "vertical" / "grid" / "absolute"
-        self.dt.layoutType = layoutType or "vertical"
-
-        -- 间距: 子元素之间的间隙
-        self.dt.gap = 5
-
-        -- 边距: 内容区域的内边距 {left, top, right, bottom}
-        self.dt.padding = {0, 0, 0, 0}
-
-        -- 尺寸模式: "fixed"-固定大小 / "auto"-自动计算(根据子元素) / "fill"-填充可用空间
-        self.dt.sizeMode = "fixed"
-
-        -- 水平/垂直对齐: "start" / "center" / "end" / "stretch"
-        self.dt.alignment = {horizontal = "start", vertical = "start"}
-
-        -- 网格列数(仅 grid 布局)
-        self.dt.columns = 3
-
-        -- 子元素权重表: {[child] = weight} 用于 flex-grow 剩余空间分配
-        self.dt.childWeights = {}
-
-        -- CSS flex 语义（layoutType == "flex" 时生效）
-        --   direction: row / row-reverse / column / column-reverse
-        --   justify:   flex-start / center / flex-end / space-between / space-around / space-evenly
-        --   align:     flex-start / center / flex-end / stretch
-        self.dt.flex = {
-            direction = "row",
-            justify = "flex-start",
-            align = "stretch",
-        }
-
-        -- 子元素原始位置存储: {[child] = {x, y, w, h}} 用于 absolute 布局
-        self.dt._childOrigins = {}
-
-        -- 自动更新开关
-        self.dt.autoUpdate = true
-
-        self:setPosition(x, y)
+        local dt = self.dt
+        dt.items = {}                       -- 按加入的先后（设了 priority 就按它排），和 children 的上下层顺序无关
+        dt.flowList, dt.lines, dt.taken = {}, {}, {}        -- 排版时反复使用的表
+        dt.gap = { 5, 5 }                   -- { 行之间, 列之间 }，和 CSS 的 gap 一样先行后列
+        dt.padding = { 0, 0, 0, 0 }         -- { 左, 上, 右, 下 }
+        dt.sizeMode = "fixed"
+        dt.alignment = { horizontal = "flex-start", vertical = "flex-start" }     -- horizontal / vertical / grid 用
+        dt.flex = { direction = "row", wrap = "nowrap", justify = nil, align = "stretch", content = "stretch" }
+        dt.columns, dt.columnTracks, dt.rowTracks = 3, parseTracks(3), nil
+        dt.hideInvisible, dt.autoUpdate, dt.childOutsideHit = false, true, true
+        w, h = w or 300, h or 200
+        dt.given = { type(w) == "number" and w or 300, type(h) == "number" and h or 200 }      -- 大小跟着内容变时，百分比按创建时的大小算
+        self:setPosition(x or 0, y or 0)
         self:setSize(w, h)
+        dt.layoutType = "vertical"
+        self:setLayoutType(layoutType or "vertical")
         self:setParent(parent)
-
         return self
     end,
 
---[[
-================================================================================
-布局属性
-================================================================================
-]]
+    -- ==================== 里面有谁 ====================
 
-    setLayoutType = function(self, layoutType)
-        -- CSS flex 方向名：直接切到 flex 模式
-        if layoutType == "row" or layoutType == "row-reverse"
-           or layoutType == "column" or layoutType == "column-reverse" then
-            return self:setFlexDirection(layoutType)
+    onChildAdded = function(self, child)
+        if child.dt.internalPart then return end
+        local items = self.dt.items
+        items[#items + 1] = child
+        self:sortItems()
+        if self.dt.fitContent then self:setSizeMode("auto") end
+        self:markDirty()
+    end,
+
+    onChildRemoved = function(self, child)
+        local i = table.find(self.dt.items, child)
+        if not i then return end
+        table.remove(self.dt.items, i)
+        child.dt.place, child.dt.flow = nil, nil
+        if self.dt.fitContent then self:setSizeMode("auto") end
+        self:markDirty()
+    end,
+
+    onChildDirty = function(self) if self.dt.autoUpdate then self:markDirty() end end,
+
+    getItemIndex = function(self, child) return table.find(self.dt.items, child) or false end,
+
+    setItemSortPriority = function(self, child, priority)
+        child.dt.sortPriority = priority or nil
+        self:sortItems()
+        self:markDirty()
+        return true
+    end,
+
+    -- priority 大的在前面，一样的保持原来的先后
+    sortItems = function(self)
+        local items, needed = self.dt.items, false
+        for i = 1, #items do
+            local dt = items[i].dt
+            dt.flow = dt.flow or {}
+            dt.flow.index = i
+            if i > 1 and (dt.sortPriority or 0) > (items[i - 1].dt.sortPriority or 0) then needed = true end
         end
-        if layoutType == "horizontal" or layoutType == "vertical" or
-           layoutType == "grid" or layoutType == "absolute" or layoutType == "flex" then
-            self.dt.layoutType = layoutType
-            self:markDirty()
+        if needed then table.sort(items, byPriority) end
+    end,
+
+    -- 这次要排的元素：跳过 ignoreLayout 的，按 order 排好
+    collect = function(self)
+        local dt = self.dt
+        local items, list, n, sorted, last = dt.items, dt.flowList, 0, true, nil
+        for i = 1, #items do
+            local child = items[i]
+            local cd = child.dt
+            if not cd.ignoreLayout and not (dt.hideInvisible and not cd.visible) then
+                n = n + 1
+                list[n] = child
+                cd.flow.index = i
+                local order = cd.order or 0
+                if last and order < last then sorted = false end
+                last = order
+            elseif cd.place then
+                cd.place, cd.isDirty = nil, true
+            end
+        end
+        for i = n + 1, #list do list[i] = nil end
+        if not sorted then table.sort(list, byOrder) end
+        return list, n
+    end,
+
+    -- ==================== 排版 ====================
+
+    markDirty = function(self)
+        self.dt.natural = nil
+        dgsElement2D.markDirty(self)
+    end,
+
+    update = function(self)
+        local cache = self.dt.cache
+        local x, y = cache.exactX, cache.exactY
+        local changed, onlyMoved = self:layout()
+        if onlyMoved and x then
+            self:moveChildren(cache.exactX - x, cache.exactY - y)
+            changed = false
+        end
+        if self.dt.autoUpdate or not self.dt.arranged then self:placeItems() end
+        self:updateChildren(changed)
+    end,
+
+    -- 按现在的大小重新排一遍（autoUpdate 关掉以后要自己调用 refresh）
+    placeItems = function(self)
+        local cache = self.dt.cache
+        self.dt.arranged = true
+        self:compute(cache.exactW, cache.exactH, true)
+    end,
+    refresh = function(self)
+        self.dt.arranged = false
+        self:markDirty()
+        return true
+    end,
+
+    -- 内容有多大。w 已经定下来时按它换行
+    getNaturalSize = function(self, w, h)
+        local dt = self.dt
+        if w or h then return self:compute(w, h) end
+        if not dt.natural then dt.natural = { self:compute() } end
+        return dt.natural[1], dt.natural[2]
+    end,
+
+    wantedSize = function(self, parentW, parentH)
+        local size = self.dt.size
+        local autoW, autoH = type(size.w) == "table" and size.w.u == 1, type(size.h) == "table" and size.h.u == 1
+        if not autoW and not autoH then return dgsElement2D.wantedSize(self, parentW, parentH) end
+        local w = not autoW and self:resolveValue(size.w, parentW, "w") or nil
+        local h = not autoH and self:resolveValue(size.h, parentH, "h") or nil
+        local contentW, contentH = self:getNaturalSize(w, h)
+        return self:clampSize(w or contentW, h or contentH)
+    end,
+
+    -- 宽度定下来以后有多高。高度写死了就返回 nil
+    measureHeight = function(self, w)
+        local h = self.dt.size.h
+        if type(h) ~= "table" or h.u ~= 1 then return nil end
+        local _, contentH = self:getNaturalSize(w)
+        return contentH
+    end,
+
+    -- w、h 没给就由内容决定。返回整个容器的大小；commit 时把位置写给每个元素
+    compute = function(self, w, h, commit)
+        local dt = self.dt
+        local pad = dt.padding
+        local padX, padY = pad[1] + pad[3], pad[2] + pad[4]
+        local innerW, innerH = w and max(0, w - padX), h and max(0, h - padY)
+        local items, n = self:collect()
+        local kind = dt.layoutType
+        local contentW, contentH = 0, 0
+        if dt.arranger then
+            contentW, contentH = self:computeCustom(items, n, innerW, innerH, commit)
+        elseif kind == "absolute" then
+            for i = 1, n do
+                local child = items[i]
+                local position = child.dt.position
+                local cw, ch = child:wantedSize(innerW or dt.given[1], innerH or dt.given[2])
+                local x, y = child:resolveValue(position.x, innerW or dt.given[1], "x"), child:resolveValue(position.y, innerH or dt.given[2], "y")
+                if commit then put(child, pad[1] + x, pad[2] + y, cw, ch) end
+                contentW, contentH = max(contentW, x + cw), max(contentH, y + ch)
+            end
+        elseif n == 0 then
+            contentW, contentH = 0, 0
+        elseif kind == "grid" then
+            contentW, contentH = self:computeGrid(items, n, innerW, innerH, commit)
+        elseif kind == "flex" then
+            local flex = dt.flex
+            contentW, contentH = self:computeFlex(items, n, innerW, innerH, commit, flex.direction, flex.wrap, flex.justify, flex.align)
+        else
+            local across, down = dt.alignment.horizontal, dt.alignment.vertical
+            if kind == "horizontal" then
+                contentW, contentH = self:computeFlex(items, n, innerW, innerH, commit, "row", "nowrap", across, down)
+            else
+                contentW, contentH = self:computeFlex(items, n, innerW, innerH, commit, "column", "nowrap", down, across)
+            end
+        end
+        return contentW + padX, contentH + padY
+    end,
+
+    computeFlex = function(self, items, n, innerW, innerH, commit, direction, wrap, justify, align)
+        local dt = self.dt
+        local isRow = direction == "row" or direction == "row-reverse"
+        local innerMain, innerCross = innerW, innerH
+        if not isRow then innerMain, innerCross = innerH, innerW end
+        local gapMain, gapCross = dt.gap[isRow and 2 or 1], dt.gap[isRow and 1 or 2]
+        local wholeW, wholeH = innerW or dt.given[1], innerH or dt.given[2]
+        local axis, side = isRow and "w" or "h", isRow and 1 or 2
+        local oneLine = wrap == "nowrap" or not innerMain
+
+        -- 1. 每个元素自己想要多大
+        for i = 1, n do
+            local child = items[i]
+            local cd = child.dt
+            local info, margin = cd.flow, cd.margin
+            local left, top, right, bottom = 0, 0, 0, 0
+            if margin then left, top, right, bottom = margin[1], margin[2], margin[3], margin[4] end
+            if isRow then
+                info.before, info.after, info.crossBefore, info.crossAfter = left, right, top, bottom
+            else
+                info.before, info.after, info.crossBefore, info.crossAfter = top, bottom, left, right
+            end
+            info.align = cd.alignSelf or align
+            local w, h = child:wantedSize(wholeW, wholeH)
+            if not isRow and oneLine and innerCross and info.align == "stretch" then
+                w = max(0, innerCross - left - right)
+                h = child.measureHeight and child:measureHeight(w) or h
+            end
+            local main, cross = isRow and w or h, isRow and h or w
+            info.grow, info.shrink = cd.flexGrow or 0, cd.flexShrink or 0
+            local own, basis = cd.size[axis], cd.flexBasis
+            if type(own) == "table" and own.u == 4 and not basis then            -- 尺寸写成 "2fr"：等于 flex: 2 1 0
+                info.grow, info.shrink, main = own.v, 1, 0
+            elseif basis and not (type(basis) == "table" and basis.u == 1) then
+                main = child:resolveValue(basis, isRow and wholeW or wholeH, axis)
+            end
+            local acrossSize = cd.size[isRow and "h" or "w"]
+            if type(acrossSize) == "table" and acrossSize.u == 4 then info.align = "stretch" end
+            info.base, info.main, info.cross, info.wanted = main, main, cross, isRow and w or h
+        end
+
+        -- 2. 分行，每行里把多出来的（或不够的）空间分掉
+        local lines, count = dt.lines, 0
+        local first, used = 1, 0
+        for i = 1, n + 1 do
+            local info = items[i] and items[i].dt.flow
+            local need = info and info.main + info.before + info.after or 0
+            if i > n or not oneLine and i > first and used + gapMain + need > innerMain + 0.01 then
+                count = count + 1
+                local line = lines[count]
+                if not line then line = {}; lines[count] = line end
+                line.first, line.last, line.used, line.cross = first, i - 1, used, 0
+                first, used = i, need
+            else
+                used = used + need + (i > first and gapMain or 0)
+            end
+        end
+        local contentMain, contentCross = 0, gapCross * (count - 1)
+        for l = 1, count do
+            local line = lines[l]
+            if innerMain and line.used ~= innerMain then
+                resolveLine(items, line.first, line.last, innerMain - line.used, side)
+                line.used = gapMain * (line.last - line.first)
+                for i = line.first, line.last do
+                    local info = items[i].dt.flow
+                    line.used = line.used + info.main + info.before + info.after
+                end
+            end
+            for i = line.first, line.last do
+                local child = items[i]
+                local info = child.dt.flow
+                if isRow and info.main ~= info.wanted and child.measureHeight then
+                    info.cross = child:measureHeight(info.main) or info.cross
+                end
+                line.cross = max(line.cross, info.cross + info.crossBefore + info.crossAfter)
+            end
+            contentMain, contentCross = max(contentMain, line.used), contentCross + line.cross
+        end
+        if not commit then return isRow and contentMain or contentCross, isRow and contentCross or contentMain end
+
+        -- 3. 行怎么摆
+        local crossAt, crossExtra = 0, 0
+        if oneLine then
+            lines[1].cross = innerCross or lines[1].cross
+        elseif innerCross then
+            local free = innerCross - contentCross
+            if dt.flex.content == "stretch" then
+                if free > 0 then for l = 1, count do lines[l].cross = lines[l].cross + free / count end end
+            else
+                crossAt, crossExtra = distribute(dt.flex.content, free, count)
+            end
+        end
+
+        -- 4. 写位置
+        local pad = dt.padding
+        local backwards = direction == "row-reverse" or direction == "column-reverse"
+        local step, from, to = 1, 1, count
+        if wrap == "wrap-reverse" then step, from, to = -1, count, 1 end
+        for l = from, to, step do
+            local line = lines[l]
+            local at, extra = distribute(justify, (innerMain or contentMain) - line.used, line.last - line.first + 1)
+            for k = 0, line.last - line.first do
+                local child = items[backwards and line.last - k or line.first + k]
+                local info = child.dt.flow
+                local room = line.cross - info.crossBefore - info.crossAfter
+                local cross = info.align == "stretch" and max(0, room) or info.cross
+                local crossPosition = crossAt + info.crossBefore + alignOne(info.align, room - cross)
+                local mainPosition = at + info.before
+                if isRow then
+                    put(child, pad[1] + mainPosition, pad[2] + crossPosition, info.main, cross)
+                else
+                    put(child, pad[1] + crossPosition, pad[2] + mainPosition, cross, info.main)
+                end
+                at = mainPosition + info.main + info.after + gapMain + extra
+            end
+            crossAt = crossAt + line.cross + gapCross + crossExtra
+        end
+        return isRow and contentMain or contentCross, isRow and contentCross or contentMain
+    end,
+
+    -- ---------- 网格 ----------
+
+    --[[
+    一排格子各有多大，写进 out[1..count]。
+    axis：1 横向 2 纵向；room：总共有多大（nil = 由内容决定）；need(info) 每个元素在这个方向要多大
+    ]]
+    sizeTracks = function(self, out, specs, count, items, n, axis, room, gap, justify)
+        local fractions, autos, fixed = 0, 0, gap * (count - 1)
+        local letter = axis == 1 and "w" or "h"
+        for t = 1, count do
+            local spec = specs and specs[t] or AUTO
+            local unit = type(spec) == "table" and spec.u
+            out[t] = 0
+            if unit == 4 then fractions = fractions + spec.v elseif unit == 1 then autos = autos + 1
+            else out[t] = self:resolveValue(spec, room or self.dt.given[axis], letter) end
+        end
+        local function flexible(t)
+            local spec = specs and specs[t] or AUTO
+            local unit = type(spec) == "table" and spec.u
+            return unit == 1 or unit == 4 and not room
+        end
+        for pass = 1, 2 do                                  -- 先看只占一格的，再看跨格的还差多少
+            for i = 1, n do
+                local info = items[i].dt.flow
+                local at, span, need = info[axis == 1 and "column" or "row"], info[axis == 1 and "columnSpan" or "rowSpan"], info.need
+                if pass == 1 and span == 1 then
+                    if flexible(at) then out[at] = max(out[at], need) end
+                elseif pass == 2 and span > 1 then
+                    local have, open = gap * (span - 1), 0
+                    for t = at, at + span - 1 do have, open = have + out[t], open + (flexible(t) and 1 or 0) end
+                    if need > have and open > 0 then
+                        for t = at, at + span - 1 do if flexible(t) then out[t] = out[t] + (need - have) / open end end
+                    end
+                end
+            end
+        end
+        for t = 1, count do fixed = fixed + out[t] end
+        if fractions > 0 then
+            local unit = 0
+            if room then
+                unit = max(0, room - fixed) / fractions
+            else                                            -- 没有总宽度：按最挤的那一格定比例
+                for t = 1, count do
+                    local spec = specs[t]
+                    if type(spec) == "table" and spec.u == 4 then unit, fixed = max(unit, out[t] / spec.v), fixed - out[t] end
+                end
+            end
+            for t = 1, count do
+                local spec = specs[t]
+                if type(spec) == "table" and spec.u == 4 then out[t] = unit * spec.v; fixed = fixed + out[t] end
+            end
+        elseif room and autos > 0 and room > fixed and (justify or "stretch") == "stretch" then
+            for t = 1, count do
+                local spec = specs and specs[t] or AUTO
+                if type(spec) == "table" and spec.u == 1 then out[t] = out[t] + (room - fixed) / autos end
+            end
+            fixed = room
+        end
+        -- 每格从哪里开始
+        local at, extra = distribute(justify, room and room - fixed or 0, count)
+        for t = 1, count do
+            out[-t] = at
+            at = at + out[t] + gap + extra
+        end
+        return fixed
+    end,
+
+    computeGrid = function(self, items, n, innerW, innerH, commit)
+        local dt = self.dt
+        local gapY, gapX = dt.gap[1], dt.gap[2]
+        local columns, rows = dt.columnTracks, dt.rowTracks
+        if columns.fill then                                -- repeat(auto-fill, …)：放得下几格就几格
+            local size = self:resolveValue(columns[1], innerW or dt.given[1], "w")
+            local fit = max(1, floor(((innerW or dt.given[1]) + gapX) / max(1, size + gapX)))
+            local list = dt.filled or {}
+            dt.filled = list
+            for i = 1, fit do list[i] = columns[1] end
+            for i = fit + 1, #list do list[i] = nil end
+            columns = list
+        end
+        local count = #columns
+
+        -- 1. 谁在哪一格：写了行号的先占，其余的一行一行往后找空位
+        local taken = dt.taken
+        for key in pairs(taken) do taken[key] = nil end
+        local rowCount = rows and #rows or 0
+        local function free(row, column, rowSpan, columnSpan)
+            for r = row, row + rowSpan - 1 do
+                for c = column, column + columnSpan - 1 do if taken[(r - 1) * count + c] then return false end end
+            end
             return true
         end
-        return false
-    end,
-    getLayoutType = function(self)
-        return self.dt.layoutType
+        for pass = 1, 2 do
+            local row, column = 1, 1
+            for i = 1, n do
+                local cd = items[i].dt
+                local info = cd.flow
+                local fixedRow, fixedColumn = cd.gridRow and cd.gridRow[1], cd.gridColumn and cd.gridColumn[1]
+                if (pass == 1) == (fixedRow ~= nil) then
+                    local rowSpan, columnSpan = cd.gridRow and cd.gridRow[2] or 1, min(count, cd.gridColumn and cd.gridColumn[2] or 1)
+                    local lastStart = count - columnSpan + 1
+                    if fixedColumn then fixedColumn = max(1, min(fixedColumn, lastStart)) end
+                    local r, c = fixedRow or row, fixedColumn or (fixedRow and 1 or column)
+                    if fixedRow then
+                        while not fixedColumn and c < lastStart and not free(r, c, rowSpan, columnSpan) do c = c + 1 end
+                    elseif fixedColumn then
+                        if c < column then r = r + 1 end
+                        while not free(r, c, rowSpan, columnSpan) do r = r + 1 end
+                    else
+                        while c > lastStart or not free(r, c, rowSpan, columnSpan) do
+                            c = c + 1
+                            if c > lastStart then r, c = r + 1, 1 end
+                        end
+                    end
+                    if not fixedRow then row, column = r, c end
+                    for y = r, r + rowSpan - 1 do for x = c, c + columnSpan - 1 do taken[(y - 1) * count + x] = true end end
+                    info.row, info.column, info.rowSpan, info.columnSpan = r, c, rowSpan, columnSpan
+                    rowCount = max(rowCount, r + rowSpan - 1)
+                end
+            end
+        end
+
+        -- 2. 列宽、行高
+        for i = 1, n do
+            local margin = items[i].dt.margin
+            items[i].dt.flow.need = items[i]:wantedSize(nil, nil) + (margin and margin[1] + margin[3] or 0)
+        end
+        dt.columnSizes, dt.rowSizes = dt.columnSizes or {}, dt.rowSizes or {}
+        local widths, heights = dt.columnSizes, dt.rowSizes
+        local usedW = self:sizeTracks(widths, columns, count, items, n, 1, innerW, gapX, dt.flex.justify)
+        local function span(sizes, at, howMany, gap)
+            local total = gap * (howMany - 1)
+            for t = at, at + howMany - 1 do total = total + sizes[t] end
+            return total
+        end
+        local across, down = dt.alignment.horizontal, dt.alignment.vertical
+        local function widthOf(child, info)
+            local cd = child.dt
+            local margin = cd.margin
+            local cell = span(widths, info.column, info.columnSpan, gapX) - (margin and margin[1] + margin[3] or 0)
+            local w, h = child:wantedSize(cell, nil)
+            if (cd.justifySelf or across) == "stretch" then w = max(0, cell) end
+            return cell, w, child.measureHeight and child:measureHeight(w) or h
+        end
+        for i = 1, n do
+            local info, margin = items[i].dt.flow, items[i].dt.margin
+            local _, _, h = widthOf(items[i], info)
+            info.need = h + (margin and margin[2] + margin[4] or 0)
+        end
+        local usedH = self:sizeTracks(heights, rows, rowCount, items, n, 2, innerH, gapY, dt.flex.rowSpace)
+
+        -- 3. 写位置
+        if commit then
+            local pad = dt.padding
+            for i = 1, n do
+                local child = items[i]
+                local cd = child.dt
+                local info, margin = cd.flow, cd.margin
+                local left, top = margin and margin[1] or 0, margin and margin[2] or 0
+                local cellW, w, h = widthOf(child, info)
+                local cellH = span(heights, info.row, info.rowSpan, gapY) - (margin and margin[2] + margin[4] or 0)
+                local vertical = cd.alignSelf or down
+                if vertical == "stretch" then h = max(0, cellH)
+                elseif type(cd.size.h) == "table" and cd.size.h.u == 2 then h = cellH * cd.size.h.v / 100 end
+                put(child, pad[1] + widths[-info.column] + left + alignOne(cd.justifySelf or across, cellW - w),
+                    pad[2] + heights[-info.row] + top + alignOne(vertical, cellH - h), w, h)
+            end
+        end
+        return usedW, usedH
     end,
 
---[[
-================================================================================
-CSS flex 语义
-================================================================================
-]]
+    --[[
+    自己写的排法：arranger(items, w, h, layout)
+    items[i] = { element = 元素, width, height, x, y }，改 x、y（和 width、height）就行；w、h 由内容决定时是 nil。
+    可以返回内容的宽和高，不返回就按最右边、最下边的元素算
+    ]]
+    computeCustom = function(self, items, n, innerW, innerH, commit)
+        local dt = self.dt
+        local list = {}
+        for i = 1, n do
+            local w, h = items[i]:wantedSize(innerW or dt.given[1], innerH or dt.given[2])
+            list[i] = { element = items[i].dt.element, width = w, height = h, x = 0, y = 0 }
+        end
+        local contentW, contentH = dt.arranger(list, innerW, innerH, dt.element)
+        local right, bottom = 0, 0
+        for i = 1, n do
+            local item = list[i]
+            if commit then put(items[i], dt.padding[1] + item.x, dt.padding[2] + item.y, item.width, item.height) end
+            right, bottom = max(right, item.x + item.width), max(bottom, item.y + item.height)
+        end
+        return tonumber(contentW) or right, tonumber(contentH) or bottom
+    end,
+
+    -- ==================== 设置 ====================
+
+    setLayoutType = function(self, layoutType)
+        local dt = self.dt
+        if layoutType == "row" or layoutType == "row-reverse" or layoutType == "column" or layoutType == "column-reverse" then
+            return self:setFlexDirection(layoutType)
+        end
+        if layoutType ~= "horizontal" and layoutType ~= "vertical" and layoutType ~= "grid" and layoutType ~= "absolute" and layoutType ~= "flex" then
+            return false
+        end
+        dt.layoutType, dt.arranger = layoutType, nil
+        self:markDirty()
+        return true
+    end,
+    getLayoutType = function(self) return self.dt.layoutType end,
+
+    setArranger = function(self, arranger)
+        if arranger and type(arranger) ~= "function" then return false end
+        self.dt.arranger = arranger or nil
+        self:markDirty()
+        return true
+    end,
+
+    -- 改 flex 的某一项。不是网格时顺便切到 flex
+    _setFlex = function(self, key, value)
+        if not value then return false end
+        local dt = self.dt
+        dt.flex[key] = value
+        if dt.layoutType ~= "grid" then dt.layoutType = "flex" end
+        self:markDirty()
+        return true
+    end,
+
     setFlexDirection = function(self, direction)
-        local map = {
-            row = "row", ["row-reverse"] = "row-reverse",
-            column = "column", ["column-reverse"] = "column-reverse",
-            -- 老名字兼容
-            horizontal = "row", vertical = "column",
-        }
-        local dir = map[direction]
-        if not dir then return false end
-        self.dt.flex.direction = dir
-        self.dt.layoutType = "flex"
-        self:markDirty()
-        return true
+        if not DIRECTION[direction] then return false end
+        self.dt.layoutType, self.dt.arranger = "flex", nil
+        return self:_setFlex("direction", DIRECTION[direction])
     end,
-    getFlexDirection = function(self)
-        return self.dt.flex.direction
-    end,
+    getFlexDirection = function(self) return self.dt.flex.direction end,
 
-    -- justifyContent：主轴剩余空间的分配方式
-    setJustifyContent = function(self, justify)
-        local map = {
-            ["flex-start"] = "flex-start", ["start"] = "flex-start",
-            center = "center",
-            ["flex-end"] = "flex-end", ["end"] = "flex-end",
-            ["space-between"] = "space-between",
-            ["space-around"] = "space-around",
-            ["space-evenly"] = "space-evenly",
-        }
-        local j = map[justify]
-        if not j then return false end
-        self.dt.flex.justify = j
-        self.dt.layoutType = "flex"
-        self:markDirty()
-        return true
-    end,
-    getJustifyContent = function(self)
-        return self.dt.flex.justify
-    end,
+    setFlexWrap = function(self, wrap) return self:_setFlex("wrap", WRAP[wrap]) end,
+    getFlexWrap = function(self) return self.dt.flex.wrap end,
 
-    -- alignItems：交叉轴对齐（stretch 会把子元素拉满交叉轴）
+    -- 主轴（网格是横向）多出来的空间怎么分
+    setJustifyContent = function(self, justify) return self:_setFlex("justify", SPACE[justify]) end,
+    getJustifyContent = function(self) return self.dt.flex.justify or "flex-start" end,
+
+    -- 交叉轴怎么对齐。网格里是每格内的上下对齐
     setAlignItems = function(self, align)
-        local map = {
-            ["flex-start"] = "flex-start", ["start"] = "flex-start",
-            center = "center",
-            ["flex-end"] = "flex-end", ["end"] = "flex-end",
-            stretch = "stretch",
-        }
-        local a = map[align]
-        if not a then return false end
-        self.dt.flex.align = a
-        self.dt.layoutType = "flex"
-        self:markDirty()
-        return true
+        align = ITEM[align]
+        if align and self.dt.layoutType == "grid" then return self:setVerticalAlignment(align) end
+        return self:_setFlex("align", align)
     end,
-    getAlignItems = function(self)
-        return self.dt.flex.align
-    end,
+    getAlignItems = function(self) return self.dt.layoutType == "grid" and self.dt.alignment.vertical or self.dt.flex.align end,
 
-    setGap = function(self, gap)
-        self.dt.gap = tonumber(gap) or 5
+    -- 换行以后，几行之间多出来的空间怎么分（网格是纵向）
+    setAlignContent = function(self, how)
+        return self:_setFlex(self.dt.layoutType == "grid" and "rowSpace" or "content", SPACE[how])
+    end,
+    getAlignContent = function(self) return self.dt.flex[self.dt.layoutType == "grid" and "rowSpace" or "content"] or "stretch" end,
+
+    -- 间距。写两个数时和 CSS 一样，先是行之间，再是列之间
+    setGap = function(self, rowGap, columnGap)
+        if type(rowGap) == "table" then rowGap, columnGap = rowGap[1], rowGap[2] end
+        rowGap = tonumber(rowGap) or type(rowGap) == "string" and dgsCSSParseLength(rowGap) or 5
+        self.dt.gap = { rowGap, tonumber(columnGap) or rowGap }
         self:markDirty()
         return true
     end,
-    getGap = function(self)
-        return self.dt.gap
-    end,
+    getGap = function(self) return self.dt.gap[1], self.dt.gap[2] end,
 
     setPadding = function(self, left, top, right, bottom)
-        self.dt.padding = {
-            tonumber(left) or 0,
-            tonumber(top) or 0,
-            tonumber(right) or 0,
-            tonumber(bottom) or 0
-        }
+        if type(left) == "number" and top then left = { left, tonumber(top), tonumber(right), tonumber(bottom) } end
+        self.dt.padding = parseSides(left) or { 0, 0, 0, 0 }
         self:markDirty()
         return true
     end,
@@ -198,565 +751,164 @@ CSS flex 语义
         return p[1], p[2], p[3], p[4]
     end,
 
+    -- fixed：大小就是 setSize 给的。auto：跟着内容变。fill：和父元素一样大
     setSizeMode = function(self, mode)
-        if mode == "fixed" or mode == "auto" or mode == "fill" then
-            self.dt.sizeMode = mode
-            self:markDirty()
-            return true
-        end
-        return false
+        local dt = self.dt
+        if mode == "auto" then
+            local w, h = dt.size.w, dt.size.h
+            if not (type(w) == "table" and w.u == 1) then dt.given = { dgsElement2D.getPixelSize(self) } end
+            self:setSize("auto", "auto")
+        elseif mode == "fill" then self:setSize("100%", "100%")
+        elseif mode == "fixed" then
+            if dt.sizeMode ~= "fixed" then self:setSize(dt.cache.exactW or dt.given[1], dt.cache.exactH or dt.given[2]) end
+        else return false end
+        dt.sizeMode = mode
+        self:markDirty()
+        return true
     end,
-    getSizeMode = function(self)
-        return self.dt.sizeMode
-    end,
+    getSizeMode = function(self) return self.dt.sizeMode end,
 
     setHorizontalAlignment = function(self, align)
-        if align == "start" or align == "center" or align == "end" or align == "stretch" then
-            self.dt.alignment.horizontal = align
-            self:markDirty()
-            return true
-        end
-        return false
+        if not ITEM[align] then return false end
+        self.dt.alignment.horizontal = ITEM[align]
+        self:markDirty()
+        return true
     end,
-    getHorizontalAlignment = function(self)
-        return self.dt.alignment.horizontal
-    end,
-
     setVerticalAlignment = function(self, align)
-        if align == "start" or align == "center" or align == "end" or align == "stretch" then
-            self.dt.alignment.vertical = align
-            self:markDirty()
-            return true
-        end
-        return false
+        if not ITEM[align] then return false end
+        self.dt.alignment.vertical = ITEM[align]
+        self:markDirty()
+        return true
     end,
-    getVerticalAlignment = function(self)
-        return self.dt.alignment.vertical
-    end,
-
-    setAlignment = function(self, hAlign, vAlign)
-        if hAlign then self:setHorizontalAlignment(hAlign) end
-        if vAlign then self:setVerticalAlignment(vAlign) end
+    getHorizontalAlignment = function(self) return SHORT[self.dt.alignment.horizontal] or self.dt.alignment.horizontal end,
+    getVerticalAlignment = function(self) return SHORT[self.dt.alignment.vertical] or self.dt.alignment.vertical end,
+    setAlignment = function(self, horizontal, vertical)
+        if horizontal then self:setHorizontalAlignment(horizontal) end
+        if vertical then self:setVerticalAlignment(vertical) end
         return true
     end,
 
     setColumns = function(self, columns)
-        self.dt.columns = math.max(1, tonumber(columns) or 3)
+        self.dt.columns, self.dt.columnTracks = columns, parseTracks(columns) or parseTracks(1)
         self:markDirty()
         return true
     end,
-    getColumns = function(self)
-        return self.dt.columns
+    getColumns = function(self) return self.dt.columns end,
+    setRows = function(self, rows)
+        self.dt.rows, self.dt.rowTracks = rows, parseTracks(rows)
+        self:markDirty()
+        return true
     end,
+    getRows = function(self) return self.dt.rows or false end,
 
-    -- 设置子元素权重(类似CSS flex-grow)
+    -- 按比例分剩余空间，和自己写的大小无关（等于 CSS 的 flex: 比例 1 0）
     setChildWeight = function(self, child, weight)
-        if not child or not child:isValid() then return false end
-        if self.dt.layoutType == "absolute" then return false end  -- absolute布局不支持权重
-
-        self.dt.childWeights[child] = tonumber(weight) or 0
+        if not child or not child:isValid() or self.dt.layoutType == "absolute" then return false end
+        weight = tonumber(weight) or 0
+        child.dt.flexGrow, child.dt.flexBasis = weight, weight > 0 and 0 or nil
         self:markDirty()
         return true
     end,
-    getChildWeight = function(self, child)
-        return self.dt.childWeights[child] or 0
-    end,
+    getChildWeight = function(self, child) return child.dt.flexGrow or 0 end,
 
     setAutoUpdate = function(self, enabled)
         self.dt.autoUpdate = enabled and true or false
         return true
     end,
-    getAutoUpdate = function(self)
-        return self.dt.autoUpdate
-    end,
+    getAutoUpdate = function(self) return self.dt.autoUpdate end,
 
---[[
-================================================================================
-更新逻辑 - 核心布局计算
-================================================================================
-]]
-
-    update = function(self)
-        dgsElement2D.update(self)
-        if not self.dt.autoUpdate then return end
-
-        local c = self.dt.cache
-        local layoutW = c.size.w
-        local layoutH = c.size.h
-        local padding = self.dt.padding
-        local gap = self.dt.gap
-        local layoutType = self.dt.layoutType
-        local hAlign = self.dt.alignment.horizontal
-        local vAlign = self.dt.alignment.vertical
-
-        -- 计算内容可用区域
-        local contentX = padding[1]
-        local contentY = padding[2]
-        local contentW = layoutW - padding[1] - padding[3]
-        local contentH = layoutH - padding[2] - padding[4]
-
-        -- 过滤有效且参与布局的子元素
-        local validChildren = {}
-        if self.children then
-            for _, child in ipairs(self.children) do
-                if child:isValid() then
-                    table.insert(validChildren, child)
-                end
-            end
-        end
-
-        if #validChildren == 0 then return end
-
-        if layoutType == "absolute" then
-            -- 绝对定位: 保留子元素原有位置(首次记录origin)
-            self:_updateAbsolute(validChildren, c, contentX, contentY)
-        elseif layoutType == "flex" then
-            self:_updateFlex(validChildren, c, contentX, contentY, contentW, contentH, gap)
-        elseif layoutType == "grid" then
-            self:_updateGrid(validChildren, c, contentX, contentY, contentW, contentH, gap)
-        elseif layoutType == "horizontal" then
-            self:_updateHorizontal(validChildren, c, contentX, contentY, contentW, contentH, gap, hAlign, vAlign)
-        elseif layoutType == "vertical" then
-            self:_updateVertical(validChildren, c, contentX, contentY, contentW, contentH, gap, hAlign, vAlign)
-        end
-
-        -- 清理已销毁子元素的origin记录
-        local activeChildren = {}
-        for _, child in ipairs(validChildren) do
-            activeChildren[child] = true
-        end
-        for child, _ in pairs(self.dt._childOrigins) do
-            if not activeChildren[child] then
-                self.dt._childOrigins[child] = nil
-                self.dt.childWeights[child] = nil
-            end
-        end
-    end,
-
---[[
-================================================================================
-内部: 绝对定位
-================================================================================
-]]
-
-    _updateAbsolute = function(self, children, cache, contentX, contentY)
-        for _, child in ipairs(children) do
-            local origins = self.dt._childOrigins
-            if not origins[child] then
-                origins[child] = {
-                    x = child.dt.position.x,
-                    y = child.dt.position.y
-                }
-            end
-
-            local origin = origins[child]
-            -- 绝对定位: 保持原始偏移,但加上布局边距
-            child.dt.cache.position.x = cache.position.x + contentX + origin.x
-            child.dt.cache.position.y = cache.position.y + contentY + origin.y
-            child.dt.cache.size.w = child:resolveValue(child.dt.size.w, cache.size.w, "w")
-            child.dt.cache.size.h = child:resolveValue(child.dt.size.h, cache.size.h, "h")
-        end
-    end,
-
---[[
-================================================================================
-内部: CSS flex 布局
-================================================================================
-
-主轴 = direction（row/column），交叉轴自动取另一条。
-  · justify  控制主轴起点与剩余空间（space-* 直接变成额外间距）
-  · align    控制交叉轴位置，stretch 拉满交叉轴
-  · gap      主轴子元素间距
-  · childWeights（flex-grow）分配主轴剩余空间
-
-reverse 只是把"放置顺序"反过来，不改变起始边（CSS 的 row-reverse 语义）。
-]]
-
-    _updateFlex = function(self, children, cache, contentX, contentY, contentW, contentH, gap)
-        local flex = self.dt.flex
-        local dir = flex.direction
-        local isRow = (dir == "row" or dir == "row-reverse")
-        local reverse = (dir == "row-reverse" or dir == "column-reverse")
-
-        local contentMain = isRow and contentW or contentH
-        local contentCross = isRow and contentH or contentW
-
-        -- 1. 解析尺寸 + flex-grow 权重
-        local infos = {}
-        local fixedMain, totalWeight = 0, 0
-
-        for _, child in ipairs(children) do
-            local w = child:resolveValue(child.dt.size.w, contentW, "w")
-            local h = child:resolveValue(child.dt.size.h, contentH, "h")
-            local weight = self.dt.childWeights[child] or 0
-            local main = isRow and w or h
-
-            if weight > 0 then
-                totalWeight = totalWeight + weight
-            else
-                fixedMain = fixedMain + main
-            end
-
-            infos[#infos + 1] = { child = child, w = w, h = h, weight = weight, main = main }
-        end
-
-        local gapTotal = gap * (#infos - 1)
-        if gapTotal < 0 then gapTotal = 0 end
-
-        -- 2. 剩余主轴空间分给 flex-grow
-        local remaining = contentMain - fixedMain - gapTotal
-        if remaining < 0 then remaining = 0 end
-
-        if totalWeight > 0 then
-            for _, info in ipairs(infos) do
-                if info.weight > 0 then
-                    local grown = remaining * (info.weight / totalWeight)
-                    info.main = grown
-                    if isRow then info.w = grown else info.h = grown end
-                end
-            end
-            remaining = 0
-        end
-
-        -- 3. 主轴总长 / 剩余空白
-        local usedMain = gapTotal
-        for _, info in ipairs(infos) do usedMain = usedMain + info.main end
-        local free = contentMain - usedMain
-        if free < 0 then free = 0 end
-
-        local startOffset, extraGap = 0, 0
-        local justify = flex.justify
-        if justify == "center" then
-            startOffset = free / 2
-        elseif justify == "flex-end" then
-            startOffset = free
-        elseif justify == "space-between" then
-            if #infos > 1 then extraGap = free / (#infos - 1) end
-        elseif justify == "space-around" then
-            if #infos > 0 then
-                local unit = free / #infos
-                startOffset, extraGap = unit / 2, unit
-            end
-        elseif justify == "space-evenly" then
-            if #infos > 0 then
-                local unit = free / (#infos + 1)
-                startOffset, extraGap = unit, unit
-            end
-        end
-
-        -- 4. 放置顺序（row-reverse / column-reverse）
-        local order = infos
-        if reverse then
-            order = {}
-            for i = #infos, 1, -1 do order[#order + 1] = infos[i] end
-        end
-
-        local align = flex.align
-        local cursor = startOffset
-        local origins = self.dt._childOrigins
-
-        for _, info in ipairs(order) do
-            local child = info.child
-
-            local crossSize = isRow and info.h or info.w
-            if align == "stretch" then crossSize = contentCross end
-
-            local crossPos = 0
-            if align == "center" then
-                crossPos = (contentCross - crossSize) / 2
-            elseif align == "flex-end" then
-                crossPos = contentCross - crossSize
-            end
-
-            local cx, cy, cw, ch
-            if isRow then
-                cx, cy = contentX + cursor, contentY + crossPos
-                cw, ch = info.main, crossSize
-            else
-                cx, cy = contentX + crossPos, contentY + cursor
-                cw, ch = crossSize, info.main
-            end
-
-            child.dt.cache.position.x = cache.position.x + cx
-            child.dt.cache.position.y = cache.position.y + cy
-            child.dt.cache.size.w = cw
-            child.dt.cache.size.h = ch
-
-            if not origins[child] then origins[child] = { x = 0, y = 0 } end
-            origins[child].x = cx - contentX
-            origins[child].y = cy - contentY
-
-            cursor = cursor + info.main + gap + extraGap
-        end
-    end,
-
---[[
-================================================================================
-内部: 水平布局
-================================================================================
-]]
-
-    _updateHorizontal = function(self, children, cache, contentX, contentY, contentW, contentH, gap, hAlign, vAlign)
-        -- 先计算所有子元素的目标尺寸
-        local fixedTotalW = 0
-        local totalWeight = 0
-        local childSizes = {}
-
-        for _, child in ipairs(children) do
-            local cw = child:resolveValue(child.dt.size.w, contentW, "w")
-            local ch = child:resolveValue(child.dt.size.h, contentH, "h")
-
-            local weight = self.dt.childWeights[child] or 0
-            if weight > 0 then
-                totalWeight = totalWeight + weight
-            else
-                fixedTotalW = fixedTotalW + cw
-            end
-            childSizes[child] = {w = cw, h = ch, weight = weight}
-        end
-
-        -- 计算剩余可分配宽度
-        local gapTotal = gap * (#children - 1)
-        local remainingW = contentW - fixedTotalW - gapTotal
-        if remainingW < 0 then remainingW = 0 end
-
-        -- 分配剩余空间给有权重的子元素
-        if totalWeight > 0 then
-            for _, child in ipairs(children) do
-                local info = childSizes[child]
-                if info.weight > 0 then
-                    info.w = (remainingW * (info.weight / totalWeight))
-                end
-            end
-            remainingW = 0  -- 已全部分配
-        end
-
-        -- 计算总宽度
-        local totalW = gapTotal
-        for _, child in ipairs(children) do
-            totalW = totalW + childSizes[child].w
-        end
-
-        -- 水平起始位置(根据对齐)
-        local startX = contentX
-        if hAlign == "center" then
-            startX = contentX + (contentW - totalW) / 2
-        elseif hAlign == "end" then
-            startX = contentX + contentW - totalW
-        end
-
-        -- 应用位置
-        local curX = startX
-        for _, child in ipairs(children) do
-            local info = childSizes[child]
-            local childH = info.h
-            if vAlign == "stretch" then
-                childH = contentH
-            end
-
-            -- 垂直位置(根据对齐)
-            local childY = contentY
-            if vAlign == "center" then
-                childY = contentY + (contentH - childH) / 2
-            elseif vAlign == "end" then
-                childY = contentY + contentH - childH
-            end
-
-            child.dt.cache.position.x = cache.position.x + curX
-            child.dt.cache.position.y = cache.position.y + childY
-            child.dt.cache.size.w = info.w
-            child.dt.cache.size.h = childH
-
-            -- 保存原始位置(用于下次布局参考)
-            local origins = self.dt._childOrigins
-            if not origins[child] then
-                origins[child] = {x = child.dt.position.x, y = child.dt.position.y}
-            end
-            origins[child].x = curX - contentX
-            origins[child].y = childY - contentY
-
-            curX = curX + info.w + gap
-        end
-    end,
-
---[[
-================================================================================
-内部: 垂直布局
-================================================================================
-]]
-
-    _updateVertical = function(self, children, cache, contentX, contentY, contentW, contentH, gap, hAlign, vAlign)
-        -- 先计算所有子元素的目标尺寸
-        local fixedTotalH = 0
-        local totalWeight = 0
-        local childSizes = {}
-
-        for _, child in ipairs(children) do
-            local cw = child:resolveValue(child.dt.size.w, contentW, "w")
-            local ch = child:resolveValue(child.dt.size.h, contentH, "h")
-
-            local weight = self.dt.childWeights[child] or 0
-            if weight > 0 then
-                totalWeight = totalWeight + weight
-            else
-                fixedTotalH = fixedTotalH + ch
-            end
-            childSizes[child] = {w = cw, h = ch, weight = weight}
-        end
-
-        -- 计算剩余可分配高度
-        local gapTotal = gap * (#children - 1)
-        local remainingH = contentH - fixedTotalH - gapTotal
-        if remainingH < 0 then remainingH = 0 end
-
-        -- 分配剩余空间给有权重的子元素
-        if totalWeight > 0 then
-            for _, child in ipairs(children) do
-                local info = childSizes[child]
-                if info.weight > 0 then
-                    info.h = (remainingH * (info.weight / totalWeight))
-                end
-            end
-            remainingH = 0
-        end
-
-        -- 计算总高度
-        local totalH = gapTotal
-        for _, child in ipairs(children) do
-            totalH = totalH + childSizes[child].h
-        end
-
-        -- 垂直起始位置(根据对齐)
-        local startY = contentY
-        if vAlign == "center" then
-            startY = contentY + (contentH - totalH) / 2
-        elseif vAlign == "end" then
-            startY = contentY + contentH - totalH
-        end
-
-        -- 应用位置
-        local curY = startY
-        for _, child in ipairs(children) do
-            local info = childSizes[child]
-            local childW = info.w
-            if hAlign == "stretch" then
-                childW = contentW
-            end
-
-            -- 水平位置(根据对齐)
-            local childX = contentX
-            if hAlign == "center" then
-                childX = contentX + (contentW - childW) / 2
-            elseif hAlign == "end" then
-                childX = contentX + contentW - childW
-            end
-
-            child.dt.cache.position.x = cache.position.x + childX
-            child.dt.cache.position.y = cache.position.y + curY
-            child.dt.cache.size.w = childW
-            child.dt.cache.size.h = info.h
-
-            -- 保存原始位置
-            local origins = self.dt._childOrigins
-            if not origins[child] then
-                origins[child] = {x = child.dt.position.x, y = child.dt.position.y}
-            end
-            origins[child].x = childX - contentX
-            origins[child].y = curY - contentY
-
-            curY = curY + info.h + gap
-        end
-    end,
-
---[[
-================================================================================
-内部: 网格布局
-================================================================================
-]]
-
-    _updateGrid = function(self, children, cache, contentX, contentY, contentW, contentH, gap)
-        local cols = self.dt.columns
-        if cols < 1 then cols = 1 end
-        local rows = math.ceil(#children / cols)
-        if rows < 1 then rows = 1 end
-
-        -- 计算每个单元格尺寸
-        local gapW = gap * (cols - 1)
-        local gapH = gap * (rows - 1)
-        local cellW = (contentW - gapW) / cols
-        local cellH = (contentH - gapH) / rows
-
-        local hAlign = self.dt.alignment.horizontal
-        local vAlign = self.dt.alignment.vertical
-
-        for i, child in ipairs(children) do
-            local col = (i - 1) % cols
-            local row = math.floor((i - 1) / cols)
-
-            local childW = child:resolveValue(child.dt.size.w, cellW, "w")
-            local childH = child:resolveValue(child.dt.size.h, cellH, "h")
-
-            -- 单元格起始位置
-            local cellX = contentX + col * (cellW + gap)
-            local cellY = contentY + row * (cellH + gap)
-
-            -- 子元素在单元格内的对齐
-            local childX = cellX
-            local childY = cellY
-
-            if hAlign == "center" then
-                childX = cellX + (cellW - childW) / 2
-            elseif hAlign == "end" then
-                childX = cellX + cellW - childW
-            elseif hAlign == "stretch" then
-                childW = cellW
-            end
-
-            if vAlign == "center" then
-                childY = cellY + (cellH - childH) / 2
-            elseif vAlign == "end" then
-                childY = cellY + cellH - childH
-            elseif vAlign == "stretch" then
-                childH = cellH
-            end
-
-            child.dt.cache.position.x = cache.position.x + childX
-            child.dt.cache.position.y = cache.position.y + childY
-            child.dt.cache.size.w = childW
-            child.dt.cache.size.h = childH
-
-            -- 保存原始位置
-            local origins = self.dt._childOrigins
-            if not origins[child] then
-                origins[child] = {x = child.dt.position.x, y = child.dt.position.y}
-            end
-            origins[child].x = childX - contentX
-            origins[child].y = childY - contentY
-        end
-    end,
-
---[[
-================================================================================
-渲染 - Layout本身不绘制任何内容,是纯布局容器
-================================================================================
-]]
-
-    render = function(self)
-        -- Layout不绘制任何视觉内容。
-        -- 子元素由中央渲染循环(dgsRenderElement)独立渲染。
-        if not self:isVisible() then return end
-        gRenderStats.elementsRendered = gRenderStats.elementsRendered + 1
-    end,
-
---[[
-================================================================================
-销毁
-================================================================================
-]]
-
-    destroy = function(self)
-        self.dt._childOrigins = {}
-        self.dt.childWeights = {}
-        return dgsElement2D.destroy(self)
-    end,
+    isHit = function() return false end,            -- 点空的地方点到的是后面的东西
+    render = function() end,
 }
+
+local function forward(setter, getter)
+    return {
+        dirty = false,
+        onSet = function(instance, value, ...) instance[setter](instance, value, ...) end,
+        onGet = getter and function(instance) return instance[getter](instance) end,
+    }
+end
+
+dgsRegisterProperties("dgs-layout", {
+    layoutType = forward("setLayoutType", "getLayoutType"),
+    flexDirection = forward("setFlexDirection", "getFlexDirection"),
+    flexWrap = forward("setFlexWrap", "getFlexWrap"),
+    justifyContent = forward("setJustifyContent", "getJustifyContent"),
+    alignItems = forward("setAlignItems", "getAlignItems"),
+    justifyItems = forward("setHorizontalAlignment", "getHorizontalAlignment"),
+    alignContent = forward("setAlignContent", "getAlignContent"),
+    gridTemplateColumns = forward("setColumns", "getColumns"),
+    gridTemplateRows = forward("setRows", "getRows"),
+    columns = forward("setColumns", "getColumns"),
+    sizeMode = forward("setSizeMode", "getSizeMode"),
+    gap = {
+        dirty = false,
+        onSet = function(instance, value, second) instance:setGap(value, second) end,
+        onGet = function(instance) return { instance:getGap() } end,
+    },
+    -- DGS3 的写法：{ 左右间距, 上下间距 }
+    spacing = {
+        dirty = false,
+        onSet = function(instance, value) instance:setGap(type(value) == "table" and { value[2], value[1] } or value) end,
+        onGet = function(instance) return { instance.dt.gap[2], instance.dt.gap[1] } end,
+    },
+    padding = {
+        dirty = false,
+        onSet = function(instance, ...) instance:setPadding(...) end,
+        onGet = function(instance) return { instance:getPadding() } end,
+    },
+    hideInvisible = { plain = "layout" },           -- 看不见的元素不占位置
+    autoUpdate = { plain = "none" },
+    layoutData = { readOnly = true, onGet = function(instance)
+        local out = {}
+        for i, child in ipairs(instance.dt.items) do out[i] = child.dt.element end
+        return out
+    end },
+})
+
+-- ==================== 放在布局里的元素用的属性（任何组件都可以写） ====================
+
+local function item(name, parse)
+    return {
+        onSet = function(instance, value, ...)
+            if select("#", ...) > 0 then value = { value, ... } end
+            instance.dt[name] = value and parse(value) or nil
+        end,
+        onGet = function(instance) return instance.dt[name] or false end,
+    }
+end
+
+dgsRegisterProperties("dgs-element2d", {
+    flexGrow = item("flexGrow", tonumber),
+    flexShrink = item("flexShrink", tonumber),
+    flexBasis = item("flexBasis", dgsCSSParseUnit),
+    -- 1、"2 1 100px"、"auto"、"none"
+    flex = {
+        onSet = function(instance, value, shrink, basis)
+            local dt = instance.dt
+            if type(value) == "string" and not tonumber(value) then
+                if value == "none" then value, shrink, basis = 0, 0, "auto"
+                elseif value == "auto" then value, shrink, basis = 1, 1, "auto"
+                else
+                    local parts = {}
+                    for part in value:gmatch("%S+") do parts[#parts + 1] = part end
+                    value, shrink, basis = parts[1], parts[2], parts[3]
+                    if shrink and not tonumber(shrink) then shrink, basis = nil, shrink end      -- "1 100px"
+                end
+            end
+            if not value then dt.flexGrow, dt.flexShrink, dt.flexBasis = nil, nil, nil return end
+            dt.flexGrow, dt.flexShrink, dt.flexBasis = tonumber(value), tonumber(shrink) or 1, dgsCSSParseUnit(basis or 0)
+        end,
+        onGet = function(instance)
+            local dt = instance.dt
+            return { dt.flexGrow or 0, dt.flexShrink or 0, dt.flexBasis or "auto" }
+        end,
+    },
+    alignSelf = item("alignSelf", function(value) return ITEM[value] end),
+    justifySelf = item("justifySelf", function(value) return ITEM[value] end),
+    order = item("order", tonumber),
+    margin = item("margin", parseSides),
+    gridColumn = item("gridColumn", parseSpan),
+    gridRow = item("gridRow", parseSpan),
+    ignoreLayout = { plain = "layout" },            -- 不参加排列，按自己的位置放（CSS 的 position: absolute）
+})

@@ -2,8 +2,7 @@
 ================================================================================
 dgsHTMLLoader — HTML 字符串 → DGS 富文本 Table 转换器
 
-独立的 HTML 解析工具。将 HTML 标记字符串转换为 dgsTextRenderer:setText()
-可接受的 table 格式。不嵌入任何渲染器，按需使用。
+独立的 HTML 解析工具。将 HTML 标记字符串转换为 setText() 收的分段 table。
 
 用法:
   local segments = dgsHTMLLoader.parse("<b>Bold</b> <font color='#FF0000'>Red</font>")
@@ -59,6 +58,7 @@ local function applyTagStyle(tag, attrs, base)
         s.scale = 1.25; s.bold = true
     elseif tag == "code" then
         s.color = tocolor(200, 200, 200, 255)
+        s.font = "monospace"
     end
     return s
 end
@@ -112,7 +112,7 @@ dgsHTMLLoader — Public API
 dgsHTMLLoader = {}
 
 -- Parse an HTML string into a table of segment descriptors.
--- Returns a table suitable for dgsTextRenderer:setText().
+-- Returns a table suitable for label:setText().
 --
 -- Supported tags:
 --   <b>, <strong>       bold text

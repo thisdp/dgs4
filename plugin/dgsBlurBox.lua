@@ -59,7 +59,7 @@ Constructor
         self.dt.bufferRTH = nil                      -- Horizontal pass render target
         self.dt.bufferRTV = nil                      -- Vertical pass render target
         self.dt.shaderAvailable = false              -- Whether shader rendering is available
-        self.dt.shaderPath = "plugin/BlurBox/blurBox.fx"
+        self.dt.shaderPath = "compat/plugin/shaders/blurBox.fx"
 
         -- Initialize local screen source reference
         self.dt.localScreenSource = nil
@@ -346,14 +346,13 @@ Render
         if w <= 0 or h <= 0 then return end
 
         local postGUI = self.dt.postGUI
-        local a = math.floor(getA(self.dt.color) * self.dt.transparent)
+        local a = math.floor(getA(self.dt.color) * self.dt.cache.alpha)
 
         -- 尝试完整着色器管线，失败则回退
         if not self:_renderBlurPass(x, y, w, h, a, postGUI) then
             self:_renderFallback(x, y, w, h, a, postGUI)
         end
 
-        gRenderStats.elementsRendered = gRenderStats.elementsRendered + 1
     end,
 }
 

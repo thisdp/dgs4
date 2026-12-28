@@ -1,465 +1,118 @@
 --[[
 ================================================================================
-DGS4 3DLine — 3D 世界空间线条元素
+DGS4 3D 线条：一组首尾相连或各自独立的线段，可以整体移动、旋转、跟着元素走
 ================================================================================
 
-功能：在 3D 世界空间中绘制线条。支持多条线段组合，每条线段独立设置
-      3D 端点、线宽和颜色。提供两种渲染模式：平面线段(plane)和
-      圆柱体线段(cylinder)。支持距离渐隐和附加到游戏元素（含旋转跟随）。
-
-继承链：dgsElement → dgs3DLine
-类型名："dgs-3dline"
-================================================================================
+每一段是 { 起点X, Y, Z, 终点X, Y, Z, 粗细, 颜色, 是不是相对坐标 }：
+  没写起点就从上一段的终点接着画（第一段从中心开始）；相对坐标会跟着线条元素移动和旋转。
+lineType：plane 是始终朝向镜头的平面线，cylinder 是有体积的圆柱。
 ]]
-
-local sqrt = math.sqrt
-local tableInsert = table.insert
-local tableRemove = table.remove
+dgsNeed("dgsElement3D")
 
 local dxDrawLine3D = dxDrawLine3D
+local cylinder
 
--- @dgsLazy 首次调用才加载本文件（tools/scan_lazy.py 扫描生成 wake）
-class "dgs3DLine" { extends = {dgsElement},
-    dgs3DLine = function(self, x, y, z, parent)
-        dgsElement.dgsElement(self, "dgs-3dline")
+local function drawCylinder(x1, y1, z1, x2, y2, z2, color, width)
+    if not isElement(cylinder) then
+        cylinder = dxCreateShader("shader/line3D.fx")
+        if not cylinder then return dxDrawLine3D(x1, y1, z1, x2, y2, z2, color, width) end
+        dxSetShaderTessellation(cylinder, 1, 16)
+    end
+    local w, h = guiGetScreenSize()
+    dxSetShaderValue(cylinder, "shapeConfig", x1, y1, z1, x2, y2, z2, width, 0, 0)
+    dxDrawImage(0, 0, w, h, cylinder, 0, 0, 0, color)
+end
 
-        -- 3D base position
-        self.dt.position3D = {x = x or 0, y = y or 0, z = z or 0}
-
-        -- Rotation (for relative coordinate transformation)
-        self.dt.rotation3D = {rx = 0, ry = 0, rz = 0}
-
-        -- Line properties
-        self.dt.lineWidth = 1          -- Default line width
-        self.dt.color = tocolor(255, 255, 255, 255)  -- Default color
-        self.dt.lineType = "plane"     -- "plane" or "cylinder"
-        self.dt.lineData = {}          -- Array of line segments
-
-        -- Distance management
-        self.dt.maxDistance = 80
-        self.dt.fadeDistance = 80
-
-        -- Dimension / interior filtering
-        self.dt.dimension = -1
-        self.dt.interior = -1
-
-        -- Attachment
-        self.dt.attachTo = false  -- {element, offX, offY, offZ, offRX, offRY, offRZ}
-
-        self:setParent(parent)
+class "dgs3DLine" { extends = { dgsElement3D },
+    dgs3DLine = function(self, x, y, z, rx, ry, rz, width, color, maxDistance)
+        dgsElement3D.dgsElement3D(self, "dgs-3dline", x, y, z, maxDistance)
+        local dt = self.dt
+        dt.color, dt.lineWidth, dt.lineType = color or 0xFFFFFFFF, width or 1, "plane"
+        dt.rotation3D = { rx or 0, ry or 0, rz or 0 }
+        dt.lineData = {}
         return self
     end,
 
-    --[[
-    ============================================================================
-    3D 位置管理
-    ============================================================================
-    ]]
-
-    setPosition3D = function(self, x, y, z)
-        local p = self.dt.position3D
-        p.x = x or p.x
-        p.y = y or p.y
-        p.z = z or p.z
-        self:markDirty()
-    end,
-
-    getPosition3D = function(self)
-        local p = self.dt.position3D
-        return p.x, p.y, p.z
-    end,
-
-    --[[
-    ============================================================================
-    旋转管理
-    ============================================================================
-    ]]
-
-    setRotation3D = function(self, rx, ry, rz)
+    DEFAULT_OFFSETS = { 0, 0, 0, 0, 0, 0 },     -- 位置，再加旋转
+    onFollow = function(self, offsets)
+        local rx, ry, rz = getElementRotation(offsets[1])
+        if not rx then return end
         local r = self.dt.rotation3D
-        r.rx = rx or 0
-        r.ry = ry or 0
-        r.rz = rz or 0
-        self:markDirty()
+        r[1], r[2], r[3] = rx + offsets[5], ry + offsets[6], rz + offsets[7]
     end,
 
-    getRotation3D = function(self)
-        local r = self.dt.rotation3D
-        return r.rx, r.ry, r.rz
-    end,
-
-    --[[
-    ============================================================================
-    线条属性管理
-    ============================================================================
-    ]]
-
-    setColor = function(self, r, g, b, a)
-        if type(r) == "number" then
-            if g then
-                self.dt.color = tocolor(r, g, b, a or 255)
-            else
-                self.dt.color = r
-            end
-            self:markDirty()
-        end
-    end,
-
-    getColor = function(self)
-        return self.dt.color
-    end,
-
-    setLineWidth = function(self, width)
-        if type(width) == "number" then
-            self.dt.lineWidth = width
-            self:markDirty()
-        end
-    end,
-
-    getLineWidth = function(self)
-        return self.dt.lineWidth
-    end,
-
-    setLineType = function(self, lineType)
-        if lineType == "plane" or lineType == "cylinder" then
-            self.dt.lineType = lineType
-        end
-    end,
-
-    getLineType = function(self)
-        return self.dt.lineType
-    end,
-
-    --[[
-    ============================================================================
-    距离管理
-    ============================================================================
-    ]]
-
-    setMaxDistance = function(self, dist)
-        if type(dist) == "number" then
-            self.dt.maxDistance = dist
-        end
-    end,
-
-    getMaxDistance = function(self)
-        return self.dt.maxDistance
-    end,
-
-    setFadeDistance = function(self, dist)
-        if type(dist) == "number" then
-            self.dt.fadeDistance = dist
-        end
-    end,
-
-    getFadeDistance = function(self)
-        return self.dt.fadeDistance
-    end,
-
-    --[[
-    ============================================================================
-    附加到游戏元素（含旋转跟随）
-    ============================================================================
-    ]]
-
-    attachToElement = function(self, element, offX, offY, offZ, offRX, offRY, offRZ)
-        if not isElement(element) then return false end
-        self.dt.attachTo = {
-            element,
-            offX or 0, offY or 0, offZ or 0,
-            offRX or 0, offRY or 0, offRZ or 0
-        }
+    setRotation = function(self, rx, ry, rz)
+        self.dt.rotation3D = { rx, ry, rz }
         return true
     end,
-
-    detachFromElement = function(self)
-        self.dt.attachTo = false
+    getRotation = function(self)
+        local r = self.dt.rotation3D
+        return r[1], r[2], r[3]
+    end,
+    setLineType = function(self, kind)
+        if kind ~= "plane" and kind ~= "cylinder" then return false end
+        self.dt.lineType = kind
         return true
     end,
+    getLineType = function(self) return self.dt.lineType end,
 
-    isAttached = function(self)
-        return self.dt.attachTo and true or false
+    -- ==================== 线段 ====================
+
+    addItem = function(self, sx, sy, sz, ex, ey, ez, width, color, relative)
+        local list = self.dt.lineData
+        list[#list + 1] = { sx, sy, sz, ex, ey, ez, width, color, relative or false }
+        return #list
     end,
-
-    --[[
-    ============================================================================
-    线段管理 — 添加、删除、修改线段
-    ============================================================================
-    ]]
-
-    -- Line data structure per item:
-    -- { startX, startY, startZ, endX, endY, endZ, width, color, isRelative }
-    -- If startX is nil, inherits from previous segment's end or base position
-
-    -- 添加一条线段
-    addItem = function(self, sx, sy, sz, ex, ey, ez, width, color, isRelative)
-        if not (type(ex) == "number" and type(ey) == "number" and type(ez) == "number") then
-            return false
-        end
-        local lData = self.dt.lineData
-        local item = {
-            sx, sy, sz,
-            ex, ey, ez,
-            width or self.dt.lineWidth,
-            color or self.dt.color,
-            isRelative or false
-        }
-        local idx = #lData + 1
-        lData[idx] = item
-        self:markDirty()
-        return idx
+    itemAt = function(self, index)
+        local list = self.dt.lineData
+        local item = type(index) == "number" and list[index]
+        if not item then error("[DGS] Line item " .. tostring(index) .. " is out of range (1~" .. #list .. ")", 4) end
+        return item
     end,
-
-    -- 删除指定线段
     removeItem = function(self, index)
-        local lData = self.dt.lineData
-        if index >= 1 and index <= #lData then
-            tableRemove(lData, index)
-            self:markDirty()
-            return true
-        end
-        return false
+        self:itemAt(index)
+        table.remove(self.dt.lineData, index)
+        return true
     end,
-
-    -- 设置线段位置
     setItemPosition = function(self, index, sx, sy, sz, ex, ey, ez)
-        local lData = self.dt.lineData
-        if not (index >= 1 and index <= #lData) then return false end
-        local item = lData[index]
-        if sx ~= nil then item[1] = sx end
-        if sy ~= nil then item[2] = sy end
-        if sz ~= nil then item[3] = sz end
-        item[4] = ex
-        item[5] = ey
-        item[6] = ez
-        self:markDirty()
+        local item = self:itemAt(index)
+        item[1], item[2], item[3], item[4], item[5], item[6] = sx, sy, sz, ex, ey, ez
         return true
     end,
+    getItemPosition = function(self, index) return unpack(self:itemAt(index), 1, 6) end,
+    setItemWidth = function(self, index, width) self:itemAt(index)[7] = width return true end,
+    getItemWidth = function(self, index) return self:itemAt(index)[7] end,
+    setItemColor = function(self, index, color) self:itemAt(index)[8] = color return true end,
+    getItemColor = function(self, index) return self:itemAt(index)[8] end,
 
-    -- 获取线段位置
-    getItemPosition = function(self, index)
-        local lData = self.dt.lineData
-        if not (index >= 1 and index <= #lData) then return false end
-        local item = lData[index]
-        return item[1], item[2], item[3], item[4], item[5], item[6]
-    end,
-
-    -- 设置线段宽度
-    setItemWidth = function(self, index, width)
-        local lData = self.dt.lineData
-        if not (index >= 1 and index <= #lData) then return false end
-        lData[index][7] = width
-        self:markDirty()
-        return true
-    end,
-
-    -- 获取线段宽度
-    getItemWidth = function(self, index)
-        local lData = self.dt.lineData
-        if not (index >= 1 and index <= #lData) then return false end
-        return lData[index][7]
-    end,
-
-    -- 设置线段颜色
-    setItemColor = function(self, index, color)
-        local lData = self.dt.lineData
-        if not (index >= 1 and index <= #lData) then return false end
-        lData[index][8] = color
-        self:markDirty()
-        return true
-    end,
-
-    -- 获取线段颜色
-    getItemColor = function(self, index)
-        local lData = self.dt.lineData
-        if not (index >= 1 and index <= #lData) then return false end
-        return lData[index][8]
-    end,
-
-    -- 获取线段数量
-    getItemCount = function(self)
-        return #(self.dt.lineData)
-    end,
-
-    -- 清空所有线段
-    clearItems = function(self)
-        self.dt.lineData = {}
-        self:markDirty()
-    end,
-
-    --[[
-    ============================================================================
-    更新逻辑
-    ============================================================================
-    ]]
-
-    update = function(self)
-        dgsElement.update(self)
-
-        -- Handle attachment
-        local attach = self.dt.attachTo
-        if attach then
-            local element = attach[1]
-            if isElement(element) then
-                if isElementStreamedIn and not isElementStreamedIn(element) then
-                    return
-                end
-                local ox, oy, oz = attach[2], attach[3], attach[4]
-                local orx, ory, orz = attach[5] or 0, attach[6] or 0, attach[7] or 0
-                local px, py, pz = getPositionFromElementOffset(element, ox, oy, oz)
-                local erx, ery, erz = getElementRotation(element)
-                if erx and ery and erz then
-                    self.dt.position3D.x = px
-                    self.dt.position3D.y = py
-                    self.dt.position3D.z = pz
-                    self.dt.rotation3D.rx = erx + orx
-                    self.dt.rotation3D.ry = ery + ory
-                    self.dt.rotation3D.rz = erz + orz
-                end
-            else
-                self.dt.attachTo = false
-            end
+    drawWorld = function(self, _, alpha)
+        local dt = self.dt
+        local list, p, r = dt.lineData, dt.worldPosition, dt.rotation3D
+        if not list[1] then return end
+        local a1, a2, a3, b1, b2, b3, c1, c2, c3 = getRotationMatrix(r[1], r[2], r[3])
+        local function place(x, y, z)
+            return x * a1 + y * b1 + z * c1 + p[1], x * a2 + y * b2 + z * c2 + p[2], x * a3 + y * b3 + z * c3 + p[3]
         end
-    end,
-
-    --[[
-    ============================================================================
-    渲染逻辑（3D 世界空间渲染）
-    ============================================================================
-    ]]
-
-    render = function(self)
-        if not self:isVisible() then return end
-
-        local lData = self.dt.lineData
-        if #lData == 0 then return end
-
-        local wx, wy, wz = self.dt.position3D.x, self.dt.position3D.y, self.dt.position3D.z
-        local wrx, wry, wrz = self.dt.rotation3D.rx, self.dt.rotation3D.ry, self.dt.rotation3D.rz
-        local defaultWidth = self.dt.lineWidth
-        local defaultColor = self.dt.color
-
-        -- Distance culling (from base position)
-        local maxDist = self.dt.maxDistance
-        local cx, cy, cz = getCameraMatrix()
-        local dx = cx - wx
-        local dy = cy - wy
-        local dz = cz - wz
-        local distance = sqrt(dx * dx + dy * dy + dz * dz)
-
-        if distance > maxDist or distance <= 0 then return end
-
-        -- Fade alpha
-        local fadeDist = self.dt.fadeDistance
-        local fadeMulti = 1
-        if maxDist > fadeDist and distance >= fadeDist then
-            fadeMulti = 1 - (distance - fadeDist) / (maxDist - fadeDist)
+        local line = dt.lineType == "cylinder" and drawCylinder or dxDrawLine3D
+        local lastX, lastY, lastZ = p[1], p[2], p[3]
+        for i = 1, #list do
+            local item = list[i]
+            local x1, y1, z1, x2, y2, z2 = item[1], item[2], item[3], item[4], item[5], item[6]
+            if not x1 then x1, y1, z1 = lastX, lastY, lastZ
+            elseif item[9] then x1, y1, z1 = place(x1, y1, z1) end
+            if item[9] then x2, y2, z2 = place(x2, y2, z2) end
+            lastX, lastY, lastZ = x2, y2, z2
+            line(x1, y1, z1, x2, y2, z2, applyColorAlpha(item[8] or dt.color, alpha), item[7] or dt.lineWidth)
         end
-        fadeMulti = math.max(0, math.min(1, fadeMulti))
-
-        -- Calculate rotation matrix for relative coordinates
-        local rx, ry, rz = math.rad(wrx), math.rad(wry), math.rad(wrz)
-        local crx, srx = math.cos(rx), math.sin(rx)
-        local cry, sry = math.cos(ry), math.sin(ry)
-        local crz, srz = math.cos(rz), math.sin(rz)
-
-        -- Rotation matrix (Z * Y * X order)
-        local m11 = crz * cry
-        local m12 = crz * sry * srx - srz * crx
-        local m13 = crz * sry * crx + srz * srx
-        local m21 = srz * cry
-        local m22 = srz * sry * srx + crz * crx
-        local m23 = srz * sry * crx - crz * srx
-        local m31 = -sry
-        local m32 = cry * srx
-        local m33 = cry * crx
-
-        -- Iterate through line segments
-        local prevEndX, prevEndY, prevEndZ, prevRlt = 0, 0, 0, false
-
-        for i = 1, #lData do
-            local item = lData[i]
-            local sx, sy, sz = item[1], item[2], item[3]
-            local ex, ey, ez = item[4], item[5], item[6]
-            local width = item[7] or defaultWidth
-            local color = item[8] or defaultColor
-            local isRelative = item[9]
-
-            -- Determine start: explicit, inherited, or base position
-            if sx == nil then
-                if i == 1 then
-                    sx, sy, sz = 0, 0, 0  -- origin relative to base position
-                    isRelative = true      -- treat as relative
-                else
-                    sx, sy, sz = prevEndX, prevEndY, prevEndZ
-                    isRelative = prevRlt
-                end
-            end
-
-            -- Transform relative coordinates
-            if isRelative then
-                local tsx = sx
-                local tsy = sy
-                local tsz = sz
-                sx = tsx * m11 + tsy * m12 + tsz * m13 + wx
-                sy = tsx * m21 + tsy * m22 + tsz * m23 + wy
-                sz = tsx * m31 + tsy * m32 + tsz * m33 + wz
-
-                local tex = ex
-                local tey = ey
-                local tez = ez
-                ex = tex * m11 + tey * m12 + tez * m13 + wx
-                ey = tex * m21 + tey * m22 + tez * m23 + wy
-                ez = tex * m31 + tey * m32 + tez * m33 + wz
-            end
-
-            -- Save for next segment
-            prevEndX, prevEndY, prevEndZ = item[4], item[5], item[6]  -- Untransformed end
-            prevRlt = item[9]
-
-            -- Apply fade to color
-            local finalColor = color
-            if fadeMulti < 1 then
-                local rc = getR(color)
-                local gc = getG(color)
-                local bc = getB(color)
-                local ac = math.floor(getA(color) * fadeMulti)
-                finalColor = tocolor(rc, gc, bc, ac)
-            end
-
-            -- Draw the line segment
-            -- Note: dxDrawLine3D must be called in onClientRender context (not inside RenderTarget)
-            if self.dt.lineType == "plane" then
-                dxDrawLine3D(sx, sy, sz, ex, ey, ez, finalColor, width)
-            end
-            -- "cylinder" mode would require custom shader rendering
-            -- This can be extended later
-        end
-
-        gRenderStats.elementsRendered = gRenderStats.elementsRendered + 1
-    end,
-
-    --[[
-    ============================================================================
-    命中检测（3D 线条不参与 2D 命中）
-    ============================================================================
-    ]]
-
-    isHit = function(self, mouseX, mouseY)
-        -- 3D line does not participate in 2D hit testing
-        return false
-    end,
-
-    --[[
-    ============================================================================
-    清理
-    ============================================================================
-    ]]
-
-    destroy = function(self)
-        self.dt.attachTo = false
-        self.dt.lineData = {}
-
-        dgsElement.destroy(self)
     end,
 }
+
+dgsRegisterProperties("dgs-3dline", dgsMergeProperties(dgsPlainProperties("none", "lineWidth", "lineData"), {
+    lineType = { onSet = function(instance, kind) instance:setLineType(kind) end, onGet = function(instance) return instance.dt.lineType end, dirty = false },
+    rotation = { dirty = false,
+        onSet = function(instance, rx, ry, rz)
+            if type(rx) == "table" then rx, ry, rz = rx[1], rx[2], rx[3] end
+            instance:setRotation(rx, ry, rz)
+        end,
+        onGet = function(instance) return { instance:getRotation() } end },
+}))

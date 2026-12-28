@@ -1,802 +1,305 @@
 --[[
 ================================================================================
-DGS4 滚动条元素 - dgsScrollBar
+DGS4 滚动条（也当滑块用）
 ================================================================================
 
-三段式结构：[箭头] [轨道前段] [滑块(Cursor)] [轨道后段] [箭头]
-交互区域索引：1=左/上箭头, 2=轨道前段, 3=滑块, 4=轨道后段, 5=右/下箭头
-
-继承链：dgsElement → dgsElement2D → dgsScrollBar
-类型名: "dgs-scrollbar"
-================================================================================
+scrollPosition 一直是 0~100；map = { 最小, 最大 } 决定对外显示成什么数；grades 大于 0 时只停在这么多格上。
+  multiplier          滚一格走多少：{ 像素, false } 或 { 槽长的比例, true }
+  troughClickAction   点滑槽："step" 往那边走两格，"jump" 直接跳过去，"none" 没反应
+  cursorLength        滑块长度：{ 像素或比例, 是否比例 }
+分段编号：1 上/左箭头，2 滑块前面的槽，3 滑块，4 滑块后面的槽，5 下/右箭头。
+onDgsElementScroll(滚动条, 新值, 旧值, 新位置, 旧位置)
 ]]
 
--- @dgsLazy 首次调用才加载本文件（tools/scan_lazy.py 扫描生成 wake）
-class "dgsScrollBar" { extends = {dgsElement2D},
---[[
-================================================================================
-构造函数
-================================================================================
-]]
+local floor = math.floor
+
+class "dgsScrollBar" { extends = { dgsElement2D },
     dgsScrollBar = function(self, parent, x, y, w, h, isHorizontal)
         dgsElement2D.dgsElement2D(self, "dgs-scrollbar")
-
-        x = x or 0
-        y = y or 0
-        w = w or 100
-        h = h or 20
-        isHorizontal = isHorizontal or false
-
-        -- 核心属性
-        self.dt.isHorizontal = isHorizontal
-        self.dt.scrollPosition = 0
-
-        -- 尺寸属性: {value, isRelative} 模式
-        self.dt.cursorWidth = {20, false}
-        self.dt.cursorLength = {30, false}
-        self.dt.arrowWidth = {15, false}
-        self.dt.troughWidth = {8, false}
-
-        -- 行为属性
-        self.dt.grades = -1              -- -1 = 禁用分级, >0 = 启用N级
-        self.dt.multiplier = {1, false}  -- {value, isRelative} 滚轮倍率
-        self.dt.locked = false
-        self.dt.scrollArrow = true
-        self.dt.wheelReversed = false
-        self.dt.troughClickAction = "step"  -- "jump" / "step" / "none"
-        self.dt.map = {0, 100}
-        self.dt.minLength = 5
-
-        -- 三态颜色: {normal, hovering, clicked}
-        self.dt.arrowColor = {
-            tocolor(180, 180, 180, 255),
-            tocolor(220, 220, 220, 255),
-            tocolor(255, 255, 255, 255)
-        }
-        self.dt.cursorColor = {
-            tocolor(140, 140, 140, 255),
-            tocolor(180, 180, 180, 255),
-            tocolor(220, 220, 220, 255)
-        }
-        -- 轨道两段颜色: {前半段, 后半段}
-        self.dt.troughColor = {
-            tocolor(60, 60, 60, 255),
-            tocolor(60, 60, 60, 255)
-        }
-
-        -- 可选图片
-        self.dt.arrowImage = nil
-        self.dt.cursorImage = nil
-        self.dt.troughImage = nil
-        self.dt.bgColor = nil
-        self.dt.bgImage = nil
-
-        -- 鼠标交互状态
-        self.dt._mouse = {
-            hoveredSection = 0,   -- 0=none, 1-5=sections
-            clickSection = 0,     -- 当前被按下的区域
-            isDragging = false,
-            dragStartPos = 0,     -- 拖动起始的鼠标位置(沿滚动轴)
-            dragStartScroll = 0,  -- 拖动起始的scrollPosition
-            dragMoveHandler = nil,-- 全局 onClientCursorMove handler
-        }
-
-        -- 上一帧计算的布局缓存(用于事件处理)
-        self.dt._layout = {
-            arrowSize = 0,
-            slotRange = 0,
-            cursorLen = 0,
-            csRange = 0,
-        }
-
-        self:setPosition(x, y)
-        self:setSize(w, h)
+        local style, owner = self:useStyle("scrollbar")
+        local dt = self.dt
+        dt.isHorizontal = isHorizontal and true or false
+        dt.arrowImage = dgsCreateTextureFromStyle(nil, owner, style.arrowImage)
+        dt.cursorImage = dgsCreateTextureFromStyle(nil, owner, style.cursorImage)
+        local trough = dt.isHorizontal and style.troughImageHorizontal or style.troughImage
+        if type(trough) == "table" and type(trough[1]) == "table" then
+            dt.troughImage = { dgsCreateTextureFromStyle(nil, owner, trough[1]), dgsCreateTextureFromStyle(nil, owner, trough[2]) }
+        else
+            dt.troughImage = dgsCreateTextureFromStyle(nil, owner, trough)
+        end
+        dt.arrowBgColor = style.arrowBgColor or false
+        dt.arrowColor = style.arrowColor or 0xFFFFFFFF
+        dt.cursorColor = style.cursorColor or 0xFFFFFFFF
+        dt.troughColor = style.troughColor or 0xFF1E1E1E
+        dt.cursorWidth = style.cursorWidth or { 1, true }
+        dt.arrowWidth = style.arrowWidth or dt.cursorWidth
+        dt.troughWidth = style.troughWidth or dt.cursorWidth
+        dt.imageRotation = style.imageRotation or { { 270, 270, 0 }, { 0, 0, 0 } }
+        dt.scrollArrow = style.scrollArrow
+        dt.cursorLength, dt.minLength = { 30, false }, 5
+        dt.scrollPosition, dt.map = 0, { 0, 100 }
+        dt.grades, dt.currentGrade = -1, 0
+        dt.multiplier = { 1, false }
+        dt.troughClickAction = "step"
+        dt.locked, dt.wheelReversed, dt.troughImageSectionMode = false, false, false
+        self:setPosition(x or 0, y or 0)
+        self:setSize(w or 15, h or 100)
         self:setParent(parent)
-
-        -- 绑定事件(通过DGS4事件系统, 绑定到self.dt.element)
-        self:addEventListener("onDgsMouseDown", self._onMouseDown)
-        self:addEventListener("onDgsMouseUp", self._onMouseUp)
-        self:addEventListener("onDgsMouseWheel", self._onMouseWheel)
-        self:addEventListener("onDgsMouseEnter", self._onMouseEnter)
-        self:addEventListener("onDgsMouseLeave", self._onMouseLeave)
-
         return self
     end,
 
---[[
-================================================================================
-内部辅助函数
-================================================================================
-]]
+    -- ==================== 尺寸 ====================
 
-    -- 解析 {value, isRelative} 属性
-    -- perpendicularSize: 垂直方向的尺寸(用于宽度类属性)
-    -- baseRange: 基准范围(用于长度类属性, 如cursorLength相对于slotRange)
-    _resolveRelValue = function(self, valTbl, perpendicularSize, baseRange)
-        local value, isRelative = valTbl[1], valTbl[2]
-        if isRelative and baseRange then
-            return value * baseRange
-        elseif isRelative then
-            return value * (perpendicularSize or 100)
-        else
-            return value
-        end
+    -- 槽长、滑块长、滑块能走多远、箭头占多长、整条的粗细
+    getMetrics = function(self)
+        local dt = self.dt
+        local size = dt.cache.size
+        local long, thick = size.h, size.w
+        if dt.isHorizontal then long, thick = size.w, size.h end
+        local arrow = dt.scrollArrow and dgsResolveLength(dt.arrowWidth, thick) or 0
+        local slot = long - arrow * 2
+        local length = dt.cursorLength
+        local cursor = length[2] and length[1] * slot or length[1]
+        if cursor < dt.minLength then cursor = dt.minLength end
+        if cursor > slot then cursor = length[2] and slot or 0 end
+        return slot, cursor, slot - cursor, arrow, thick, long
     end,
 
-    -- 应用全局透明度到颜色
-    _applyAlpha = function(self, color)
-        local r = getR(color)
-        local g = getG(color)
-        local b = getB(color)
-        local a = math.floor(getA(color) * self.dt.transparent)
-        return tocolor(r, g, b, a)
+    -- 屏幕坐标落在哪一段
+    getSection = function(self, mx, my)
+        local dt = self.dt
+        local position = dt.cache.position
+        local slot, cursor, range, arrow, thick, long = self:getMetrics()
+        local along, across = my - position.y, mx - position.x
+        if dt.isHorizontal then along, across = across, along end
+        if across < 0 or across > thick or along < 0 or along > long then return nil end
+        local start = arrow + dt.scrollPosition / 100 * range
+        if arrow > 0 and along <= arrow then return 1, along end
+        if arrow > 0 and along >= long - arrow then return 5, along end
+        if along < start then return 2, along end
+        if along <= start + cursor then return 3, along end
+        return 4, along
     end,
 
-    -- 检测鼠标在哪个交互区域(1-5), 0=不在任何区域
-    _detectSection = function(self, localX, localY, layout, w, h)
-        if localX < 0 or localY < 0 then return 0 end
-        local isH = self.dt.isHorizontal
-        local arrowSize = layout.arrowSize
-        local slotRange = layout.slotRange
-        local cursorLen = layout.cursorLen
-        local csRange = layout.csRange
-        local cursorPos = arrowSize + self.dt.scrollPosition * 0.01 * csRange
+    -- ==================== 位置 ====================
 
-        local troughWidth = self:_resolveRelValue(self.dt.troughWidth, isH and h or w)
-        local cursorWidth = self:_resolveRelValue(self.dt.cursorWidth, isH and h or w)
-
-        local halfTotal, halfTrough, halfCursor, halfArrow
-        if isH then
-            if localX > w or localY > h then return 0 end
-            halfTotal = h / 2
-            halfArrow = arrowSize / 2
-            halfTrough = troughWidth / 2
-            halfCursor = cursorWidth / 2
-
-            if localX >= 0 and localX <= arrowSize then
-                if math.abs(halfTotal - localY) <= halfArrow then return 1 end
-            elseif localX < cursorPos then
-                if math.abs(halfTotal - localY) <= halfTrough then return 2 end
-            elseif localX <= cursorPos + cursorLen then
-                if math.abs(halfTotal - localY) <= halfCursor then return 3 end
-            elseif localX < w - arrowSize then
-                if math.abs(halfTotal - localY) <= halfTrough then return 4 end
-            elseif localX <= w then
-                if math.abs(halfTotal - localY) <= halfArrow then return 5 end
-            end
-        else
-            if localX > w or localY > h then return 0 end
-            halfTotal = w / 2
-            halfArrow = arrowSize / 2
-            halfTrough = troughWidth / 2
-            halfCursor = cursorWidth / 2
-
-            if localY >= 0 and localY <= arrowSize then
-                if math.abs(halfTotal - localX) <= halfArrow then return 1 end
-            elseif localY < cursorPos then
-                if math.abs(halfTotal - localX) <= halfTrough then return 2 end
-            elseif localY <= cursorPos + cursorLen then
-                if math.abs(halfTotal - localX) <= halfCursor then return 3 end
-            elseif localY < h - arrowSize then
-                if math.abs(halfTotal - localX) <= halfTrough then return 4 end
-            elseif localY <= h then
-                if math.abs(halfTotal - localX) <= halfArrow then return 5 end
-            end
-        end
-        return 0
-    end,
-
-    -- 获取区域的当前颜色索引: 1=normal, 2=hovering, 3=clicked
-    _getSectionColorIdx = function(self, section)
-        local mouse = self.dt._mouse
-        if section == mouse.clickSection then
-            -- 检查全局点击状态: 如果是拖动滑块, 保持clicked状态
-            if section == 3 and mouse.isDragging then
-                return 3
-            end
-            -- 检查该区域是否仍然被按下 (通过全局clickCandidates)
-            if gElementState.clickCandidates["left"] == self then
-                return 3
-            end
-        end
-        if section == mouse.hoveredSection then
-            -- 如果该区域被点击中, 但鼠标移动到了其他区域, 且全局仍认为按下的是我们
-            if mouse.clickSection == section and gElementState.clickCandidates["left"] == self then
-                return 3
-            end
-            return 2
-        end
-        return 1
-    end,
-
---[[
-================================================================================
-属性 Getter/Setter
-================================================================================
-]]
-
-    setScrollPosition = function(self, pos)
-        if not self:isValid() then return false end
-        pos = math.clamp(tonumber(pos) or 0, 0, 100)
-        local grades = self.dt.grades
+    -- 唯一改位置的地方：按格数取整、锁定、触发事件都在这里
+    _moveTo = function(self, position, how)
+        local dt = self.dt
+        if dt.locked then return false end
+        position = position < 0 and 0 or position > 100 and 100 or position
+        local grades = dt.grades
         if grades and grades > 0 then
-            pos = math.floor(pos / 100 * grades + 0.5) / grades * 100
+            local grade = floor(position / 100 * grades + 0.5)
+            dt.currentGrade = grade
+            position = grade / grades * 100
         end
-        if self.dt.scrollPosition ~= pos then
-            local oldPos = self.dt.scrollPosition
-            if not self.dt.locked then
-                self.dt.scrollPosition = pos
-                self:markDirty()
-                self:triggerEvent("onDgsScroll", pos, oldPos)
-            end
+        local old = dt.scrollPosition
+        if old == position then return true end
+        dt.scrollPosition = position
+        dt.moveType = how or "fast"
+        self:markPaint()
+        local map = dt.map
+        local scale = (map[2] - map[1]) / 100
+        dgsTriggerEvent("onDgsElementScroll", self, self.dt.element, position * scale + map[1], old * scale + map[1], position, old)
+        if dt.valid and dt.ownerPane and dt.ownerPane.onBarMoved then dt.ownerPane:onBarMoved(self, old * scale + map[1]) end
+        return true
+    end,
+
+    setScrollPosition = function(self, position, isGrade, isAbsolute)
+        local dt = self.dt
+        if isGrade and dt.grades and dt.grades > 0 then position = position / dt.grades * 100 end
+        if not isAbsolute then position = (position - dt.map[1]) / (dt.map[2] - dt.map[1]) * 100 end
+        return self:_moveTo(position, "fast")
+    end,
+
+    getScrollPosition = function(self, isGrade, isAbsolute)
+        local dt = self.dt
+        local position = dt.scrollPosition
+        if not isAbsolute then position = position / 100 * (dt.map[2] - dt.map[1]) + dt.map[1] end
+        if isGrade and dt.grades and dt.grades > 0 then position = floor(position / 100 * dt.grades + 0.5) end
+        return position
+    end,
+
+    -- 走 count 格（滚轮一次 1 格）
+    step = function(self, down, count, how)
+        local dt = self.dt
+        local slot = self:getMetrics()
+        if slot <= 0 then return end
+        local amount = dt.multiplier[2] and dt.multiplier[1] * 100 or dt.multiplier[1] / slot * 100
+        amount = amount * (count or 1)
+        if dt.grades and dt.grades > 0 then amount = math.max(100 / dt.grades, amount) end
+        if dt.wheelReversed then down = not down end
+        self:_moveTo(dt.scrollPosition + (down and amount or -amount), how or "slow")
+    end,
+
+    setGrades = function(self, grades, keepMultiplier)
+        local dt = self.dt
+        if grades and grades > 0 and not keepMultiplier then dt.multiplier = { 1 / grades, true } end
+        dt.grades = grades
+        dt.currentGrade = grades and grades > 0 and floor(dt.scrollPosition / 100 * grades + 0.5) or false
+        self:markPaint()
+        return true
+    end,
+
+    -- ==================== 输入 ====================
+
+    onScroll = function(self, down)
+        self:step(down, 1, "slow")
+        return true
+    end,
+
+    onMouseDown = function(self, button, mx, my)
+        if not dgsIsButtonAllowed(self, button) then return end
+        local section, along = self:getSection(mx, my)
+        local dt = self.dt
+        dt.pressed = section
+        if section == 3 then
+            local _, _, range = self:getMetrics()
+            dt.grab = along - dt.scrollPosition / 100 * range
         end
-        return true
-    end,
-    getScrollPosition = function(self)
-        return self.dt.scrollPosition
     end,
 
-    setCursorWidth = function(self, width, relative)
-        self.dt.cursorWidth = {tonumber(width) or 20, relative or false}
-        self:markDirty()
-        return true
-    end,
-    getCursorWidth = function(self, relative)
-        return self:_resolveRelValue(self.dt.cursorWidth, nil, nil)
+    onMouseUp = function(self) self.dt.pressed = nil end,
+
+    onDrag = function(self, mx, my)
+        local dt = self.dt
+        if dt.pressed ~= 3 then return end
+        local _, _, range = self:getMetrics()
+        if range <= 0 then return end
+        local position = dt.cache.position
+        local along = dt.isHorizontal and mx - position.x or my - position.y
+        self:_moveTo((along - dt.grab) / range * 100, "fast")
     end,
 
-    setCursorLength = function(self, length, relative)
-        length = tonumber(length) or 30
-        if length < self.dt.minLength then length = self.dt.minLength end
-        self.dt.cursorLength = {length, relative or false}
-        self:markDirty()
-        return true
-    end,
-    getCursorLength = function(self, relative)
-        return self:_resolveRelValue(self.dt.cursorLength, nil, nil)
-    end,
-
-    setArrowWidth = function(self, width, relative)
-        self.dt.arrowWidth = {tonumber(width) or 15, relative or false}
-        self:markDirty()
-        return true
-    end,
-    getArrowWidth = function(self)
-        return self:_resolveRelValue(self.dt.arrowWidth, nil, nil)
-    end,
-    -- 别名
-    setArrowSize = function(self, size, relative)
-        return self:setArrowWidth(size, relative)
-    end,
-    getArrowSize = function(self)
-        return self:getArrowWidth()
-    end,
-
-    setTroughWidth = function(self, width, relative)
-        self.dt.troughWidth = {tonumber(width) or 8, relative or false}
-        self:markDirty()
-        return true
-    end,
-    getTroughWidth = function(self)
-        return self:_resolveRelValue(self.dt.troughWidth, nil, nil)
-    end,
-
-    setGrades = function(self, grades)
-        grades = tonumber(grades) or -1
-        self.dt.grades = grades
-        -- 重置当前级别
-        if grades > 0 then
-            local currentGrade = math.floor(self.dt.scrollPosition / 100 * grades + 0.5)
-            self.dt._currentGrade = currentGrade
-        else
-            self.dt._currentGrade = nil
-        end
-        self:markDirty()
-        return true
-    end,
-    getGrades = function(self)
-        return self.dt.grades
-    end,
-
-    setLocked = function(self, locked)
-        self.dt.locked = locked and true or false
-        return true
-    end,
-    getLocked = function(self)
-        return self.dt.locked
-    end,
-
-    setScrollArrow = function(self, show)
-        self.dt.scrollArrow = show and true or false
-        self:markDirty()
-        return true
-    end,
-    getScrollArrow = function(self)
-        return self.dt.scrollArrow
-    end,
-
-    setWheelReversed = function(self, reversed)
-        self.dt.wheelReversed = reversed and true or false
-        return true
-    end,
-    getWheelReversed = function(self)
-        return self.dt.wheelReversed
-    end,
-
-    setTroughClickAction = function(self, action)
-        if action == "jump" or action == "step" or action == "none" then
-            self.dt.troughClickAction = action
-            return true
-        end
-        return false
-    end,
-    getTroughClickAction = function(self)
-        return self.dt.troughClickAction
-    end,
-
-    setArrowColor = function(self, normal, hovering, clicked)
-        self.dt.arrowColor = {
-            normal or tocolor(180, 180, 180, 255),
-            hovering or normal or tocolor(220, 220, 220, 255),
-            clicked or normal or tocolor(255, 255, 255, 255)
-        }
-        self:markDirty()
-        return true
-    end,
-    getArrowColor = function(self)
-        return self.dt.arrowColor[1], self.dt.arrowColor[2], self.dt.arrowColor[3]
-    end,
-
-    setCursorColor = function(self, normal, hovering, clicked)
-        self.dt.cursorColor = {
-            normal or tocolor(140, 140, 140, 255),
-            hovering or normal or tocolor(180, 180, 180, 255),
-            clicked or normal or tocolor(220, 220, 220, 255)
-        }
-        self:markDirty()
-        return true
-    end,
-    getCursorColor = function(self)
-        return self.dt.cursorColor[1], self.dt.cursorColor[2], self.dt.cursorColor[3]
-    end,
-
-    setTroughColor = function(self, color1, color2)
-        self.dt.troughColor = {
-            color1 or tocolor(60, 60, 60, 255),
-            color2 or color1 or tocolor(60, 60, 60, 255)
-        }
-        self:markDirty()
-        return true
-    end,
-    getTroughColor = function(self)
-        return self.dt.troughColor[1], self.dt.troughColor[2]
-    end,
-
-    setBackgroundColor = function(self, color)
-        self.dt.bgColor = color
-        self:markDirty()
-        return true
-    end,
-    getBackgroundColor = function(self)
-        return self.dt.bgColor
-    end,
-
---[[
-================================================================================
-事件处理
-================================================================================
-]]
-
-    _onMouseDown = function(self, button)
-        if button ~= "left" then return end
-        if self.dt.locked then return end
-
-        local c = self.dt.cache
-        local mx = gInputState.mousePos.x
-        local my = gInputState.mousePos.y
-        local localX = mx - c.position.x
-        local localY = my - c.position.y
-
-        local layout = self.dt._layout
-        local section = self:_detectSection(localX, localY, layout, c.size.w, c.size.h)
-        self.dt._mouse.clickSection = section
-
-        if section == 0 then return end
-
-        if section == 1 then
-            -- 点击左/上箭头: 向负方向步进
-            self:_scrollByGrade(-1)
-        elseif section == 5 then
-            -- 点击右/下箭头: 向正方向步进
-            self:_scrollByGrade(1)
+    onHold = function(self)
+        local dt = self.dt
+        local mouse = gInputState.mousePos
+        local section, along = self:getSection(mouse.x, mouse.y)
+        if section ~= dt.pressed then return end        -- 滑块已经走到鼠标下面了，停
+        if section == 1 or section == 5 then
+            self:step(section == 5, 0.5, "slow")
         elseif section == 2 or section == 4 then
-            -- 点击轨道
-            local action = self.dt.troughClickAction
-            if action == "jump" then
-                -- 跳转到点击位置
-                local ratio
-                local csRange = layout.csRange
-                if csRange > 0 then
-                    if self.dt.isHorizontal then
-                        ratio = (localX - layout.arrowSize - layout.cursorLen / 2) / csRange
-                    else
-                        ratio = (localY - layout.arrowSize - layout.cursorLen / 2) / csRange
-                    end
-                    ratio = math.clamp(ratio, 0, 1)
-                    self:setScrollPosition(ratio * 100)
-                end
-            elseif action == "step" then
-                -- 步进: 根据点击位置在轨道前半段还是后半段决定方向
-                if section == 2 then
-                    self:_scrollByGrade(-1)
-                else
-                    self:_scrollByGrade(1)
-                end
-            end
-        elseif section == 3 then
-            -- 点击滑块: 开始拖动
-            self.dt._mouse.isDragging = true
-            if self.dt.isHorizontal then
-                self.dt._mouse.dragStartPos = mx
-            else
-                self.dt._mouse.dragStartPos = my
-            end
-            self.dt._mouse.dragStartScroll = self.dt.scrollPosition
-
-            -- 注册全局鼠标移动监听
-            if not self.dt._mouse.dragMoveHandler then
-                self.dt._mouse.dragMoveHandler = function(_, _, absX, absY)
-                    if not self:isValid() then return end
-                    if self.dt._mouse.isDragging then
-                        local layout2 = self.dt._layout
-                        local csRange = layout2.csRange
-                        if csRange > 0 then
-                            local currentPos
-                            if self.dt.isHorizontal then
-                                currentPos = absX
-                            else
-                                currentPos = absY
-                            end
-                            local delta = currentPos - self.dt._mouse.dragStartPos
-                            local scrollDelta = delta / csRange * 100
-                            local newPos = math.clamp(self.dt._mouse.dragStartScroll + scrollDelta, 0, 100)
-                            self:setScrollPosition(newPos)
-                        end
-                    end
-                end
-                addEventHandler("onClientCursorMove", root, self.dt._mouse.dragMoveHandler)
+            if dt.troughClickAction == "step" then
+                self:step(section == 4, 2, "fast")
+            elseif dt.troughClickAction == "jump" then
+                local _, cursor, range, arrow = self:getMetrics()
+                if range > 0 then self:_moveTo((along - arrow - cursor / 2) / range * 100, "fast") end
+                dt.pressed, dt.grab = 3, arrow + cursor / 2      -- 跳过去之后可以接着拖
             end
         end
     end,
 
-    _onMouseUp = function(self, button)
-        if button ~= "left" then return end
-
-        self.dt._mouse.clickSection = 0
-        self.dt._mouse.isDragging = false
-
-        -- 移除全局鼠标移动监听
-        if self.dt._mouse.dragMoveHandler then
-            removeEventHandler("onClientCursorMove", root, self.dt._mouse.dragMoveHandler)
-            self.dt._mouse.dragMoveHandler = nil
+    onMouseMove = function(self, mx, my)
+        local section = self:getSection(mx, my)
+        if section ~= self.dt.hoverSection then
+            self.dt.hoverSection = section
+            self:markPaint()
         end
     end,
+    onMouseLeave = function(self) self.dt.hoverSection = nil end,
 
-    _onMouseWheel = function(self, direction)
-        if self.dt.locked then return end
-        -- direction: "up" or "down"
-        local isDown = (direction == "down")
-        self:_scrollByWheel(isDown)
-    end,
-
-    _onMouseEnter = function(self)
-        -- 悬停状态在 render 中根据 _detectSection 更新
-    end,
-
-    _onMouseLeave = function(self)
-        self.dt._mouse.hoveredSection = 0
-    end,
-
-    -- 滚轮滚动
-    _scrollByWheel = function(self, isDown)
-        local speed = 1
-        local multiplier, rltMult = self.dt.multiplier[1], self.dt.multiplier[2]
-        local layout = self.dt._layout
-        local slotRange = layout.slotRange or 100
-
-        local offsetPercent
-        if rltMult then
-            offsetPercent = multiplier * slotRange / slotRange * 100
-        else
-            offsetPercent = multiplier / slotRange * 100
-        end
-
-        local grades = self.dt.grades
-        if grades and grades > 0 then
-            offsetPercent = math.max(100 / grades, offsetPercent)
-        end
-
-        local direction = self.dt.wheelReversed and -1 or 1
-        local delta
-        if isDown then
-            delta = offsetPercent * direction
-        else
-            delta = -offsetPercent * direction
-        end
-
-        local newPos = math.clamp(self.dt.scrollPosition + delta, 0, 100)
-        self:setScrollPosition(newPos)
-    end,
-
-    -- 按级别步进
-    _scrollByGrade = function(self, direction)
-        local grades = self.dt.grades
-        local delta
-        if grades and grades > 0 then
-            delta = 100 / grades * direction
-        else
-            delta = 10 * direction  -- 默认每步10%
-        end
-        local newPos = math.clamp(self.dt.scrollPosition + delta, 0, 100)
-        self:setScrollPosition(newPos)
-    end,
-
---[[
-================================================================================
-更新与渲染
-================================================================================
-]]
-
-    update = function(self)
-        dgsElement2D.update(self)
-    end,
+    -- ==================== 绘制 ====================
 
     render = function(self)
-        if not self:isVisible() then return end
-        local c = self.dt.cache
-        local x, y = c.position.x, c.position.y
-        local w, h = c.size.w, c.size.h
+        local dt = self.dt
+        local c = dt.cache
+        local x, y, w, h, alpha, postGUI = c.position.x, c.position.y, c.size.w, c.size.h, c.alpha, dt.postGUI
+        local slot, cursor, range, arrow, thick, long = self:getMetrics()
+        local horizontal = dt.isHorizontal
+        local rotation = dt.imageRotation[horizontal and 1 or 2]
+        local pressed, hovered = dt.pressed, gElementState.hovered == self and dt.hoverSection or nil
+        local function stateOf(section) return pressed == section and 3 or not pressed and hovered == section and 2 or 1 end
 
-        local isH = self.dt.isHorizontal
-        local scrollArrow = self.dt.scrollArrow
-
-        -- 解析尺寸
-        local arrowSize
-        if not scrollArrow then
-            arrowSize = 0
-        else
-            arrowSize = self:_resolveRelValue(self.dt.arrowWidth, isH and h or w)
-        end
-        local troughW = self:_resolveRelValue(self.dt.troughWidth, isH and h or w)
-        local cursorW = self:_resolveRelValue(self.dt.cursorWidth, isH and h or w)
-
-        local slotRange
-        if isH then
-            slotRange = w - arrowSize * 2
-        else
-            slotRange = h - arrowSize * 2
-        end
-        slotRange = math.max(slotRange, 0)
-
-        local cursorLen
-        local cursorLenVal, cursorLenRlt = self.dt.cursorLength[1], self.dt.cursorLength[2]
-        if cursorLenRlt then
-            cursorLen = cursorLenVal * slotRange
-        else
-            cursorLen = math.min(cursorLenVal, slotRange)
-        end
-        if cursorLen < self.dt.minLength then cursorLen = self.dt.minLength end
-        if cursorLen > slotRange then cursorLen = slotRange end
-
-        local csRange = slotRange - cursorLen
-        if csRange < 0 then csRange = 0 end
-
-        -- 保存布局数据(供事件处理使用)
-        local layout = self.dt._layout
-        layout.arrowSize = arrowSize
-        layout.slotRange = slotRange
-        layout.cursorLen = cursorLen
-        layout.csRange = csRange
-
-        -- 检测鼠标悬停区域
-        local mx = gInputState.mousePos.x
-        local my = gInputState.mousePos.y
-        local localX = mx - x
-        local localY = my - y
-        local hoveredSection = self:_detectSection(localX, localY, layout, w, h)
-        self.dt._mouse.hoveredSection = hoveredSection
-
-        local cursorPos = arrowSize + self.dt.scrollPosition * 0.01 * csRange
-
-        -- 应用透明度
-        local parentAlpha = self.dt.transparent
-
-        -- 绘制背景
-        if self.dt.bgColor then
-            local bgColor = self:_applyAlpha(self.dt.bgColor)
-            if self.dt.bgImage then
-                dxDrawImage(x, y, w, h, self.dt.bgImage, 0, 0, 0, bgColor, self.dt.postGUI)
+        -- 沿着滚动条方向画一段：start 从头算起，粗细居中
+        local function piece(image, start, length, width, color, rot)
+            if length <= 0 or not color then return end
+            color = applyColorAlpha(dgsDisabledColor(self, color), alpha)
+            if not image then rot = 0 end           -- 纯色不用转
+            local gap = (thick - width) / 2
+            if horizontal then
+                -- 图片按竖着的样子画好的，横着用时转过来
+                if rot % 180 ~= 0 then
+                    dgsDrawFill(image, x + start + (length - width) / 2, y + gap + (width - length) / 2, width, length, color, postGUI, rot)
+                else
+                    dgsDrawFill(image, x + start, y + gap, length, width, color, postGUI, rot)
+                end
             else
-                dxDrawRectangle(x, y, w, h, bgColor, self.dt.postGUI)
+                dgsDrawFill(image, x + gap, y + start, width, length, color, postGUI, rot)
             end
         end
 
-        -- 计算各区域的绘制颜色
-        local arrowColorIdx1 = self:_getSectionColorIdx(1)
-        local arrowColorIdx5 = self:_getSectionColorIdx(5)
-        local cursorColorIdx = self:_getSectionColorIdx(3)
-        local troughColorIdx2 = self:_getSectionColorIdx(2)
-        local troughColorIdx4 = self:_getSectionColorIdx(4)
+        if dt.bgColor then dgsDrawFill(dt.bgImage, x, y, w, h, applyColorAlpha(dt.bgColor, alpha), postGUI) end
 
-        if isH then
-            -- === 水平模式 ===
-            local troughPad = (h - troughW) / 2
-            local cursorPad = (h - cursorW) / 2
-            local arrowPad = (h - arrowSize) / 2
-
-            -- 轨道前段
-            local troughColor1 = self:_applyAlpha(self.dt.troughColor[1])
-            local troughImg1 = self.dt.troughImage
-            if type(troughImg1) == "table" then troughImg1 = troughImg1[1] end
-            local trough1X = x + arrowSize
-            local trough1W = cursorPos
-            if trough1W > 0 then
-                if troughImg1 then
-                    dxDrawImage(trough1X, y + troughPad, trough1W, troughW, troughImg1, 0, 0, 0, troughColor1, self.dt.postGUI)
-                else
-                    dxDrawRectangle(trough1X, y + troughPad, trough1W, troughW, troughColor1, self.dt.postGUI)
-                end
-            end
-
-            -- 轨道后段
-            local troughColor2 = self:_applyAlpha(self.dt.troughColor[2])
-            local troughImg2 = self.dt.troughImage
-            if type(troughImg2) == "table" then troughImg2 = troughImg2[2] or troughImg2[1] end
-            local trough2X = x + arrowSize + cursorPos + cursorLen
-            local trough2W = w - arrowSize * 2 - cursorPos - cursorLen
-            if trough2W > 0 then
-                if troughImg2 then
-                    dxDrawImage(trough2X, y + troughPad, trough2W, troughW, troughImg2, 0, 0, 0, troughColor2, self.dt.postGUI)
-                else
-                    dxDrawRectangle(trough2X, y + troughPad, trough2W, troughW, troughColor2, self.dt.postGUI)
-                end
-            end
-
-            -- 左箭头
-            if scrollArrow then
-                local arrowColor1 = self:_applyAlpha(self.dt.arrowColor[arrowColorIdx1])
-                local arrowX1 = x
-                local arrowY = y + arrowPad
-                if self.dt.arrowImage then
-                    dxDrawImage(arrowX1, arrowY, arrowSize, arrowSize, self.dt.arrowImage, 0, 0, 0, arrowColor1, self.dt.postGUI)
-                else
-                    dxDrawRectangle(arrowX1, arrowY, arrowSize, arrowSize, arrowColor1, self.dt.postGUI)
-                    -- 绘制箭头三角(左指)
-                    local arrowCX = arrowX1 + arrowSize / 2
-                    local arrowCY = arrowY + arrowSize / 2
-                    local ah = arrowSize * 0.3
-                    dxDrawLine(arrowCX + ah, arrowCY - ah, arrowCX - ah, arrowCY, tocolor(255,255,255,getA(arrowColor1)), 2, self.dt.postGUI)
-                    dxDrawLine(arrowCX - ah, arrowCY, arrowCX + ah, arrowCY + ah, tocolor(255,255,255,getA(arrowColor1)), 2, self.dt.postGUI)
-                end
-
-                -- 右箭头
-                local arrowColor5 = self:_applyAlpha(self.dt.arrowColor[arrowColorIdx5])
-                local arrowX5 = x + w - arrowSize
-                if self.dt.arrowImage then
-                    dxDrawImage(arrowX5, arrowY, arrowSize, arrowSize, self.dt.arrowImage, 180, 0, 0, arrowColor5, self.dt.postGUI)
-                else
-                    dxDrawRectangle(arrowX5, arrowY, arrowSize, arrowSize, arrowColor5, self.dt.postGUI)
-                    -- 绘制箭头三角(右指)
-                    local arrowCX = arrowX5 + arrowSize / 2
-                    local arrowCY = arrowY + arrowSize / 2
-                    local ah = arrowSize * 0.3
-                    dxDrawLine(arrowCX - ah, arrowCY - ah, arrowCX + ah, arrowCY, tocolor(255,255,255,getA(arrowColor5)), 2, self.dt.postGUI)
-                    dxDrawLine(arrowCX + ah, arrowCY, arrowCX - ah, arrowCY + ah, tocolor(255,255,255,getA(arrowColor5)), 2, self.dt.postGUI)
-                end
-            end
-
-            -- 滑块(Cursor)
-            local cursorColor = self:_applyAlpha(self.dt.cursorColor[cursorColorIdx])
-            local cursorX = x + arrowSize + cursorPos
-            local cursorY = y + cursorPad
-            if self.dt.cursorImage then
-                dxDrawImage(cursorX, cursorY, cursorLen, cursorW, self.dt.cursorImage, 0, 0, 0, cursorColor, self.dt.postGUI)
+        local troughWidth = dgsResolveLength(dt.troughWidth, thick)
+        local troughImage, troughColor = dt.troughImage, dt.troughColor
+        local image1, image2, color1, color2 = troughImage, troughImage, troughColor, troughColor
+        if type(troughImage) == "table" and type(troughImage[2]) ~= "number" then image1, image2 = troughImage[1], troughImage[2] end
+        if type(troughColor) == "table" then color1, color2 = troughColor[1], troughColor[2] end
+        local middle = dt.scrollPosition / 100 * range + cursor / 2
+        if dt.troughImageSectionMode and isElement(image1) and getElementType(image1) ~= "shader" then
+            -- 图片不缩放，前后两段各显示自己那一部分
+            local mw, mh = dxGetMaterialSize(image1)
+            local part, gap = middle / slot, (thick - troughWidth) / 2
+            local tint1 = applyColorAlpha(dgsDisabledColor(self, color1), alpha)
+            local tint2 = applyColorAlpha(dgsDisabledColor(self, color2), alpha)
+            if horizontal then
+                dxDrawImageSection(x + arrow, y + gap, middle, troughWidth, 0, 0, mw * part, mh, image1, 0, 0, 0, tint1, postGUI)
+                dxDrawImageSection(x + arrow + middle, y + gap, slot - middle, troughWidth, mw * part, 0, mw * (1 - part), mh, image2, 0, 0, 0, tint2, postGUI)
             else
-                dxDrawRectangle(cursorX, cursorY, cursorLen, cursorW, cursorColor, self.dt.postGUI)
+                dxDrawImageSection(x + gap, y + arrow, troughWidth, middle, 0, 0, mw, mh * part, image1, 0, 0, 0, tint1, postGUI)
+                dxDrawImageSection(x + gap, y + arrow + middle, troughWidth, slot - middle, 0, mh * part, mw, mh * (1 - part), image2, 0, 0, 0, tint2, postGUI)
             end
+        elseif image1 == image2 and color1 == color2 and not image1 then
+            piece(nil, arrow, slot, troughWidth, color1, 0)
         else
-            -- === 垂直模式 ===
-            local troughPad = (w - troughW) / 2
-            local cursorPad = (w - cursorW) / 2
-            local arrowPad = (w - arrowSize) / 2
-
-            -- 轨道前段(上方)
-            local troughColor1 = self:_applyAlpha(self.dt.troughColor[1])
-            local troughImg1 = self.dt.troughImage
-            if type(troughImg1) == "table" then troughImg1 = troughImg1[1] end
-            local trough1Y = y + arrowSize
-            local trough1H = cursorPos
-            if trough1H > 0 then
-                if troughImg1 then
-                    dxDrawImage(x + troughPad, trough1Y, troughW, trough1H, troughImg1, 0, 0, 0, troughColor1, self.dt.postGUI)
-                else
-                    dxDrawRectangle(x + troughPad, trough1Y, troughW, trough1H, troughColor1, self.dt.postGUI)
-                end
-            end
-
-            -- 轨道后段(下方)
-            local troughColor2 = self:_applyAlpha(self.dt.troughColor[2])
-            local troughImg2 = self.dt.troughImage
-            if type(troughImg2) == "table" then troughImg2 = troughImg2[2] or troughImg2[1] end
-            local trough2Y = y + arrowSize + cursorPos + cursorLen
-            local trough2H = h - arrowSize * 2 - cursorPos - cursorLen
-            if trough2H > 0 then
-                if troughImg2 then
-                    dxDrawImage(x + troughPad, trough2Y, troughW, trough2H, troughImg2, 0, 0, 0, troughColor2, self.dt.postGUI)
-                else
-                    dxDrawRectangle(x + troughPad, trough2Y, troughW, trough2H, troughColor2, self.dt.postGUI)
-                end
-            end
-
-            -- 上箭头
-            if scrollArrow then
-                local arrowColor1 = self:_applyAlpha(self.dt.arrowColor[arrowColorIdx1])
-                local arrowX = x + arrowPad
-                local arrowY1 = y
-                if self.dt.arrowImage then
-                    dxDrawImage(arrowX, arrowY1, arrowSize, arrowSize, self.dt.arrowImage, 0, 0, 0, arrowColor1, self.dt.postGUI)
-                else
-                    dxDrawRectangle(arrowX, arrowY1, arrowSize, arrowSize, arrowColor1, self.dt.postGUI)
-                    -- 绘制箭头三角(上指)
-                    local arrowCX = arrowX + arrowSize / 2
-                    local arrowCY = arrowY1 + arrowSize / 2
-                    local ah = arrowSize * 0.3
-                    dxDrawLine(arrowCX - ah, arrowCY + ah, arrowCX, arrowCY - ah, tocolor(255,255,255,getA(arrowColor1)), 2, self.dt.postGUI)
-                    dxDrawLine(arrowCX, arrowCY - ah, arrowCX + ah, arrowCY + ah, tocolor(255,255,255,getA(arrowColor1)), 2, self.dt.postGUI)
-                end
-
-                -- 下箭头
-                local arrowColor5 = self:_applyAlpha(self.dt.arrowColor[arrowColorIdx5])
-                local arrowY5 = y + h - arrowSize
-                if self.dt.arrowImage then
-                    dxDrawImage(arrowX, arrowY5, arrowSize, arrowSize, self.dt.arrowImage, 180, 0, 0, arrowColor5, self.dt.postGUI)
-                else
-                    dxDrawRectangle(arrowX, arrowY5, arrowSize, arrowSize, arrowColor5, self.dt.postGUI)
-                    -- 绘制箭头三角(下指)
-                    local arrowCX = arrowX + arrowSize / 2
-                    local arrowCY = arrowY5 + arrowSize / 2
-                    local ah = arrowSize * 0.3
-                    dxDrawLine(arrowCX - ah, arrowCY - ah, arrowCX, arrowCY + ah, tocolor(255,255,255,getA(arrowColor5)), 2, self.dt.postGUI)
-                    dxDrawLine(arrowCX, arrowCY + ah, arrowCX + ah, arrowCY - ah, tocolor(255,255,255,getA(arrowColor5)), 2, self.dt.postGUI)
-                end
-            end
-
-            -- 滑块(Cursor)
-            local cursorColor = self:_applyAlpha(self.dt.cursorColor[cursorColorIdx])
-            local cursorX = x + cursorPad
-            local cursorY = y + arrowSize + cursorPos
-            if self.dt.cursorImage then
-                dxDrawImage(cursorX, cursorY, cursorW, cursorLen, self.dt.cursorImage, 0, 0, 0, cursorColor, self.dt.postGUI)
-            else
-                dxDrawRectangle(cursorX, cursorY, cursorW, cursorLen, cursorColor, self.dt.postGUI)
-            end
+            piece(image1, arrow, middle, troughWidth, color1, rotation[3])
+            piece(image2, arrow + middle, slot - middle, troughWidth, color2, rotation[3])
         end
 
-        gRenderStats.elementsRendered = gRenderStats.elementsRendered + 1
-    end,
-
---[[
-================================================================================
-销毁
-================================================================================
-]]
-    destroy = function(self)
-        -- 清理全局事件监听
-        if self.dt._mouse.dragMoveHandler then
-            removeEventHandler("onClientCursorMove", root, self.dt._mouse.dragMoveHandler)
-            self.dt._mouse.dragMoveHandler = nil
+        if arrow > 0 then
+            if dt.arrowBgColor then
+                piece(nil, 0, arrow, arrow, dgsPickState(dt.arrowBgColor, stateOf(1)), 0)
+                piece(nil, long - arrow, arrow, arrow, dgsPickState(dt.arrowBgColor, stateOf(5)), 0)
+            end
+            piece(dt.arrowImage, 0, arrow, arrow, dgsPickState(dt.arrowColor, stateOf(1)), rotation[1])
+            piece(dt.arrowImage, long - arrow, arrow, arrow, dgsPickState(dt.arrowColor, stateOf(5)), rotation[1] + 180)
         end
-        -- 调用父类销毁
-        return dgsElement2D.destroy(self)
+        piece(dt.cursorImage, arrow + dt.scrollPosition / 100 * range, cursor, dgsResolveLength(dt.cursorWidth, thick),
+            dgsPickState(dt.cursorColor, stateOf(3)), rotation[2])
     end,
 }
+
+dgsThreeStateMethods(dgsScrollBar, "arrowColor", "cursorColor", "arrowBgColor")
+dgsPlainMethods(dgsScrollBar, "paint", "locked", "scrollArrow", "wheelReversed", "troughClickAction", "troughColor", "grades")
+
+-- 长度类的属性：{ 值, 是否比例 }。取的时候可以指定要像素还是比例
+for _, property in ipairs({ "cursorLength", "cursorWidth", "troughWidth", "arrowWidth", "multiplier" }) do
+    local name = property:sub(1, 1):upper() .. property:sub(2)
+    dgsScrollBar["set" .. name] = function(self, value, relative)
+        return dgsSetProperty(self, property, { value, relative and true or false })
+    end
+    dgsScrollBar["get" .. name] = function(self, relative)
+        local slot, _, _, _, thick = self:getMetrics()
+        local whole = (property == "cursorLength" or property == "multiplier") and slot or thick
+        local pixels = dgsResolveLength(self.dt[property], whole)
+        return relative and pixels / whole or pixels
+    end
+end
+dgsScrollBar.setArrowSize, dgsScrollBar.getArrowSize = dgsScrollBar.setArrowWidth, dgsScrollBar.getArrowWidth
+
+dgsRegisterProperties("dgs-scrollbar", dgsMergeProperties(
+    dgsPlainProperties("paint", "arrowBgColor", "arrowColor", "arrowImage", "arrowWidth", "bgColor", "bgImage", "cursorColor",
+        "cursorImage", "cursorLength", "cursorWidth", "imageRotation", "isHorizontal", "map", "minLength", "scrollArrow",
+        "troughColor", "troughImage", "troughImageSectionMode", "troughWidth"),
+    dgsPlainProperties("none", "locked", "multiplier", "troughClickAction", "wheelReversed", "moveType", "currentGrade"), {
+        scrollPosition = { type = "number", onSet = function(instance, value) instance:_moveTo(value, instance.dt.moveType) end,
+            onGet = function(instance) return instance.dt.scrollPosition end, dirty = false },
+        grades = { onSet = function(instance, value) instance:setGrades(value, true) end,
+            onGet = function(instance) return instance.dt.grades end, dirty = false },
+        -- { 箭头, 滑块, 滑槽 } 一次给三张
+        image = { onSet = function(instance, value)
+            instance.dt.arrowImage, instance.dt.cursorImage, instance.dt.troughImage = value[1], value[2], value[3]
+            instance:markPaint()
+        end, dirty = false },
+    }))

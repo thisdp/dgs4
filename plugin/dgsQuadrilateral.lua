@@ -221,46 +221,23 @@ Render
         local r = getR(self.dt.color)
         local g = getG(self.dt.color)
         local b = getB(self.dt.color)
-        local a = math.floor(getA(self.dt.color) * self.dt.transparent)
+        local a = math.floor(getA(self.dt.color) * self.dt.cache.alpha)
         local color = tocolor(r, g, b, a)
 
         local absV = self:_getAbsoluteVertices()
-
-        -- Draw using dxDrawPrimitive (3-vertex triangle fan covering a quad)
-        -- dxDrawPrimitive expects: primitiveType, postGUI, v1x, v1y, v1color, v2x, v2y, ...
-        -- Using "trianglefan" with 4 vertices: center -> TL -> TR -> BR -> BL
-        -- Format: dxDrawPrimitive(primitiveType, postGUI, v1x, v1y, v1color, v2x, v2y, v2color, ...)
 
         local v1x, v1y = absV[1][1], absV[1][2]
         local v2x, v2y = absV[2][1], absV[2][2]
         local v3x, v3y = absV[3][1], absV[3][2]
         local v4x, v4y = absV[4][1], absV[4][2]
 
-        -- Draw two triangles: TL-TR-BR and TL-BR-BL
+        -- 顶点每个是一张表：{x, y, 颜色[, u, v]}；四个点按 左上、右上、右下、左下 画成扇形
         if self.dt.texture and isElement(self.dt.texture) then
-            -- With texture using dxDrawMaterialPrimitive
-            -- Triangle 1: TL->TR->BR with UV (0,0)->(1,0)->(1,1)
-            dxDrawMaterialPrimitive("trianglelist", postGUI,
-                v1x, v1y, 0, 0, color,  -- TL
-                v2x, v2y, 1, 0, color,  -- TR
-                v3x, v3y, 1, 1, color,  -- BR
-                self.dt.texture, w, h
-            )
-            -- Triangle 2: TL->BR->BL with UV (0,0)->(1,1)->(0,1)
-            dxDrawMaterialPrimitive("trianglelist", postGUI,
-                v1x, v1y, 0, 0, color,  -- TL
-                v3x, v3y, 1, 1, color,  -- BR
-                v4x, v4y, 0, 1, color,  -- BL
-                self.dt.texture, w, h
-            )
+            dxDrawMaterialPrimitive("trianglefan", self.dt.texture, postGUI,
+                {v1x, v1y, color, 0, 0}, {v2x, v2y, color, 1, 0}, {v3x, v3y, color, 1, 1}, {v4x, v4y, color, 0, 1})
         else
-            -- No texture: use dxDrawPrimitive with triangle fan
             dxDrawPrimitive("trianglefan", postGUI,
-                v1x, v1y, color,
-                v2x, v2y, color,
-                v3x, v3y, color,
-                v4x, v4y, color
-            )
+                {v1x, v1y, color}, {v2x, v2y, color}, {v3x, v3y, color}, {v4x, v4y, color})
         end
 
         -- Draw border using lines if border width > 0
@@ -269,7 +246,7 @@ Render
             local br = getR(self.dt.borderColor)
             local bg = getG(self.dt.borderColor)
             local bb = getB(self.dt.borderColor)
-            local ba = math.floor(getA(self.dt.borderColor) * self.dt.transparent)
+            local ba = math.floor(getA(self.dt.borderColor) * self.dt.cache.alpha)
             local bColor = tocolor(br, bg, bb, ba)
 
             local dxDrawLine = dxDrawLine
@@ -279,7 +256,6 @@ Render
             dxDrawLine(v4x, v4y, v1x, v1y, bColor, bw, postGUI)
         end
 
-        gRenderStats.elementsRendered = gRenderStats.elementsRendered + 1
     end,
 }
 

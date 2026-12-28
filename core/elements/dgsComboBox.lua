@@ -1,546 +1,530 @@
 --[[
 ================================================================================
-DGS4 组合框元素 - dgsComboBox
+DGS4 下拉框
 ================================================================================
 
-下拉选择框控件，包含:
-  - 主框体: 显示当前选中项文本
-  - 下拉箭头: 点击展开/收起下拉列表
-  - 下拉列表: 弹出显示所有选项，鼠标点击选择
+  local combo = dgsComboBox(父元素, x, y, 宽, 高, "请选择")
+  combo:addItem("苹果")   combo:addItem({ { image = 贴图, w = 16, h = 16 }, { text = " 香蕉" } })
+  combo:setSelectedItem(2)
+  combo:setEditEnabled(true)            左边变成输入框，可以自己打字
 
-继承链: dgsElement -> dgsElement2D -> dgsComboBox
+由三块组成：右边的按钮（buttonLen 宽，带箭头）、左边的文字框、展开后的列表。
+列表是一个真正的子元素（dgsComboBoxList），不展开时不显示、不布局；滚动条和平滑滚动用滚动面板那一套，
+一条条的内容用 listItems.lua。失去焦点就收起来。
 
-事件:
-  - onDgsComboBoxSelect (selectedIndex, oldIndex): 选中项变更时触发
-  - onDgsComboBoxStateChange (expanded): 下拉列表展开/收起时触发
+事件：onDgsComboBoxStateChange(要不要展开)   可以取消
+      onDgsComboBoxSelect(选中的, 原来选中的)
 ]]
 
-local dxDrawText = dxDrawText
-local dxDrawRectangle = dxDrawRectangle
-local getCursorPosition = getCursorPosition
-local getKeyState = getKeyState
-local tocolor = tocolor
-local math_min = math.min
-local math_max = math.max
-local math_floor = math.floor
-local table_insert = table.insert
-local table_remove = table.remove
+local floor, max, min = math.floor, math.max, math.min
 
--- @dgsLazy 首次调用才加载本文件（tools/scan_lazy.py 扫描生成 wake）
-class "dgsComboBox" { extends = {dgsElement2D},
+local items = dgsNeed("dgsListItems")
+local EVERYWHERE = 1e6
 
---[[
-================================================================================
-构造函数
-================================================================================
-]]
-    dgsComboBox = function(self, parent, x, y, w, h)
-        dgsElement2D.dgsElement2D(self, "dgs-combobox")
+-- ==================== 展开后的列表 ====================
 
-        x = x or 0
-        y = y or 0
-        w = w or 150
-        h = h or 30
-
-        -- ---- 项数据 ----
-        self.dt.items = {}              -- 文本数组
-        self.dt.selectedIndex = -1       -- 选中项索引 (-1 = 无选中)
-
-        -- ---- 下拉状态 ----
-        self.dt.expanded = false         -- 下拉列表是否展开
-        self.dt.editable = false         -- 是否可编辑
-
-        -- ---- 项外观 ----
-        self.dt.itemHeight = 25          -- 每个项的高度（像素）
-        self.dt.textColor = tocolor(255, 255, 255, 255)
-        self.dt.textSize = {1, 1}
-        self.dt.font = "default"
-
-        -- ---- 主框体外观 ----
-        self.dt.bgColor = tocolor(40, 40, 40, 255)
-        self.dt.borderColor = tocolor(100, 100, 100, 255)
-        self.dt.arrowColor = tocolor(200, 200, 200, 255)
-
-        -- ---- 下拉列表外观 ----
-        self.dt.dropDownHeight = 150     -- 下拉列表最大高度
-        self.dt.dropDownWidth = nil      -- 下拉列表宽度 (nil = 与主框同宽)
-        self.dt.dropDownBgColor = tocolor(45, 45, 45, 255)
-        self.dt.hoverColor = tocolor(60, 60, 60, 255)
-        self.dt.selectedItemColor = tocolor(60, 100, 180, 255)
-
-        -- ---- 内部状态 ----
-        self.dt._prevMouseDown = false
-        self.dt._hoveredIndex = -1
-
-        self:setPosition(x, y)
-        self:setSize(w, h)
-        self:setParent(parent)
+dgsNeed("dgsScrollPane")
+class "dgsComboBoxList" { extends = { dgsScrollPane },
+    dgsComboBoxList = function(self, combo)
+        self:initScrollArea("dgs-combobox-Box", "combobox")
+        local dt = self.dt
+        dt.combo, dt.hoverRow = combo, -1
+        dt.parsed, dt.clip, dt.wordBreak = {}, false, false
+        dt.visible = false
+        self:setPosition(0, 1, true)
+        self:setSize(1, 3, true)
+        self:setParent(combo)
         return self
     end,
 
---[[
-================================================================================
-项管理
-================================================================================
-]]
+    onChildLayout = function() end,
 
-    -- 添加项，返回新项索引
-    addItem = function(self, text)
-        local idx = #self.dt.items + 1
-        self.dt.items[idx] = tostring(text or "")
-        self:markDirty()
-        return idx
-    end,
-
-    -- 删除指定索引的项
-    removeItem = function(self, index)
-        if index < 1 or index > #self.dt.items then return false end
-        table_remove(self.dt.items, index)
-        -- 调整选中索引
-        if self.dt.selectedIndex > #self.dt.items then
-            self.dt.selectedIndex = #self.dt.items > 0 and #self.dt.items or -1
-        elseif self.dt.selectedIndex == index then
-            self.dt.selectedIndex = -1
-        elseif self.dt.selectedIndex > index then
-            self.dt.selectedIndex = self.dt.selectedIndex - 1
-        end
-        self:markDirty()
-        return true
-    end,
-
-    -- 清除所有项
-    clear = function(self)
-        self.dt.items = {}
-        self.dt.selectedIndex = -1
-        self:markDirty()
-        return true
-    end,
-
-    -- 设置项文本
-    setItemText = function(self, index, text)
-        if index < 1 or index > #self.dt.items then return false end
-        self.dt.items[index] = tostring(text or "")
-        self:markDirty()
-        return true
-    end,
-
-    -- 获取项文本
-    getItemText = function(self, index)
-        if index < 1 or index > #self.dt.items then return nil end
-        return self.dt.items[index]
-    end,
-
-    -- 获取项数量
-    getItemCount = function(self)
-        return #self.dt.items
-    end,
-
---[[
-================================================================================
-选中管理
-================================================================================
-]]
-
-    -- 设置选中项索引 (-1 表示清除选中)
-    setSelectedIndex = function(self, index)
-        local oldIndex = self.dt.selectedIndex
-        index = index or -1
-        if index < -1 or index > #self.dt.items then return false end
-        if index == oldIndex then return true end
-        self.dt.selectedIndex = index
-        self:markDirty()
-        self:triggerEvent("onDgsComboBoxSelect", index, oldIndex)
-        return true
-    end,
-
-    -- 获取选中项索引
-    getSelectedIndex = function(self)
-        return self.dt.selectedIndex
-    end,
-
-    -- 获取当前选中的文本
-    getSelectedItem = function(self)
-        if self.dt.selectedIndex > 0 and self.dt.selectedIndex <= #self.dt.items then
-            return self.dt.items[self.dt.selectedIndex]
-        end
-        return nil
-    end,
-
---[[
-================================================================================
-状态管理
-================================================================================
-]]
-
-    -- 设置下拉列表展开/收起
-    setExpanded = function(self, expanded)
-        if self.dt.expanded ~= expanded then
-            self.dt.expanded = expanded
-            self:markDirty()
-            self:triggerEvent("onDgsComboBoxStateChange", expanded)
-        end
-    end,
-
-    -- 获取下拉列表展开状态
-    getExpanded = function(self)
-        return self.dt.expanded
-    end,
-
-    -- 设置是否可编辑
-    setEditable = function(self, editable)
-        self.dt.editable = editable and true or false
-        self:markDirty()
-    end,
-
-    -- 获取是否可编辑
-    getEditable = function(self)
-        return self.dt.editable
-    end,
-
---[[
-================================================================================
-下拉列表尺寸
-================================================================================
-]]
-
-    -- 设置下拉列表高度
-    setDropDownHeight = function(self, height)
-        self.dt.dropDownHeight = math_max(20, height or 150)
-        self:markDirty()
-    end,
-
-    -- 获取下拉列表高度
-    getDropDownHeight = function(self)
-        return self.dt.dropDownHeight
-    end,
-
-    -- 设置下拉列表宽度 (nil = 与主框同宽)
-    setDropDownWidth = function(self, width)
-        self.dt.dropDownWidth = width
-        self:markDirty()
-    end,
-
-    -- 获取下拉列表宽度
-    getDropDownWidth = function(self)
-        return self.dt.dropDownWidth
-    end,
-
---[[
-================================================================================
-外观属性
-================================================================================
-]]
-
-    setItemHeight = function(self, height)
-        self.dt.itemHeight = math_max(10, height or 25)
-        self:markDirty()
-    end,
-
-    getItemHeight = function(self)
-        return self.dt.itemHeight
-    end,
-
-    setTextColor = function(self, color)
-        self.dt.textColor = color
-        self:markDirty()
-    end,
-
-    getTextColor = function(self)
-        return self.dt.textColor
-    end,
-
-    setTextSize = function(self, scaleX, scaleY)
-        self.dt.textSize = {scaleX or 1, scaleY or scaleX or 1}
-        self:markDirty()
-    end,
-
-    getTextSize = function(self)
-        return self.dt.textSize[1], self.dt.textSize[2]
-    end,
-
-    setFont = function(self, font)
-        self.dt.font = font or "default"
-        self:markDirty()
-    end,
-
-    getFont = function(self)
-        return self.dt.font
-    end,
-
-    setBgColor = function(self, color)
-        self.dt.bgColor = color
-        self:markDirty()
-    end,
-
-    getBgColor = function(self)
-        return self.dt.bgColor
-    end,
-
-    setBorderColor = function(self, color)
-        self.dt.borderColor = color
-        self:markDirty()
-    end,
-
-    getBorderColor = function(self)
-        return self.dt.borderColor
-    end,
-
-    setArrowColor = function(self, color)
-        self.dt.arrowColor = color
-        self:markDirty()
-    end,
-
-    getArrowColor = function(self)
-        return self.dt.arrowColor
-    end,
-
-    setDropDownBgColor = function(self, color)
-        self.dt.dropDownBgColor = color
-        self:markDirty()
-    end,
-
-    getDropDownBgColor = function(self)
-        return self.dt.dropDownBgColor
-    end,
-
-    setHoverColor = function(self, color)
-        self.dt.hoverColor = color
-        self:markDirty()
-    end,
-
-    getHoverColor = function(self)
-        return self.dt.hoverColor
-    end,
-
-    setSelectedItemColor = function(self, color)
-        self.dt.selectedItemColor = color
-        self:markDirty()
-    end,
-
-    getSelectedItemColor = function(self)
-        return self.dt.selectedItemColor
-    end,
-
---[[
-================================================================================
-更新逻辑
-================================================================================
-]]
     update = function(self)
+        local dt = self.dt
         dgsElement2D.update(self)
+        self:configure()
+        if not gLiveElements[self] then dt.verticalMoveOffset = select(2, self:targetOffset()) end
+        self:applyOffset()
+        self:updateChildren(false)
+        self:hoverChanged()
     end,
 
---[[
-================================================================================
-渲染逻辑
-================================================================================
-]]
+    configure = function(self)
+        local dt, c = self.dt, self.dt.combo.dt
+        local w, h = dt.cache.exactW, dt.cache.exactH
+        local whole, thick, bar = #c.items * c.itemHeight, c.scrollBarThick, dt.scrollbars[1]
+        local shown = whole > h
+        if c.scrollBarState ~= nil then shown = c.scrollBarState and true or false end
+        dt.viewH, dt.viewW = h, w - (shown and thick or 0)
+        self:setRoom(0, max(0, whole - h))
+        bar:setVisible(shown)
+        bar:setPosition(c.scrollBarAlignment == "left" and 0 or w - thick, 0)
+        bar:setSize(thick, h)
+        self:fitBar(bar, h, whole, dt.maxY, nil, c.scrollSize)
+    end,
+
+    applyOffset = function(self)
+        local dt = self.dt
+        local y = floor(dt.verticalMoveOffset)
+        if y == dt.shift then return end
+        dt.shift = y
+        self:markPaint()
+        self:hoverChanged()
+    end,
+
+    onBarMoved = function(self, bar, old)
+        self.dt.moveTick = getTickCount()
+        dgsRequestFrame(self)
+        dgsTriggerEvent("onDgsElementScroll", self.dt.combo, bar.dt.element, bar:getScrollPosition(), old)
+    end,
+
+    -- ---------- 鼠标 ----------
+
+    -- 条目没有铺满时，下面空着的地方不算
+    isHit = function(self, x, y)
+        local cache, c = self.dt.cache, self.dt.combo.dt
+        local left, top = cache.position.x, cache.position.y
+        return x >= left and y >= top and x < left + cache.size.w and y < top + min(cache.size.h, #c.items * c.itemHeight)
+    end,
+
+    updateHover = function(self, gone)
+        local dt, c = self.dt, self.dt.combo.dt
+        local row = -1
+        if not gone and gCursorShowing and gElementState.hovered == self then
+            row = floor((gInputState.mousePos.y - dt.cache.position.y - (dt.shift or 0)) / c.itemHeight) + 1
+            if row < 1 or row > #c.items then row = -1 end
+        end
+        if row == dt.hoverRow then return end
+        dt.hoverRow = row
+        self:markPaint()
+    end,
+    -- 鼠标没动，但下面的条目换了：下一帧重新看
+    hoverChanged = function(self)
+        if self.dt.hoverRow == -1 and gElementState.hovered ~= self then return end
+        self.dt.hoverStale = true
+        dgsRequestFrame(self)
+    end,
+    onFrame = function(self, now)
+        dgsScrollPane.onFrame(self, now)
+        if not self.dt.hoverStale then return end
+        self.dt.hoverStale = false
+        self:updateHover()
+    end,
+    onMouseEnter = function(self) self:updateHover() end,
+    onMouseMove = function(self) self:updateHover() end,
+    onMouseLeave = function(self) self:updateHover(true) end,
+    onMouseDown = function(self, button)
+        if not dgsIsButtonAllowed(self, button) then return end
+        self:updateHover()
+        self.dt.combo:pick(self.dt.hoverRow)
+    end,
+
+    -- ---------- 绘制 ----------
+
     render = function(self)
-        if not self:isVisible() then return end
-
-        local c = self.dt.cache
-        local x, y = c.position.x, c.position.y
-        local w, h = c.size.w, c.size.h
-        if not (x and y and w and h and w > 0 and h > 0) then return end
-
-        -- ---- 1. 绘制主框体背景 ----
-        dxDrawRectangle(x, y, w, h, self.dt.bgColor, self.dt.postGUI)
-
-        -- ---- 2. 绘制边框 ----
-        local borderCol = self.dt.borderColor
-        dxDrawRectangle(x, y, w, 1, borderCol, self.dt.postGUI)            -- top
-        dxDrawRectangle(x, y + h - 1, w, 1, borderCol, self.dt.postGUI)    -- bottom
-        dxDrawRectangle(x, y, 1, h, borderCol, self.dt.postGUI)            -- left
-        dxDrawRectangle(x + w - 1, y, 1, h, borderCol, self.dt.postGUI)    -- right
-
-        -- ---- 3. 计算箭头按钮区域 (右侧正方形) ----
-        local arrowW = h
-        local arrowX = x + w - arrowW
-
-        -- ---- 4. 绘制箭头按钮分隔线 ----
-        dxDrawRectangle(arrowX, y, 1, h, borderCol, self.dt.postGUI)
-
-        -- ---- 5. 绘制箭头三角形 ----
-        local arrowCX = arrowX + arrowW / 2
-        local arrowCY = y + h / 2
-        local ahw = 5   -- 箭头半宽
-        local ahh = 3   -- 箭头半高
-        local arrowCol = self.dt.arrowColor
-
-        if self.dt.expanded then
-            -- 上指三角：顶部窄，底部宽
-            dxDrawRectangle(arrowCX - ahw,     arrowCY + ahh - 1, ahw * 2,     2, arrowCol, self.dt.postGUI)
-            dxDrawRectangle(arrowCX - ahw + 1, arrowCY + ahh - 3, ahw * 2 - 2, 2, arrowCol, self.dt.postGUI)
-        else
-            -- 下指三角：顶部宽，底部窄
-            dxDrawRectangle(arrowCX - ahw,     arrowCY - ahh,     ahw * 2,     2, arrowCol, self.dt.postGUI)
-            dxDrawRectangle(arrowCX - ahw + 1, arrowCY - ahh + 2, ahw * 2 - 2, 2, arrowCol, self.dt.postGUI)
+        local dt, combo = self.dt, self.dt.combo
+        local c, cache = combo.dt, dt.cache
+        local alpha, postGUI = cache.alpha, dt.postGUI
+        local x, y, w, h = cache.position.x, cache.position.y, cache.size.w, cache.size.h
+        local rowHeight, padding = c.itemHeight, c.itemTextPadding
+        local o = { L = x, T = y, R = x + w, B = y + h, alpha = alpha, postGUI = postGUI, parsed = {}, shadow = c.shadow, wordBreak = dt.wordBreak, multiline = true }
+        local origin = y + (dt.shift or 0)
+        for i = max(1, floor((y - origin) / rowHeight) + 1), min(#c.items, math.ceil((y + h - origin) / rowHeight)) do
+            local item, top = c.items[i], origin + (i - 1) * rowHeight
+            local state = i == c.select and 3 or i == dt.hoverRow and 2 or 1
+            dgsDrawClippedFill(dgsPickState(item.bgImage or c.itemImage, state) or nil, x, top, w, rowHeight, o.L, o.T, o.R, o.B,
+                applyColorAlpha(dgsPickState(item.bgColor or c.itemColor, state), alpha), postGUI)
+            items.drawImage(item.image, x, top, dt.viewW, rowHeight, o.L, o.T, o.R, o.B, alpha, postGUI)
+            o.color = dgsPickState(item.color or c.itemTextColor, state)
+            items.drawText(dt, item.text, x + padding[1], top, x + w - padding[2], top + rowHeight, combo:itemStyle(item, o))
         end
-
-        -- ---- 6. 绘制选中项文本 ----
-        local textX = x + 5
-        local textEX = arrowX - 5
-        local selectedText = ""
-        if self.dt.selectedIndex > 0 and self.dt.selectedIndex <= #self.dt.items then
-            selectedText = self.dt.items[self.dt.selectedIndex]
-        end
-
-        local r = getR(self.dt.textColor)
-        local g = getG(self.dt.textColor)
-        local b = getB(self.dt.textColor)
-        local a = math_floor(getA(self.dt.textColor) * self.dt.transparent)
-        local finalTextColor = tocolor(r, g, b, a)
-
-        if #selectedText > 0 then
-            dxDrawText(selectedText, textX, y, textEX, y + h, finalTextColor,
-                self.dt.textSize[1], self.dt.textSize[2], self.dt.font,
-                "left", "center", true, false, self.dt.postGUI)
-        end
-
-        -- ---- 7. 鼠标交互：主框体点击 ----
-        local mouseX = gInputState.mousePos.x
-        local mouseY = gInputState.mousePos.y
-        local inMainBox = mouseX >= x and mouseX <= x + w and mouseY >= y and mouseY <= y + h
-        local inArrow = mouseX >= arrowX and mouseX <= x + w and mouseY >= y and mouseY <= y + h
-
-        local leftDown = getKeyState("mouse1")
-        local isNewClick = leftDown and not self.dt._prevMouseDown
-
-        -- ---- 8. 计算下拉列表区域和预计算悬停项索引 ----
-        local ddW = self.dt.dropDownWidth or w
-        local ddH = self.dt.dropDownHeight
-        local ddX = x
-        local ddY = y + h
-        local inDropdown = self.dt.expanded and
-            mouseX >= ddX and mouseX <= ddX + ddW and
-            mouseY >= ddY and mouseY <= ddY + ddH
-
-        -- 预计算悬停项索引（在点击处理之前）
-        self.dt._dropdownClickedIndex = -1
-        if self.dt.expanded and inDropdown then
-            local iHeight = self.dt.itemHeight
-            local relY = mouseY - ddY
-            local idx = math_floor(relY / iHeight) + 1
-            local visibleCount = math_floor(ddH / iHeight)
-            if idx >= 1 and idx <= math_min(#self.dt.items, visibleCount) then
-                self.dt._dropdownClickedIndex = idx
-            end
-        end
-
-        -- ---- 9. 处理点击 ----
-        if isNewClick then
-            -- 点击下拉列表中的某项
-            if self.dt.expanded and inDropdown and self.dt._dropdownClickedIndex > 0 then
-                local oldIndex = self.dt.selectedIndex
-                self.dt.selectedIndex = self.dt._dropdownClickedIndex
-                self.dt.expanded = false
-                self:markDirty()
-                self:triggerEvent("onDgsComboBoxSelect", self.dt._dropdownClickedIndex, oldIndex)
-                self:triggerEvent("onDgsComboBoxStateChange", false)
-            -- 点击箭头切换展开/收起
-            elseif inArrow then
-                self:setExpanded(not self.dt.expanded)
-            -- 展开状态下点击外部区域（不在下拉列表也不在主框），关闭列表
-            elseif self.dt.expanded and not inMainBox and not inDropdown then
-                self:setExpanded(false)
-            end
-        end
-
-        self.dt._prevMouseDown = leftDown
-
-        -- ---- 10. 绘制下拉列表 ----
-        if self.dt.expanded then
-            -- 下拉列表背景
-            dxDrawRectangle(ddX, ddY, ddW, ddH, self.dt.dropDownBgColor, self.dt.postGUI)
-
-            -- 下拉列表边框
-            dxDrawRectangle(ddX, ddY, ddW, 1, borderCol, self.dt.postGUI)           -- top (与主框底部重叠)
-            dxDrawRectangle(ddX, ddY + ddH - 1, ddW, 1, borderCol, self.dt.postGUI) -- bottom
-            dxDrawRectangle(ddX, ddY, 1, ddH, borderCol, self.dt.postGUI)           -- left
-            dxDrawRectangle(ddX + ddW - 1, ddY, 1, ddH, borderCol, self.dt.postGUI) -- right
-
-            -- 渲染可见项
-            local iHeight = self.dt.itemHeight
-            local visibleCount = math_floor(ddH / iHeight)
-            local totalItems = #self.dt.items
-            local renderCount = math_min(totalItems, visibleCount)
-
-            for i = 1, renderCount do
-                local iY = ddY + (i - 1) * iHeight
-                local isHovered = (i == self.dt._dropdownClickedIndex)
-                local isSelected = i == self.dt.selectedIndex
-
-                -- 项背景
-                local itemBg
-                if isSelected then
-                    itemBg = self.dt.selectedItemColor
-                elseif isHovered then
-                    itemBg = self.dt.hoverColor
-                else
-                    itemBg = self.dt.dropDownBgColor
-                end
-                dxDrawRectangle(ddX, iY, ddW, iHeight, itemBg, self.dt.postGUI)
-
-                -- 项文本
-                local itemText = self.dt.items[i] or ""
-                if #itemText > 0 then
-                    dxDrawText(itemText,
-                        ddX + 5, iY,
-                        ddX + ddW - 5, iY + iHeight,
-                        finalTextColor,
-                        self.dt.textSize[1], self.dt.textSize[2],
-                        self.dt.font,
-                        "left", "center",
-                        true, false, self.dt.postGUI)
-                end
-
-                -- 项之间分隔线
-                if i < renderCount then
-                    dxDrawRectangle(ddX + 1, iY + iHeight, ddW - 2, 1, tocolor(55, 55, 55, 255), self.dt.postGUI)
-                end
-            end
-
-            -- 如果项数超出可见范围，显示提示
-            if totalItems > visibleCount then
-                local moreText = "(" .. (totalItems - visibleCount) .. " more...)"
-                local moreY = ddY + ddH - iHeight
-                dxDrawText(moreText,
-                    ddX + 5, moreY,
-                    ddX + ddW - 5, moreY + iHeight,
-                    tocolor(150, 150, 150, 255),
-                    self.dt.textSize[1] * 0.8, self.dt.textSize[2] * 0.8,
-                    self.dt.font,
-                    "center", "center",
-                    true, false, self.dt.postGUI)
-            end
-        end
-
-        -- ---- 11. 更新渲染统计 ----
-        gRenderStats.elementsRendered = gRenderStats.elementsRendered + 1
-    end,
-
---[[
-================================================================================
-命中测试：展开时也需要检测下拉列表区域
-================================================================================
-]]
-    isHit = function(self, mouseX, mouseY)
-        if not self:isVisible() then return false end
-        local hit = dgsElement2D.isHit(self, mouseX, mouseY)
-        if hit then return true end
-
-        -- 扩展命中区域：下拉列表
-        if self.dt.expanded then
-            local c = self.dt.cache
-            local ddX = c.position.x
-            local ddY = c.position.y + c.size.h
-            local ddW = self.dt.dropDownWidth or c.size.w
-            local ddH = self.dt.dropDownHeight
-            if mouseX >= ddX and mouseX <= ddX + ddW and mouseY >= ddY and mouseY <= ddY + ddH then
-                return true
-            end
-        end
-
-        return false
+        dt.parsed = o.parsed
     end,
 }
+
+-- ==================== 下拉框 ====================
+
+class "dgsComboBox" { extends = { dgsElement2D },
+    dgsComboBox = function(self, parent, x, y, w, h, caption)
+        dgsElement2D.dgsElement2D(self, "dgs-combobox")
+        local style = self:useStyle("combobox")
+        local dt, owner = self.dt, self.dt.styleOwner
+        dt.items, dt.select, dt.parsed = {}, -1, {}
+        dt.color = { style.color[1], style.color[2], style.color[3] }
+        dt.image = dgsStyleImages(style, owner, "image")
+        dt.bgColor, dt.bgImage = style.bgColor or false, dgsCreateTextureFromStyle(nil, owner, style.bgImage) or false
+        dt.textColor, dt.textSize = style.textColor, { style.textSize[1], style.textSize[2] }
+        dt.textPadding, dt.textOffset = style.textPadding, { 0, 0, false }
+        dt.textBox, dt.buttonLen, dt.textBoundingBoxIncludeArrow = true, { 1, true }, false
+        dt.alignment, dt.clip, dt.wordBreak, dt.colorCoded = { "left", "center" }, false, false, false
+        dt.arrow = dgsCreateTextureFromStyle(nil, owner, style.arrow) or false
+        dt.ownArrow = dt.arrow                      -- 每个下拉框自己的一个，删除时一起删
+        dt.arrowSize, dt.arrowSettings = { 1, 1, true }, style.arrowSettings or { 0.3, 0.15, 0.04 }
+        dt.arrowColor, dt.arrowOutSideColor = style.arrowColor, style.arrowOutSideColor
+        dt.itemColor = { style.itemColor[1], style.itemColor[2], style.itemColor[3] }
+        dt.itemImage = dgsStyleImages(style, owner, "itemImage")
+        dt.itemTextColor, dt.itemTextSize = style.itemTextColor, { style.itemTextSize[1], style.itemTextSize[2] }
+        dt.itemTextPadding, dt.itemAlignment, dt.itemHeight = style.itemTextPadding, { "left", "center" }, style.itemHeight
+        dt.scrollBarThick, dt.scrollBarAlignment, dt.scrollSize = style.scrollBarThick or 15, "right", 20
+        dt.autoHideAfterSelected = style.autoHideAfterSelected ~= false
+        dt.listState, dt.listStateAnim = -1, -1     -- 1 展开，-1 收起；后一个是箭头转到哪里了
+        dt.viewCount, dt.captionEdit, dt.autoSort = false, false, false
+        dt.caption = ""
+        dt.childOutsideHit = true
+        self:setPosition(x or 0, y or 0)
+        self:setSize(w or 150, h or 30)
+        dt.myBox = dgsComboBoxList(self)
+        dt.scrollbar = dt.myBox.dt.scrollbars[1]
+        self:setParent(parent)
+        dgsAttachToResourceTranslation(self)
+        if caption then self:setCaptionText(caption) end
+        return self
+    end,
+
+    destroy = function(self)
+        if isElement(self.dt.ownArrow) then destroyElement(self.dt.ownArrow) end
+        return dgsElement2D.destroy(self)
+    end,
+
+    -- ---------- 布局 ----------
+
+    -- 右边的按钮多宽。没有文字框时整个都是按钮
+    getButtonWidth = function(self, w, h)
+        if not self.dt.textBox then return w end
+        return dgsResolveLength(self.dt.buttonLen, h)
+    end,
+
+    update = function(self)
+        local dt = self.dt
+        if dt.sortPending then dt.sortPending = false; self:sort() end
+        dgsElement2D.update(self)
+        local edit = dt.captionEdit
+        if edit then
+            local w, h = dt.cache.exactW, dt.cache.exactH
+            edit:setSize(w - self:getButtonWidth(w, h), h)
+            edit:setVisible(dt.textBox and true or false)
+        end
+    end,
+
+    itemsChanged = function(self, structure)
+        local dt = self.dt
+        if structure and dt.autoSort then dt.sortPending = true end
+        self:markDirty()
+        dt.myBox:markDirty()
+        self:markItems()
+    end,
+    markItems = function(self)
+        self:markPaint()
+        self.dt.myBox:markPaint()
+    end,
+    getItemRoom = function(self) return self.dt.cache.exactW, self.dt.itemHeight end,
+
+    -- ---------- 展开和收起 ----------
+
+    setState = function(self, open)
+        local dt = self.dt
+        local state = open and 1 or -1
+        if dt.listState == state then return true end
+        dt.listState = state
+        if not dgsTriggerEvent("onDgsComboBoxStateChange", self, open and true or false) then
+            if dt.valid then dt.listState = -state end
+            return false
+        end
+        if not dt.valid or dt.listState ~= state then return true end
+        dt.myBox:setVisible(open and true or false)
+        if open then
+            dgsRaiseElement(self)
+            dgsSetFocusedElement(dt.myBox)
+        end
+        dgsRequestFrame(self)
+        return true
+    end,
+    getState = function(self) return self.dt.listState == 1 end,
+
+    onFocusChange = function(self, focused)
+        if not focused then self:setState(false) end
+    end,
+
+    onMouseDown = function(self, button)
+        if dgsIsButtonAllowed(self, button) then self:setState(self.dt.listState ~= 1) end
+    end,
+
+    -- 箭头 0.4 秒转完
+    onFrame = function(self, now)
+        local dt = self.dt
+        local step = (now - (dt.arrowTick or now - 1000 / 60)) * 0.0048 * dt.listState
+        dt.arrowTick = now
+        dt.listStateAnim = max(-1, min(1, dt.listStateAnim + step))
+        if dt.listStateAnim ~= dt.listState then dgsRequestFrame(self) else dt.arrowTick = nil end
+        self:markPaint()
+    end,
+
+    -- ---------- 选择 ----------
+
+    -- 在列表里点了第 i 条，-1 是点在空的地方
+    pick = function(self, i)
+        local dt = self.dt
+        local old = dt.select
+        dt.select = i
+        self:showSelected()
+        if dt.autoHideAfterSelected then self:setState(false) end
+        if dt.valid then dgsTriggerEvent("onDgsComboBoxSelect", self, i, old) end
+    end,
+    showSelected = function(self)
+        local dt = self.dt
+        local item = dt.items[dt.select]
+        if dt.captionEdit then dt.captionEdit:setText(item and items.plainText(item.text) or "") end
+        self:markItems()
+    end,
+    setSelectedItem = function(self, i)
+        local dt = self.dt
+        local count = #dt.items
+        if type(i) ~= "number" or i ~= -1 and (i < 1 or i >= count + 1) then
+            error(dgsGenAsrt(i, "dgsComboBoxSetSelectedItem", 2, "number", "-1,1~" .. count, type(i) == "number" and "Out Of Range" or nil), 3)
+        end
+        local old = dt.select
+        dt.select = floor(i)
+        self:showSelected()
+        dgsTriggerEvent("onDgsComboBoxSelect", self, dt.select, old)
+        return true
+    end,
+    getSelectedItem = function(self) return self.dt.select end,
+
+    -- ---------- 文字 ----------
+
+    setCaptionText = function(self, text)
+        local dt = self.dt
+        dt.caption = dgsTranslateSetText(self, text)
+        if type(dt.caption) ~= "table" then dt.caption = tostring(dt.caption or "") end
+        self:markPaint()
+        return true
+    end,
+    getCaptionText = function(self) return self.dt.caption end,
+    -- 输入框里的文字 → 选中的那一条 → 说明文字
+    getText = function(self)
+        local dt = self.dt
+        if dt.captionEdit then return dt.captionEdit:getText() end
+        local item = dt.items[dt.select]
+        return item and item.text or dt.caption
+    end,
+
+    setEditEnabled = function(self, enabled)
+        local dt = self.dt
+        if enabled and not dt.captionEdit then
+            local edit = dgsEdit(self, 0, 0, 1, 1, self:getText())
+            local e = edit.dt
+            e.bgColor, e.bgColorBlur, e.padding = 0, 0, dt.textPadding
+            e.alignment = { dt.alignment[1], dt.alignment[2] }
+            dt.captionEdit = edit
+        elseif not enabled and dt.captionEdit then
+            dt.captionEdit:destroy()
+            dt.captionEdit = false
+        end
+        self:markDirty()
+        self:markPaint()
+        return true
+    end,
+    getEditEnabled = function(self) return self.dt.captionEdit and true or false end,
+
+    setTextSize = function(self, sx, sy)
+        self.dt.textSize = { sx or 1, sy or sx or 1 }
+        self:markPaint()
+        return true
+    end,
+
+    -- ---------- 一条条的背景 ----------
+
+    -- 平常、悬停、选中三个颜色，不写后两个就都一样
+    setItemBackGroundColor = function(self, i, normal, hover, selected)
+        self:checkItem(i).bgColor = type(normal) == "table" and normal or normal and { normal, hover or normal, selected or normal } or nil
+        self:markItems()
+        return true
+    end,
+    getItemBackGroundColor = function(self, i) return items.splitColors(self:checkItem(i).bgColor or self.dt.itemColor, true) end,
+    setItemBackGroundImage = function(self, i, normal, hover, selected)
+        self:checkItem(i).bgImage = { normal or false, hover or normal or false, selected or normal or false }
+        self:markItems()
+        return true
+    end,
+    getItemBackGroundImage = function(self, i)
+        local images = self:checkItem(i).bgImage or self.dt.itemImage
+        return images[1], images[2], images[3]
+    end,
+
+    -- ---------- 排序 ----------
+
+    setSortFunction = function(self, method)
+        items.setSortMethod(self, method, "dgsComboBoxSetSortFunction")
+        if self.dt.autoSort then self:itemsChanged(true) end
+        return true
+    end,
+    sort = function(self)
+        local dt = self.dt
+        if not dt.sortName and not dt.sortCustom then dt.sortName = "greaterLower" end
+        local now = items.sort(self, dt.items, function(item) return items.plainText(item.text) end,
+            function(item) return items.asLegacy(self, item) end)
+        if now then dt.select = now[dt.select] or -1 end
+        self:markItems()
+        return true
+    end,
+    sortSetAutoSortEnabled = function(self, enabled)
+        self.dt.autoSort = enabled and true or false
+        if enabled then self:itemsChanged(true) end
+        return true
+    end,
+    sortGetAutoSortEnabled = function(self) return self.dt.autoSort end,
+
+    -- ---------- 列表的大小和滚动 ----------
+
+    setBoxHeight = function(self, height, relative)
+        if type(height) ~= "number" then error(dgsGenAsrt(height, "dgsComboBoxSetBoxHeight", 2, "number"), 3) end
+        self.dt.boxHeight = { height, relative and true or false }
+        return self.dt.myBox:setSize(function(_, width) return width end, relative and function(_, whole) return whole * height end or height)
+    end,
+    getBoxHeight = function(self, relative)
+        dgsUpdateDirtyElements()
+        local dt = self.dt
+        local size = dt.boxHeight or { 3, true }
+        local whole = dt.cache.exactH
+        if size[2] == (relative and true or false) then return size[1] end
+        return relative and size[1] / whole or size[1] * whole
+    end,
+    setViewCount = function(self, count)
+        if count and type(count) ~= "number" then error(dgsGenAsrt(count, "dgsComboBoxSetViewCount", 2, "nil/number"), 3) end
+        self.dt.viewCount = count or false
+        if count then self:setBoxHeight(count * self.dt.itemHeight, false) end
+        return true
+    end,
+    getViewCount = function(self) return self.dt.viewCount end,
+    setItemHeight = function(self, height)
+        self.dt.itemHeight = height
+        if self.dt.viewCount then self:setViewCount(self.dt.viewCount) end
+        self:itemsChanged()
+        return true
+    end,
+    getItemHeight = function(self) return self.dt.itemHeight end,
+
+    getScrollBar = function(self) return self.dt.scrollbar end,
+    setScrollPosition = function(self, position)
+        if position then self.dt.scrollbar:setScrollPosition(position) end
+        return true
+    end,
+    getScrollPosition = function(self) return self.dt.scrollbar:getScrollPosition() end,
+    setScrollBarState = function(self, state)
+        self.dt.scrollBarState = state
+        self:itemsChanged()
+        return true
+    end,
+    getScrollBarState = function(self) return self.dt.scrollBarState end,
+
+    -- ---------- 绘制 ----------
+
+    render = function(self)
+        local dt = self.dt
+        local cache = dt.cache
+        local alpha, postGUI = cache.alpha, dt.postGUI
+        local x, y, w, h = cache.position.x, cache.position.y, cache.size.w, cache.size.h
+        local state = dgsGetElementState(self)
+        local color = applyColorAlpha(dgsDisabledColor(self, dgsPickState(dt.color, state)), alpha)
+        local button = self:getButtonWidth(w, h)
+        local box = w - button
+        dgsDrawFill(dgsPickState(dt.image, state) or nil, x + box, y, button, h, color, postGUI)
+        dgsDrawFill(dt.bgImage or nil, x, y, box, h, dt.bgColor and applyColorAlpha(dt.bgColor, alpha) or color, postGUI)
+        self:drawArrow(x + box, y, button, h, alpha, postGUI)
+        if not dt.textBox or dt.captionEdit then return end
+
+        local item = dt.items[dt.select]
+        local padding = dt.itemTextPadding
+        local dx, dy = dgsResolvePair(dt.textOffset, w, h)
+        local o = { L = -EVERYWHERE, T = -EVERYWHERE, R = EVERYWHERE, B = EVERYWHERE, alpha = alpha, postGUI = postGUI, parsed = {},
+            shadow = dt.shadow, wordBreak = dt.wordBreak, multiline = true }
+        if item then
+            items.drawImage(item.image, x, y, box, h, o.L, o.T, o.R, o.B, alpha, postGUI)
+            self:itemStyle(item, o)
+            o.color = dgsPickState(item.color or dt.itemTextColor, 1)
+        else
+            o.font, o.sx, o.sy = dgsGetElementFont(self), dt.textSize[1], dt.textSize[2] or dt.textSize[1]
+            o.coded, o.color = dt.colorCoded, dt.textColor
+        end
+        o.align, o.valign = dt.alignment[1], dt.alignment[2]
+        items.drawText(dt, item and item.text or dt.caption, x + padding[1] + dx, y + dy,
+            x + (dt.textBoundingBoxIncludeArrow and w or box) - padding[2] + dx, y + h + dy, o)
+        dt.parsed = o.parsed
+    end,
+
+    -- 箭头是着色器时，展开的程度直接告诉它；是图片就转 180 度
+    drawArrow = function(self, x, y, w, h, alpha, postGUI)
+        local dt = self.dt
+        local arrow, size = dt.arrow, dt.arrowSize
+        if not arrow then return end
+        local aw, ah = dgsResolvePair(size, w, h)
+        local ax, ay = x + (w - aw) / 2, y + (h - ah) / 2
+        if isElement(arrow) and getElementType(arrow) == "shader" then
+            local set = arrow == dt.ownArrow and dgsSetShaderValueNow or dxSetShaderValue      -- 几个下拉框共用的，每帧都要重新设
+            local settings = dt.arrowSettings
+            if settings then
+                set(arrow, "width", settings[1])
+                set(arrow, "height", settings[2] * dt.listStateAnim)
+                set(arrow, "linewidth", settings[3])
+            end
+            local r, g, b, a = fromcolor(dt.arrowColor, true)
+            set(arrow, "_color", r, g, b, a * alpha)
+            r, g, b, a = fromcolor(dt.arrowOutSideColor, true)
+            set(arrow, "ocolor", r, g, b, a * alpha)
+            dgsDrawFill(arrow, ax, ay, aw, ah, 0xFFFFFFFF, postGUI)
+        else
+            dgsDrawFill(arrow, ax, ay, aw, ah, applyColorAlpha(dt.arrowColor, alpha), postGUI, 90 * dt.listStateAnim - 90)
+        end
+    end,
+}
+items.addTo(dgsComboBox)
+
+dgsOnTranslationUpdate["dgs-combobox"] = function(self)
+    self:retranslateItems()
+    if self.dt._translation_text then self:setCaptionText(self.dt._translation_text) end
+end
+
+-- 以前 dgs4 用的名字
+local OLD_NAMES = {
+    setSelectedIndex = "setSelectedItem", getSelectedIndex = "getSelectedItem", setExpanded = "setState", isExpanded = "getState",
+    setEditable = "setEditEnabled", isEditable = "getEditEnabled", setDropDownHeight = "setBoxHeight", getDropDownHeight = "getBoxHeight",
+}
+for old, name in pairs(OLD_NAMES) do dgsComboBox[old] = dgsComboBox[name] end
+
+dgsPlainMethods(dgsComboBox, "paint", "textColor", "arrowColor", "bgColor", "itemTextColor", "alignment", "itemAlignment", "colorCoded")
+dgsThreeStateMethods(dgsComboBox, "color", "image")          -- setItemColor、setItemImage 是单独一条的
+
+local function repaint(self) self:markItems() end
+local function place(self) self:itemsChanged() end
+local function watched(changed, ...)
+    local list = dgsPlainProperties("paint", ...)
+    for _, entry in pairs(list) do entry.changed = changed end
+    return list
+end
+
+dgsRegisterProperties("dgs-combobox", dgsMergeProperties(
+    dgsPlainProperties("paint", "color", "image", "bgColor", "bgImage", "textColor", "textSize", "textOffset", "textBoundingBoxIncludeArrow",
+        "alignment", "clip", "wordBreak", "arrow", "arrowSize", "arrowColor", "arrowOutSideColor", "arrowSettings"),
+    watched(repaint, "itemColor", "itemImage", "itemTextColor", "itemTextSize", "itemTextPadding", "itemAlignment", "colorCoded", "shadow", "font"),
+    watched(place, "scrollBarThick", "scrollBarAlignment", "scrollBarState", "scrollSize", "textBox", "buttonLen", "textPadding"),
+    dgsPlainProperties("none", "autoHideAfterSelected", "autoSort"), {
+        caption = { onSet = function(self, text) self:setCaptionText(text) end, onGet = function(self) return self.dt.caption end, dirty = false },
+        text = { onSet = function(self, text) self:setCaptionText(text) end, onGet = function(self) return self:getText() end, dirty = false },
+        select = { onSet = function(self, i) self.dt.select = i; self:showSelected() end, onGet = function(self) return self.dt.select end, dirty = false },
+        itemHeight = { onSet = function(self, height) self:setItemHeight(height) end, onGet = function(self) return self.dt.itemHeight end, dirty = false },
+        viewCount = { onSet = function(self, count) self:setViewCount(count) end, onGet = function(self) return self.dt.viewCount end, dirty = false },
+        moveHardness = { onSet = function(self, value) self.dt.myBox.dt.moveHardness = value end,
+            onGet = function(self) return self.dt.myBox.dt.moveHardness end, dirty = false },
+        listState = { onSet = function(self, state) self:setState(state == 1 or state == true) end, onGet = function(self) return self.dt.listState end, dirty = false },
+        sortFunction = { onSet = function(self, method) self:setSortFunction(method) end,
+            onGet = function(self) return self.dt.sortName or self.dt.sortCustom end, dirty = false },
+        myBox = { readOnly = true, onGet = function(self) return self.dt.myBox.dt.element end },
+        scrollbar = { readOnly = true, onGet = function(self) return self.dt.scrollbar.dt.element end },
+        captionEdit = { readOnly = true, onGet = function(self) return self.dt.captionEdit and self.dt.captionEdit.dt.element end },
+        itemData = { readOnly = true, onGet = function(self)
+            local out = {}
+            for i, item in ipairs(self.dt.items) do out[i] = items.asLegacy(self, item) end
+            return out
+        end },
+    }))
+dgsRegisterProperties("dgs-combobox-Box", dgsPlainProperties("paint", "clip", "wordBreak"))

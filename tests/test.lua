@@ -346,323 +346,198 @@ test("color macros extract ARGB channels", function()
 end)
 
 --------------------------------------------------------------------------------
--- dgsText 模型
+-- 文字：能一次画完的直接交给 dxDrawText，其余由 richText.lua 排版
 --------------------------------------------------------------------------------
 
-test("plain string stays a string (no runs allocated)", function()
-    dgsTextResetStats()
-    local t = dgsText.new("Hello")
-    eq(t.kind, "plain")
-    eq(t:getPlain(), "Hello")
-    eq(t:getRunCount(), 0, "plain 不应该有 run")
-    eq(dgsTextGetStats().runs, 0, "plain 不应该分配 run")
-    eq(dgsTextGetStats().parses, 0, "plain 不应该解析颜色码")
-end)
+local RED, GREEN, BLUE = tocolor(255, 0, 0), tocolor(0, 255, 0), tocolor(0, 0, 255)
 
-test("colour codes are parsed eagerly into runs", function()
-    local src = "#FF0000red#00FF00green"
-    local t = dgsText.new(src)
-    eq(t.kind, "rich", "颜色码不再是单独形态")
-    eq(t:getRunCount(), 2, "set() 时就解析成 run")
-    eq(t:getPlain(), "redgreen", "getPlain 去掉颜色码")
-    eq(t:getRaw(), src, "原始串保留给 getText/序列化")
-    eq(t:toColorCodedString(0xFFFFFFFF), src, "导出串仍可重建")
-
-    local runs = t:expandRuns()
-    eq(runs[1].text, "red")
-    eq(runs[1].color, 0xFFFF0000)
-    eq(runs[2].color, 0xFF00FF00)
-end)
-
-test("code-only prefix still collapses to one styled run", function()
-    local t = dgsText.new("#FF0000Hello")
-    eq(t.kind, "rich")
-    eq(t:getRunCount(), 1)
-    eq(t:getRun(1).color, 0xFFFF0000)
-    eq(t:getPlain(), "Hello")
-end)
-
-test("single unstyled run collapses to plain", function()
-    local t = dgsText.new({ { text = "Hello" } })
-    eq(t.kind, "plain")
-    eq(t:getPlain(), "Hello")
-end)
-
-test("rich runs merge adjacent same-style segments", function()
-    local red = tocolor(255, 0, 0)
-    local t = dgsText.new({
-        { text = "a", color = red },
-        { text = "b" },
-        { text = "c", color = red },
-        { text = "d", color = red },
-    })
-    eq(t.kind, "rich")
-    eq(t:getRunCount(), 3, "a | b | cd")
-    eq(t:getPlain(), "abcd")
-    eq(t:toColorCodedString(0xFFFFFFFF), "#FF0000a" .. "b" .. "#FF0000cd")
-end)
-
-test("colorCoded run is expanded at model level", function()
-    local t = dgsText.new({ { text = "#FF0000A#00FF00B" } })
-    eq(t:getRunCount(), 2)
-    eq(t:getPlain(), "AB")
-end)
-
-test("rich with per-run alpha cannot use colorCoded fast path", function()
-    local t = dgsText.new({ { text = "a", color = tocolor(255, 0, 0, 128) }, { text = "b" } })
-    eq(t:toColorCodedString(0xFFFFFFFF), nil)
-end)
-
---------------------------------------------------------------------------------
--- 阿拉伯工具
---------------------------------------------------------------------------------
-
-test("arabic detection / direction", function()
-    truthy(dgsHasArabic("بسم الله الرحمن الرحيم"))
-    eq(dgsHasArabic("Hello World"), false)
-    eq(dgsDetectDirection("بسم"), "RTL")
-    eq(dgsDetectDirection("Hello بسم"), "LTR")
-    eq(dgsDetectDirection("123 بسم"), "RTL", "数字是中性，第一个强字符是阿拉伯")
-end)
-
-test("utf8 decode / length", function()
-    eq(dgsUtf8Len("بسم"), 3)
-    eq(dgsUtf8Len("Hello"), 5)
-    local chars = dgsUtf8Decode("بسم")
-    eq(#chars, 3)
-    eq(chars[1].cp, 0x0628)
-    eq(chars[1].s, 1)
-    eq(chars[1].e, 2)
-end)
-
-test("joining types drive ZWJ decisions", function()
-    truthy(dgsArabicCanJoin("ال", "رحمن"), "词内拆段要连写")
-    eq(dgsArabicCanJoin("بسم ", "الله"), false, "空格边界不连写")
-    eq(dgsArabicCanJoin("Hello", "عالم"), false, "拉丁/阿拉伯交界不连写")
-    eq(dgsArabicCanJoin("بسم", " الله"), false, "后段以空格开头不连写")
-end)
-
-test("bidi segments: mixed latin/arabic", function()
-    local segs = dgsArabicBidiSegments("price بسم 123 USD")
-    eq(#segs, 3, "LTR | RTL | LTR")
-    eq(segs[1].dir, "ltr")
-    eq(segs[2].dir, "rtl")
-    eq(segs[3].dir, "ltr")
-    eq(string.sub("price بسم 123 USD", segs[3].s, segs[3].e), "USD")
-end)
-
---------------------------------------------------------------------------------
--- 渲染器：三条路径
---------------------------------------------------------------------------------
-
-local function newRenderer(opts)
-    local tr = dgsTextRenderer(nil, opts)
-    return tr
+-- 建一个标签画一次，返回标签
+local function drawLabel(text, props)
+    local label = dgsLabel(nil, 10, 20, 400, 40)
+    for key, value in pairs(props or {}) do label.dt[key] = value end
+    label:setText(text)
+    label:update()
+    label:render()
+    return label
 end
 
-test("plain text renders with a single dxDrawText", function()
-    local tr = newRenderer({ width = 300, height = 40 })
-    tr:setRenderArea(10, 20, 300, 40)
-    tr:setText("Hello World")
-    tr:render(false)
+local function isShaped(text)       -- 全是阿拉伯文字形，或者不占宽度的方向符号
+    for _, cp in ipairs(dgsParagraphCodepoints((function() local p = dgsParagraph(text); dgsParagraphLength(p) return p end)())) do
+        if not (cp >= 0xFB50 and cp <= 0xFEFF or cp == 0x200E or cp == 32) then return false end
+    end
+    return true
+end
 
-    eq(tr.mode, "plain")
-    eq(#H.drawCalls, 1, "plain 必须只有一次绘制")
+local function silhouettes(text)
+    local n = 0
+    for _, call in ipairs(H.drawCalls) do if call.target ~= nil and (not text or call.text == text) then n = n + 1 end end
+    return n
+end
+
+test("plain text is one dxDrawText and keeps nothing", function()
+    local label = drawLabel("Hello World")
+    eq(#H.drawCalls, 1)
     eq(H.drawCalls[1].text, "Hello World")
     eq(H.drawCalls[1].colorCoded, false)
-    eq(H.drawCalls[1].x, 10)
-    eq(H.drawCalls[1].y, 20)
+    eq(H.drawCalls[1].x, 10); eq(H.drawCalls[1].y, 20)
+    eq(label.dt.rich, nil, "用不着排版的标签不建表")
+    label:destroy()
 end)
 
-test("plain arabic is passed through untouched (GDI gold behaviour)", function()
+test("pure arabic is passed through untouched", function()
     local text = "بسم الله الرحمن الرحيم"
-    local tr = newRenderer({ width = 400, height = 40 })
-    tr:setRenderArea(0, 0, 400, 40)
-    tr:setText(text)
-    tr:render(false)
-
-    eq(#H.drawCalls, 1, "阿拉伯纯文本仍然是一次调用")
-    eq(H.drawCalls[1].text, text, "不得反转/插入 ZWJ")
-    eq(string.find(H.drawCalls[1].text, ZWJ, 1, true), nil, "不应有 ZWJ")
-end)
-
-test("single-colour coded string collapses to one styled draw", function()
-    local tr = newRenderer({ width = 300, height = 40, clip = true })
-    tr:setRenderArea(0, 0, 300, 40)
-    tr:setText("#FF0000Hi there")
-    tr:render(false)
-
-    eq(tr.mode, "single", "解析后只剩一段 → 不需要排版")
+    local label = drawLabel(text)
     eq(#H.drawCalls, 1)
-    eq(H.drawCalls[1].text, "Hi there", "颜色码已剥离")
-    eq(H.drawCalls[1].colorCoded, false, "不再使用 dxDrawText 的 colorCoded")
-    eq(getR(H.drawCalls[1].color), 255)
-    eq(getG(H.drawCalls[1].color), 0)
+    eq(H.drawCalls[1].text, text, "整行交给系统连写")
+    label:destroy()
 end)
 
-test("multi-colour text draws one call per run, never colorCoded", function()
-    local tr = newRenderer({ width = 300, height = 40, clip = true })
-    tr:setRenderArea(0, 0, 300, 40)
-    tr:setText("#FF0000Hi #00FF00there")
-    tr:render(false)
-
-    eq(tr.mode, "flow", "多颜色 → 自己解析后逐段绘制")
+test("colour codes with clipping are split, never colorCoded", function()
+    local label = drawLabel("#FF0000Hi #00FF00there", { clip = true })
     eq(#H.drawCalls, 2)
-    for _, call in ipairs(H.drawCalls) do
-        eq(call.colorCoded, false, "绝不把颜色码交给 dxDrawText")
-    end
-    eq(H.drawCalls[1].text, "Hi")
-    eq(H.drawCalls[2].text, "there")
-    eq(getR(H.drawCalls[1].color), 255)
+    for _, call in ipairs(H.drawCalls) do eq(call.colorCoded, false) end
+    eq(H.drawCalls[1].text .. H.drawCalls[2].text, "Hi there")
+    eq(getR(H.drawCalls[1].color), 255); eq(getG(H.drawCalls[1].color), 0)
     eq(getG(H.drawCalls[2].color), 255)
+    label:destroy()
 end)
 
-test("colour-coded arabic is shaped to presentation forms", function()
-    local tr = newRenderer({ width = 400, height = 40 })
-    tr:setRenderArea(0, 0, 400, 40)
-    -- 词内拆色：解析后是两个 run，各自整形并按视觉顺序排列
-    tr:setText("#FF0000ال#00FF00رحمن")
-    tr:render(false)
+test("colour codes inside a segment keep its other styles", function()
+    local text, spans = dgsParseRichText({ { text = "x" }, { text = "a#FF0000b#00FF00c", font = "default-bold", color = BLUE } }, true)
+    eq(text, "xabc")
+    eq(#spans, 3)
+    eq(spans[1][1], 2); eq(spans[1][3].color, BLUE)
+    eq(spans[2][3].color, RED); eq(spans[2][3].font, "default-bold")
+    eq(spans[3][1], 4); eq(spans[3][3].color, GREEN)
+    eq((dgsParseRichText({ { text = "#FF0000b" } })), "#FF0000b", "不要颜色码时原样")
+end)
 
-    eq(tr.mode, "flow")
+test("no space is lost between segments", function()
+    local parts = { "  if a ", "then    ", "b  =  1", "    ", "end   |" }
+    local segments = {}
+    for i, part in ipairs(parts) do segments[i] = { text = part, color = i % 2 == 0 and RED or GREEN } end
+    local label = drawLabel(segments)
+    local x = 10
+    for i, call in ipairs(H.drawCalls) do
+        eq(call.text, parts[i])
+        near(call.x, x, 0.01, "一段接着一段")
+        x = x + H.textWidth(call.text)
+    end
+    label:destroy()
+end)
+
+test("coloured arabic is shaped and laid out right to left", function()
+    local label = drawLabel({
+        { text = "بسم ", color = RED }, { text = "الله ", color = GREEN, font = "default-bold" }, { text = "الرحمن", color = BLUE },
+    })
+    eq(#H.drawCalls, 3)
+    eq(getB(H.drawCalls[1].color), 255, "最左边是最后一段")
+    eq(getR(H.drawCalls[3].color), 255, "最右边是第一段")
+    for i, call in ipairs(H.drawCalls) do
+        truthy(isShaped(call.text), "已经换成连写后的字形")
+        if i > 1 then truthy(call.x > H.drawCalls[i - 1].x) end
+    end
+    label:destroy()
+end)
+
+test("a word split between colours still joins", function()
+    local whole = dgsParagraph("رحمن"); dgsLayoutParagraph(whole, nil, { font = "default", sx = 1, sy = 1 }, "word")
+    local label = drawLabel({ { text = "رح", color = RED }, { text = "من", color = GREEN } })
     eq(#H.drawCalls, 2)
-    for _, call in ipairs(H.drawCalls) do
-        eq(call.colorCoded, false)
-        eq(string.find(call.text, ZWJ, 1, true), nil, "PF 整形后不应再插入 ZWJ")
-        local cps = dgsUtf8Decode(call.text)
-        truthy(#cps > 0)
-        for _, c in ipairs(cps) do
-            truthy((c.cp >= 0xFE70 and c.cp <= 0xFEFF) or c.cp == 0x200E,
-                "应为 PF 字形: " .. string.format("%04X", c.cp))
+    local glyphs = (H.drawCalls[1].text .. H.drawCalls[2].text):gsub("\226\128\142", "")
+    eq(glyphs, (dgsLineRuns(whole, whole.lines[1], { font = "default", sx = 1, sy = 1 })[1].text:gsub("\226\128\142", "")), "拆开以后每个字母的字形不变")
+    label:destroy()
+end)
+
+test("numbers stay with the arabic before them", function()
+    local label = drawLabel({ { text = "price ", color = BLUE }, { text = "بسم ", color = RED }, { text = "123 ", color = GREEN }, { text = "USD" } })
+    local order = {}
+    for _, call in ipairs(H.drawCalls) do local t = call.text:gsub("[%s\226\128\142]", ""); if t ~= "" then order[#order + 1] = isShaped(call.text) and "بسم" or t end end
+    eq(table.concat(order, "|"), "price|123|بسم|USD")
+    label:destroy()
+end)
+
+test("right alignment offsets the line", function()
+    local label = drawLabel({ { text = "AB" }, { text = "CD", color = RED, font = "default-bold" } }, { alignment = { "right", "top" } })
+    near(H.drawCalls[1].x, 410 - H.textWidth("AB") - H.textWidth("CD"), 0.01)
+    near(H.drawCalls[2].x, 410 - H.textWidth("CD"), 0.01)
+    label:destroy()
+end)
+
+test("rich text wraps and reports its height", function()
+    local label = drawLabel({ { text = "aaa bbb ccc", color = RED } }, { wordBreak = true })
+    local _, one = dgsMeasureElementText(label)
+    local _, wrapped = dgsMeasureElementText(label, 30)
+    truthy(wrapped >= one * 3, "窄了要折成好几行")
+    label:destroy()
+end)
+
+local function wrapLines(text, width)
+    local p = dgsParagraph(text)
+    dgsLayoutParagraph(p, width, { font = "default", sx = 1, sy = 1 }, "word")
+    local out = {}
+    for i, line in ipairs(p.lines) do out[i] = dgsParagraphSlice(p, line.from, line.to) end
+    return out
+end
+
+test("closing punctuation does not start a wrapped line", function()
+    eq(table.concat(wrapLines("一二三，四", 26), "|"), "一二|三，四", "中文逗号")
+    eq(table.concat(wrapLines("一二,三", 16), "|"), "一|二,|三", "英文逗号")
+    eq(table.concat(wrapLines("ab,中", 12), "|"), "a|b,|中", "长词中的英文逗号")
+    for _, mark in ipairs({
+        "；", "：", "，", "。", "、", "！", "？", "）", "」", "』", "”", "’", "》", "】", "〉",
+        ",", ".", ";", ":", "!", "?", ")", "]", "}", ">",
+    }) do
+        local lines = wrapLines("一二" .. mark .. "三", 16)
+        for i = 1, #lines do
+            truthy(lines[i]:sub(1, #mark) ~= mark, "行首出现 " .. mark .. ": " .. table.concat(lines, "|"))
         end
     end
 end)
 
-test("color text wraps through flow layout regardless of box size", function()
-    local tr = newRenderer({ width = 40, height = 80, wordBreak = true })
-    tr:setRenderArea(0, 0, 40, 80)
-    tr:setText("#FF0000Hello #00FF00world")
-    tr:render(false)
-
-    eq(tr.mode, "flow", "颜色码由 DGS 解析，换行也由 DGS 负责")
-    truthy(#H.drawCalls >= 2, "应逐段绘制")
-    for _, call in ipairs(H.drawCalls) do
-        eq(call.colorCoded, false)
+test("opening punctuation does not end a wrapped line", function()
+    eq(table.concat(wrapLines("一二（三", 24), "|"), "一二|（三", "中文开括号")
+    eq(table.concat(wrapLines("ab(中", 20), "|"), "ab|(中", "长词中的英文括号")
+    eq(table.concat(wrapLines("ab (中", 22), "|"), "ab |(中", "空格后的英文括号")
+    for _, mark in ipairs({
+        "（", "「", "『", "“", "‘", "《", "【", "〈", "〔", "〖",
+        "(", "[", "{", "<",
+    }) do
+        local markWidth = #mark == 1 and mark:byte() < 0x80 and 6 or 8
+        local lines = wrapLines("一二" .. mark .. "三", 16 + markWidth)
+        for i = 1, #lines do
+            truthy(lines[i]:sub(-#mark) ~= mark, "行尾出现 " .. mark .. ": " .. table.concat(lines, "|"))
+        end
     end
 end)
 
-test("rich RTL runs are laid out right-to-left", function()
-    local tr = newRenderer({ width = 400, height = 60 })
-    tr:setRenderArea(0, 0, 400, 60)
-    tr:setText({
-        { text = "بسم ", color = tocolor(255, 0, 0) },
-        { text = "الله ", color = tocolor(0, 255, 0), font = "default-bold" },
-        { text = "الرحمن ", color = tocolor(0, 0, 255) },
-        { text = "الرحيم", color = tocolor(255, 255, 0) },
-    })
-    tr:render(false)
-
-    eq(tr.mode, "flow")
-    eq(#H.drawCalls, 4, "4 段 = 4 次绘制")
-    eq(H.drawCalls[1].text, dgsArabicShapeToPF("الرحيم"), "最左边是逻辑上最后一段")
-    eq(H.drawCalls[4].text, dgsArabicShapeToPF("بسم"), "最右边是逻辑上第一段")
-    truthy(H.drawCalls[1].x < H.drawCalls[2].x, "x 递增")
+test("a long run of punctuation still fills its lines", function()
+    for _, text in ipairs({ ("！"):rep(40), ("!"):rep(40), "哈哈" .. ("！"):rep(40), "wow" .. ("."):rep(40), ("（"):rep(40) }) do
+        local lines = wrapLines(text, 100)
+        truthy(#lines <= 6, text .. " 折成了 " .. #lines .. " 行")
+    end
 end)
 
-test("mid-word style split is shaped with joining forms", function()
-    local tr = newRenderer({ width = 400, height = 60 })
-    tr:setRenderArea(0, 0, 400, 60)
-    tr:setText({
-        { text = "ال", color = tocolor(255, 200, 100) },
-        { text = "رح", color = tocolor(100, 255, 100), font = "default-bold" },
-        { text = "من ", color = tocolor(255, 200, 100) },
-    })
-    tr:render(false)
-
-    eq(#H.drawCalls, 3)
-    -- RTL 视觉顺序: "من " ← "رح" ← "ال"
-    eq(H.drawCalls[1].text, dgsArabicShapeToPF("من", true, false), "最左段承接前一段的连写")
-    eq(H.drawCalls[2].text, dgsArabicShapeToPF("رح", true, true), "中间段两侧都连写")
-    eq(H.drawCalls[3].text, dgsArabicShapeToPF("ال", false, true), "最右段向左侧连写")
+test("layout is kept until the text changes", function()
+    local source = { { text = "A", color = RED }, { text = "B" } }
+    local label = drawLabel(source)
+    local paragraphs = label.dt.rich.paragraphs
+    label:render()
+    eq(label.dt.rich.paragraphs, paragraphs, "没变就不重新解析")
+    source[2].text = "C"
+    label:setText(source)
+    label:render()
+    eq(H.drawCalls[#H.drawCalls].text, "C", "同一张表改过以后再 setText 要生效")
+    label:destroy()
 end)
-
-test("mixed bidi line: number stays with its arabic run", function()
-    local tr = newRenderer({ width = 400, height = 40 })
-    tr:setRenderArea(0, 0, 400, 40)
-    tr:setText({
-        { text = "price ", color = tocolor(100, 200, 255) },
-        { text = "بسم ", color = tocolor(255, 100, 100), font = "default-bold" },
-        { text = "123 ", color = tocolor(255, 255, 100) },
-        { text = "USD", color = tocolor(200, 200, 200) },
-    })
-    tr:render(false)
-
-    eq(tr.mode, "flow")
-    eq(H.drawCalls[1].text, "price", "LTR 段保持最左")
-    eq(H.drawCalls[4].text, "USD", "最后的 LTR 段在最右")
-    eq(H.drawCalls[2].text, "123", "RTL 组内逆序: 数字在阿拉伯词左边")
-    eq(H.drawCalls[3].text, dgsArabicShapeToPF("بسم"))
-end)
-
-test("right alignment offsets the line", function()
-    local tr = newRenderer({ width = 100, height = 20, alignX = "right" })
-    tr:setRenderArea(0, 0, 100, 20)
-    tr:setText({ { text = "AB" }, { text = "CD", color = tocolor(255, 0, 0), font = "default-bold" } })
-    tr:render(false)
-
-    eq(tr.mode, "flow")
-    local lineW = H.textWidth("AB") + H.textWidth("CD")
-    near(H.drawCalls[1].x, 100 - lineW, 0.01, "右对齐起点")
-    near(H.drawCalls[2].x, 100 - lineW + H.textWidth("AB"), 0.01)
-end)
-
-test("plain layout is not rebuilt every frame", function()
-    local tr = newRenderer({ width = 300, height = 40 })
-    tr:setRenderArea(0, 0, 300, 40)
-    tr:setText("Hello")
-    tr:render(false)
-    eq(tr.dirty, false, "首帧后布局应干净")
-    tr:render(false)
-    eq(#H.drawCalls, 2, "每帧仍只画一次")
-    tr:setRenderArea(0, 0, 200, 40)
-    eq(tr.dirty, true, "改区域后需要重新布局")
-end)
-
-test("wordBreak plain text reports wrapped content height", function()
-    local tr = newRenderer({ width = 30, height = 100, wordBreak = true })
-    tr:setRenderArea(0, 0, 30, 100)
-    tr:setText("aaa bbb ccc")
-    tr:render(false)
-    local w, h = tr:getContentSize()
-    truthy(h > 15, "换行后高度应大于一行")
-end)
-
---------------------------------------------------------------------------------
--- 内存：文本不再创建 MTA Element
---------------------------------------------------------------------------------
 
 test("labels do not create MTA elements for text", function()
-    dgsTextResetStats()
     local before = H.elementCount
     local labels = {}
-    for i = 1, 20 do
-        labels[i] = dgsLabel(nil, 0, 0, 120, 24, "Hello")
-    end
-    eq(H.elementCount - before, 20, "每个 label 只应有自己的 1 个元素")
-    eq(dgsTextGetStats().runs, 0, "纯文本标签不应分配 run")
+    for i = 1, 20 do labels[i] = dgsLabel(nil, 0, 0, 120, 24, i % 2 == 0 and "Hello" or { { text = "A", color = RED }, { text = "B" } }) end
+    eq(H.elementCount - before, 20, "每个标签只有自己的 1 个元素")
     for i = 1, #labels do labels[i]:destroy() end
     eq(H.elementCount, before, "销毁后元素计数回到原点")
-end)
-
-test("rich label allocates runs but no elements", function()
-    local before = H.elementCount
-    local label = dgsLabel(nil, 0, 0, 200, 40, {
-        { text = "A", color = tocolor(255, 0, 0) },
-        { text = "B", font = "default-bold" },
-    })
-    eq(H.elementCount - before, 1, "富文本也不额外创建元素")
-    eq(label:getTextData():getRunCount(), 2)
-    label:destroy()
 end)
 
 test("label colour change after setText applies", function()
@@ -697,111 +572,41 @@ test("button rich text renders and follows font changes", function()
         { text = "الله", color = tocolor(100, 255, 100), font = "default-bold" },
     })
     btn:render()
-    eq(btn:getTextRenderer().mode, "flow", "多字体走 flow")
     eq(#H.drawCalls, 3, "1（第一次）+ 2 段")
     btn:destroy()
 end)
 
-test("coded string keeps base colour before first code", function()
-    local t = dgsText.new({ { text = "a" }, { text = "b", color = tocolor(255, 0, 0) } })
-    eq(t:toColorCodedString(0xFFFFFFFF), "a#FF0000b")
-end)
-
 --------------------------------------------------------------------------------
--- 离屏缓存 / 阴影
+-- 文字的 CSS 阴影
 --------------------------------------------------------------------------------
 
-test("text with shadow forces RT cache", function()
-    local tr = newRenderer({ width = 200, height = 40 })
-    tr:setRenderArea(10, 10, 200, 40)
-    tr:setTextShadow({ 2, 2, 0, tocolor(0, 0, 0, 180) })
-    tr:setText("Hello")
-    tr:render(false)
-
-    eq(tr.mode, "plain")
-    -- 新架构：剪影进 RT + 正文直接绘制
-    eq(#H.drawCalls, 2, "剪影 + 正文")
-    local targeted = 0
-    for _, call in ipairs(H.drawCalls) do
-        if call.target ~= nil then targeted = targeted + 1 end
-    end
-    eq(targeted, 1, "剪影一次进 RT")
-    eq(#H.drawImages, 0, "headless 无 shader 时不生成阴影层")
-
-    local beforeTargets = targeted
-    tr:render(false)
-    local afterTargets = 0
-    for _, call in ipairs(H.drawCalls) do
-        if call.target ~= nil then afterTargets = afterTargets + 1 end
-    end
-    eq(afterTargets, beforeTargets, "阴影不重复构建")
+test("sharp text shadow is drawn directly", function()
+    local label = drawLabel("Hello", { shadow = "2px 3px #FF0000" })
+    eq(#H.drawCalls, 2, "阴影 + 正文")
+    eq(H.drawCalls[1].x, 12); eq(H.drawCalls[1].y, 23); eq(getR(H.drawCalls[1].color), 255)
+    eq(silhouettes(), 0, "没有模糊就不用画布")
+    label:destroy()
 end)
 
-test("blurred text shadow bakes offset copies into the cache", function()
-    local tr = newRenderer({ width = 200, height = 40 })
-    tr:setRenderArea(0, 0, 200, 40)
-    tr:setTextShadow({ 3, 3, 4, tocolor(0, 0, 0, 180) })
-    tr:setText("Hello")
-    tr:render(false)
-
-    -- 1 次剪影 + 1 次正文
-    eq(#H.drawCalls, 2, "剪影 + 正文")
-    local targeted = 0
-    for _, call in ipairs(H.drawCalls) do
-        if call.target ~= nil then targeted = targeted + 1 end
-    end
-    eq(targeted, 1, "剪影一次")
-
-    tr:render(false)
-    local afterTargets = 0
-    for _, call in ipairs(H.drawCalls) do
-        if call.target ~= nil then afterTargets = afterTargets + 1 end
-    end
-    eq(afterTargets, targeted, "阴影不重复构建")
+test("blurred text shadows are built once", function()
+    local label = drawLabel("Hi", { shadow = "1px 1px 2px #000, 0 0 6px #f00" })
+    eq(silhouettes(), 2, "两条阴影各画一次剪影")
+    label:render()
+    eq(silhouettes(), 2, "没变就不重做")
+    label:setText("Hey")
+    label:render()
+    eq(silhouettes(), 4, "换了字要重做")
+    label:destroy()
 end)
 
-test("plain text without shadow is not cached even when enabled", function()
-    local tr = newRenderer({ width = 200, height = 40 })
-    tr:setCacheEnabled(true)
-    tr:setRenderArea(0, 0, 200, 40)
-    tr:setText("Hello")
-    tr:render(false)
-
-    eq(#H.drawCalls, 1, "单次绘制没有缓存价值")
-    eq(#H.drawImages, 0)
-end)
-
-test("multi-run text uses cache when enabled and invalidates on setText", function()
-    local tr = newRenderer({ width = 300, height = 40 })
-    tr:setCacheEnabled(true)
-    tr:setRenderArea(0, 0, 300, 40)
-    tr:setText({
-        { text = "a", color = tocolor(255, 0, 0) },
-        { text = "b", font = "default-bold" },
-    })
-    tr:render(false)
-
-    eq(#H.drawCalls, 2, "两段都画进缓存")
-    for _, call in ipairs(H.drawCalls) do truthy(call.target ~= nil) end
-
-    tr:render(false)
-    eq(#H.drawCalls, 2, "命中缓存后不再画文本")
-
-    tr:setText("changed")
-    tr:render(false)
-    eq(#H.drawCalls, 3, "setText 后重建缓存")
-end)
-
-test("text cache releases its render target on destroy", function()
-    local before = dgsTextCache.getCount()
-    local tr = newRenderer({ width = 200, height = 40 })
-    tr:setCacheEnabled(true)
-    tr:setRenderArea(0, 0, 200, 40)
-    tr:setText({ { text = "a", color = tocolor(255, 0, 0) }, { text = "b" } })
-    tr:render(false)
-    truthy(dgsTextCache.getCount() >= before + 1, "应创建缓存")
-    tr:destroy()
-    eq(dgsTextCache.getCount(), before, "销毁后释放")
+test("a segment's own shadow replaces the label's", function()
+    local label = drawLabel({ { text = "A", color = RED, shadow = "1px 1px 2px #000" }, { text = "B", color = GREEN } })
+    eq(silhouettes("A"), 1); eq(silhouettes("B"), 0)
+    label:destroy()
+    H.reset()
+    label = drawLabel({ { text = "A", shadow = "1px 1px 2px #fff" }, { text = "B" } }, { shadow = "0 0 4px #000" })
+    eq(silhouettes("A"), 1); eq(silhouettes("B"), 1)
+    label:destroy()
 end)
 
 --------------------------------------------------------------------------------
@@ -822,7 +627,7 @@ test("box-shadow without blur draws an offset rounded rect", function()
 end)
 
 test("blurred box-shadow caches its blurred texture", function()
-    dgsBlur.mode = "mip"
+    dgsBlurFilter.mode = "mip"
     local el = dgsLabel(nil, 0, 0, 120, 60)
     el.dt.boxShadow = { 0, 4, 6, 0, tocolor(0, 0, 0, 180) }
     el.dt.borderRadius = 10
@@ -890,135 +695,6 @@ test("shadow value parser follows CSS syntax", function()
     eq(box[1].spread, 2)
 end)
 
-test("multiple text-shadows follow CSS syntax", function()
-    local tr = newRenderer({ width = 200, height = 40 })
-    tr:setRenderArea(0, 0, 200, 40)
-    tr:setTextShadow("1px 1px 2px #000, 0 0 6px #f00")
-    tr:setText("Hi")
-    tr:render(false)
-
-    local shadowList = tr:getTextShadow()
-    eq(#shadowList, 2, "两条阴影")
-    -- 新架构：每条阴影 1 次剪影 + 1 次正文 = 3
-    eq(#H.drawCalls, 3, "两条剪影 + 一次正文")
-    local targetCalls = 0
-    for _, call in ipairs(H.drawCalls) do
-        if call.target ~= nil then targetCalls = targetCalls + 1 end
-    end
-    eq(targetCalls, 2, "两条阴影各一次剪影")
-
-    local beforeTarget = targetCalls
-    tr:render(false)
-    local targetCalls2 = 0
-    for _, call in ipairs(H.drawCalls) do
-        if call.target ~= nil then targetCalls2 = targetCalls2 + 1 end
-    end
-    eq(targetCalls2, beforeTarget, "阴影不重复构建")
-end)
-
-test("per-run text-shadow blurs only that run's glyphs", function()
-    local tr = newRenderer({ width = 200, height = 40 })
-    tr:setRenderArea(0, 0, 200, 40)
-    tr:setText({
-        { text = "A", color = tocolor(255, 0, 0), shadow = "1px 1px 2px #000" },
-        { text = "B", color = tocolor(0, 255, 0) },
-    })
-    tr:render(false)
-
-    eq(tr.mode, "flow")
-    eq(tr:hasTextShadow(), true, "run 的 shadow 也算")
-    -- 新架构：A 剪影 + A 正文 + B 正文
-    eq(#H.drawCalls, 3)
-    local counts, targets = {}, {}
-    for _, call in ipairs(H.drawCalls) do
-        counts[call.text] = (counts[call.text] or 0) + 1
-        if call.target ~= nil then
-            targets[call.text] = (targets[call.text] or 0) + 1
-        end
-    end
-    eq(counts["A"], 2, "A：剪影 + 正文")
-    eq(counts["B"], 1, "B 只画正文")
-    eq(targets["A"], 1, "A 剪影一次")
-    eq(targets["B"], nil, "B 没有剪影")
-
-    local beforeTargets = 0
-    for _, call in ipairs(H.drawCalls) do
-        if call.target ~= nil then beforeTargets = beforeTargets + 1 end
-    end
-    tr:render(false)
-    local afterTargets = 0
-    for _, call in ipairs(H.drawCalls) do
-        if call.target ~= nil then afterTargets = afterTargets + 1 end
-    end
-    eq(afterTargets, beforeTargets, "阴影不重复构建")
-end)
-
-test("run shadow overrides renderer shadow (CSS inheritance)", function()
-    local tr = newRenderer({ width = 200, height = 40 })
-    tr:setRenderArea(0, 0, 200, 40)
-    tr:setTextShadow("0 0 4px #000")
-    tr:setText({
-        { text = "A" },
-        { text = "B", shadow = "1px 1px 2px #fff" },
-    })
-    tr:render(false)
-
-    -- 两组阴影：1+1 次剪影 + 2 次正文 = 4
-    eq(#H.drawCalls, 4)
-end)
-
-test("presentation-form shaping produces visual-order glyphs", function()
-    local shaped = dgsArabicShapeToPF("بسم")
-    truthy(shaped, "应能整形")
-    local cps = dgsUtf8Decode((shaped:gsub("\226\128\142", "")))
-    eq(#cps, 3)
-    eq(cps[1].cp, 0xFEE2, "م final 在最左")
-    eq(cps[2].cp, 0xFEB4, "س medial 居中")
-    eq(cps[3].cp, 0xFE91, "ب initial 在最右")
-
-    eq(dgsArabicShapeToPF("123"), nil, "纯数字不整形")
-    eq(dgsArabicShapeToPF("Hello"), nil, "拉丁不整形")
-end)
-
-test("flow arabic atoms are shaped; plain path stays raw", function()
-    local tr = newRenderer({ width = 200, height = 40 })
-    tr:setRenderArea(0, 0, 200, 40)
-    tr:setText({
-        { text = "بسم ", color = tocolor(255, 0, 0), font = "default-bold" },
-        { text = "الله", color = tocolor(0, 255, 0) },
-    })
-    tr:render(false)
-    eq(tr.mode, "flow")
-    for _, call in ipairs(H.drawCalls) do
-        local cps = dgsUtf8Decode(call.text)
-        truthy(#cps > 0)
-        for _, c in ipairs(cps) do
-            truthy((c.cp >= 0xFE70 and c.cp <= 0xFEFF) or c.cp == 0x200E,
-                "flow 应使用 PF 字形: " .. string.format("%04X", c.cp))
-        end
-    end
-
-    -- plain：单次调用，保持原始文本（GDI 自己 shaping）
-    H.reset()
-    local plain = newRenderer({ width = 200, height = 40 })
-    plain:setRenderArea(0, 0, 200, 40)
-    plain:setText("بسم الله")
-    plain:render(false)
-    eq(plain.mode, "plain")
-    eq(#H.drawCalls, 1)
-    eq(H.drawCalls[1].text, "بسم الله")
-end)
-
-test("label accepts CSS text-shadow string and keeps colour", function()
-    local lb = dgsLabel(nil, 0, 0, 100, 30, "Hi")
-    lb:setTextShadow("2px 3px 10px #FF6464")
-    local list = lb:getTextRenderer():getTextShadow()
-    eq(#list, 1)
-    eq(list[1].x, 2); eq(list[1].y, 3); eq(list[1].blur, 10)
-    eq(list[1].color, 0xFFFF6464)
-    lb:destroy()
-end)
-
 test("element shadow alpha keeps RGB", function()
     eq(dgsElementShadow._alphaColor(0xF2FF5050, 1), 0xF2FF5050)
     eq(dgsElementShadow._alphaColor(0xF2FF5050, 0.5), 0x79FF5050)
@@ -1038,7 +714,7 @@ local function addChild(layout, w, h)
 end
 
 local function pos(child)
-    return child.dt.cache.position.x, child.dt.cache.position.y
+    return child.dt.cache.exactX, child.dt.cache.exactY      -- position 是取整以后画图用的
 end
 
 test("row + flex-start + stretch", function()

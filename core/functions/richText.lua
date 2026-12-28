@@ -1,0 +1,197 @@
+--[[
+================================================================================
+DGS4 富文本：标签、按钮等元素里一次 dxDrawText 画不完的文字
+================================================================================
+
+common.lua 的 dgsDrawElementText 先看文字能不能直接交给 dxDrawText，不能才用这里：
+分成几段的、带颜色码又要裁剪或换行的、阿拉伯文里夹着英文数字的、有 CSS 阴影或底色的。
+折行、从右往左、图片都在 textLayout.lua，这里管对齐、阴影和旋转。
+
+每个元素一份 dt.rich：
+  source, coded      排的是哪份文字，变了就重新解析
+  paragraphs         textLayout 的段落，多一个 y（离顶上多远）
+  base, wrap         用什么字体、缩放、宽度排的
+  w, h               排好以后多大
+  own                自带阴影的样式：{ 样式, … }
+  textures           模糊阴影的贴图，按 样式/第几条 存
+]]
+
+local floor, ceil, max, min, huge = math.floor, math.ceil, math.max, math.min, math.huge
+
+local function split(text, spans)
+    if not text:find("\n", 1, true) then return { dgsParagraph(text, spans) } end
+    local out, at, k = {}, 0, 1                 -- at：前面已经有多少个字
+    for line in (text .. "\n"):gmatch("(.-)\n") do
+        local count, mine = dgsUtf8Length(line), nil
+        for i = k, spans and #spans or 0 do
+            local span = spans[i]
+            if span[1] > at + count then break end
+            if span[2] > at then
+                mine = mine or {}
+                mine[#mine + 1] = { max(span[1] - at, 1), min(span[2] - at, count), span[3] }
+                if mine[#mine][2] < mine[#mine][1] then mine[#mine] = nil end
+            end
+            k = i
+        end
+        out[#out + 1] = dgsParagraph(line, mine and mine[1] and mine or nil)
+        at = at + count + 1
+    end
+    return out
+end
+
+local function dropTextures(rich)
+    for _, entry in pairs(rich.textures or {}) do
+        if isElement(entry.texture) then destroyElement(entry.texture) end
+    end
+    rich.textures = nil
+end
+
+function dgsReleaseRichText(element)
+    local rich = element.dt.rich
+    if not rich then return end
+    dropTextures(rich)
+    element.dt.rich = nil
+end
+
+-- 排好的富文本。width 为 nil 时不折行
+function dgsLayoutRichText(element, text, font, sx, sy, width)
+    local rich = element.dt.rich
+    local coded = element.dt.colorCoded ~= false
+    if not rich then rich = {}; element.dt.rich = rich end
+    if rich.source ~= text or rich.coded ~= coded then
+        local plain, spans
+        if type(text) == "table" then plain, spans = dgsParseRichText(text, coded)
+        elseif coded then plain, spans = dgsParseColorCodes(text)
+        else plain = tostring(text) end
+        rich.source, rich.coded, rich.base = text, coded, nil
+        rich.paragraphs = split(plain, spans)
+        dropTextures(rich)
+        rich.own = nil
+        for _, span in ipairs(spans or {}) do
+            if span[3].shadow then rich.own = rich.own or {}; rich.own[#rich.own + 1] = span[3] end
+        end
+    end
+    local base = rich.base
+    if base and base.font == font and base.sx == sx and base.sy == sy and rich.wrap == width then return rich end
+    base = { font = font, sx = sx, sy = sy }
+    rich.base, rich.wrap, rich.stale = base, width, true
+    local w, h = 0, 0
+    for _, p in ipairs(rich.paragraphs) do
+        local lines = dgsLayoutParagraph(p, width, base, "word")
+        for i, line in ipairs(lines) do
+            if i < #lines then          -- 折行处的空格不算进这一行，靠右和居中才对得齐
+                while line.to > line.from and dgsParagraphSlice(p, line.to, line.to) == " " do line.to = line.to - 1 end
+            end
+            w = max(w, dgsLineWidth(p, line, base))
+        end
+        p.y, h = h, h + p.height
+    end
+    rich.w, rich.h = w, h
+    return rich
+end
+
+-- 按对齐方式画出所有行。L、T、R、B 是看得见的范围
+local function drawLines(rich, x, y, w, h, alignX, alignY, L, T, R, B, options)
+    local paragraphs, base = rich.paragraphs, rich.base
+    local space = h - rich.h
+    if space < 0 and (paragraphs[2] or paragraphs[1].lines[2]) then space = 0 end       -- 多行放不下时从头显示
+    if alignY == "center" then y = y + floor(space / 2) elseif alignY == "bottom" then y = y + space end
+    for i = 1, #paragraphs do
+        local p = paragraphs[i]
+        for k = 1, #p.lines do
+            local line = p.lines[k]
+            local top = y + p.y + line.y
+            if top >= B then return end
+            if top + line.h > T then
+                local left = x
+                if alignX == "center" then left = x + floor((w - line.w) / 2) elseif alignX == "right" then left = x + w - line.w end
+                dgsDrawLine(p, line, left, top, base, L, T, R, B, options)
+            end
+        end
+    end
+end
+
+-- 一条阴影。only 是只画哪个样式的字，false 表示没有自带阴影的字
+local function drawShadow(rich, key, spec, only, x, y, w, h, alignX, alignY, L, T, R, B, options, intensity)
+    if spec.blur <= 0 then
+        drawLines(rich, x + spec.x, y + spec.y, w, h, alignX, alignY, L, T, R, B,
+            { tint = spec.color, only = only, alpha = options.alpha, postGUI = options.postGUI, rotation = options.rotation, cx = options.cx, cy = options.cy })
+        return
+    end
+    -- 模糊的：把字画成白色剪影，模糊以后存成一张贴图。字没变就一直用
+    rich.textures = rich.textures or {}
+    local entry = rich.textures[key]
+    if not entry or entry.blur ~= spec.blur or entry.intensity ~= intensity or entry.w ~= w or entry.h ~= h or entry.version ~= rich.version or entry.texture and not isElement(entry.texture) then
+        if entry and isElement(entry.texture) then destroyElement(entry.texture) end
+        local pad = ceil(spec.blur) + 4
+        local sheetW, sheetH = ceil(max(w, rich.w)) + pad * 2, ceil(max(h, rich.h)) + pad * 2
+        local extra = (sheetW - pad * 2 - w) / 2        -- 字比框宽时往两边伸
+        local texture = dgsBlurText(sheetW, sheetH, spec.blur, intensity, function()
+            drawLines(rich, pad + (alignX == "center" and extra or alignX == "right" and extra * 2 or 0), pad, w, h, alignX, alignY, 0, 0, sheetW, sheetH, { tint = 0xFFFFFFFF, only = only })
+        end)
+        entry = { texture = texture, blur = spec.blur, intensity = intensity, w = w, h = h, version = rich.version, sheetW = sheetW, sheetH = sheetH,
+            dx = -pad - (alignX == "center" and extra or alignX == "right" and extra * 2 or 0), dy = -pad }
+        rich.textures[key] = entry
+    end
+    if not entry.texture then return end
+    local left, top = x + spec.x + entry.dx, y + spec.y + entry.dy
+    local cx, cy = options.cx and options.cx - left - entry.sheetW / 2 or 0, options.cy and options.cy - top - entry.sheetH / 2 or 0
+    local color = applyColorAlpha(spec.color, options.alpha)
+    if L > left or T > top or R < left + entry.sheetW or B < top + entry.sheetH then
+        if options.rotation then return end
+        local x1, y1, x2, y2 = max(left, L), max(top, T), min(left + entry.sheetW, R), min(top + entry.sheetH, B)
+        if x2 > x1 and y2 > y1 then dxDrawImageSection(x1, y1, x2 - x1, y2 - y1, x1 - left, y1 - top, x2 - x1, y2 - y1, entry.texture, 0, 0, 0, color, options.postGUI) end
+        return
+    end
+    dxDrawImage(left, top, entry.sheetW, entry.sheetH, entry.texture, options.rotation or 0, cx, cy, color, options.postGUI)
+end
+
+-- 元素自己的 CSS 阴影，解析好的列表；旧版格式的不算
+local function shadowList(rich, shadow)
+    if rich.shadowSource ~= shadow then
+        rich.shadowSource = shadow
+        rich.shadows = not dgsIsLegacyShadow(shadow) and dgsTextShadow.parseText(shadow) or nil
+    end
+    return rich.shadows
+end
+
+--[[
+画在 x、y、w、h 这个框里。color 是没乘过透明度的颜色，alpha 是透明度。
+对齐、裁剪、换行、阴影、旋转、底色都看元素自己的属性。
+]]
+function dgsDrawRichText(element, text, x, y, w, h, color, alpha, font, sx, sy)
+    local dt = element.dt
+    local rich = dgsLayoutRichText(element, text, font, sx, sy, dt.wordBreak and w or nil)
+    local alignX, alignY = dt.alignment[1], dt.alignment[2]
+    local L, T, R, B = -huge, -huge, huge, huge
+    if dt.clip then L, T, R, B = x, y, x + w, y + h end
+    if rich.stale or rich.alignX ~= alignX or rich.alignY ~= alignY then       -- 模糊阴影的贴图要重做
+        rich.stale, rich.alignX, rich.alignY, rich.version = nil, alignX, alignY, (rich.version or 0) + 1
+    end
+
+    local options = { color = color, alpha = alpha, postGUI = dt.postGUI }
+    local rotation = dt.textRotation
+    if rotation and rotation ~= 0 then
+        local center = dt.textRotationCenter
+        options.rotation = rotation
+        options.cx, options.cy = center and x + center[1] or x + w / 2, center and y + center[2] or y + h / 2
+    end
+    if dt.textBackground then
+        local left = alignX == "center" and floor((w - rich.w) / 2) or alignX == "right" and w - rich.w or 0
+        local top = alignY == "center" and floor((h - rich.h) / 2) or alignY == "bottom" and h - rich.h or 0
+        dgsDrawTextBackground(x + left, y + top, rich.w, rich.h, L, T, R, B, applyColorAlpha(dt.textBackground, alpha), options)
+    end
+    local shadow = dt.shadow
+    if shadow and dgsIsLegacyShadow(shadow) then options.shadow = shadow end
+    local list = shadowList(rich, shadow)
+    local intensity = dt.textShadowIntensity or 1
+    for i = list and #list or 0, 1, -1 do       -- 先写的在上面，所以倒着画
+        drawShadow(rich, i, list[i], rich.own and false, x, y, w, h, alignX, alignY, L, T, R, B, options, intensity)
+    end
+    for k, style in ipairs(rich.own or {}) do
+        for i = #style.shadow, 1, -1 do
+            drawShadow(rich, k .. "/" .. i, style.shadow[i], style, x, y, w, h, alignX, alignY, L, T, R, B, options, intensity)
+        end
+    end
+    drawLines(rich, x, y, w, h, alignX, alignY, L, T, R, B, options)
+end

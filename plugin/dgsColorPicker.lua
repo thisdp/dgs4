@@ -569,7 +569,6 @@ Render
                 false, false, postGUI)
         end
 
-        gRenderStats.elementsRendered = gRenderStats.elementsRendered + 1
     end,
 }
 

@@ -78,27 +78,19 @@ dgsResolveDrawableInstance = dgsResolveInstanceStrict
 
 -- 取句柄的插件类型名。
 -- 与老版本 dgsGetPluginType 语义一致：元素声明了 asPlugin 就用它，
--- 否则退回 dgsGetType（原生资源会得到 "shader"/"texture"/... 等）。
+-- 否则退回 dgsTypeOf（原生资源会得到 "shader"/"texture"/... 等）。
 function dgsGetPluginType(mixed)
 	local instance = dgsResolveDrawableInstance(mixed)
 	if instance and instance.dt.asPlugin then
 		return instance.dt.asPlugin
 	end
-	return dgsGetType(mixed)
+	return dgsTypeOf(mixed)
 end
 
 -- 该可绘制对象是否禁用了自定义绘制（禁用后回退到 dxDrawImage）
 function dgsIsCustomTextureDisabled(mixed)
 	local instance = dgsResolveDrawableInstance(mixed)
 	return (instance and instance.dt.disableCustomTexture) and true or false
-end
-
--- 取元素的创建点追踪信息（调试模式 3 下由元素构造时写入 dt.debugTrace）。
--- 返回 nil 是正常情况，调用方应自行处理"无法追踪"。
-function dgsGetDrawableDebugTrace(mixed)
-	local instance = dgsResolveDrawableInstance(mixed)
-	if not instance then return nil end
-	return instance.dt.debugTrace
 end
 
 -- ==================== 自检 ====================
@@ -112,9 +104,25 @@ function dgsDescribeDrawable(mixed)
 	local drawer = dgsGetCustomTextureDrawer(pluginType)
 	return string.format(
 		"type=%s plugin=%s drawer=%s disabled=%s isInstance=%s",
-		tostring(dgsGetType(mixed)),
+		tostring(dgsTypeOf(mixed)),
 		tostring(pluginType),
 		drawer and "yes" or "no",
 		dgsIsCustomTextureDisabled(mixed) and "yes" or "no",
 		instance and "yes" or "no")
+end
+
+-- 这个东西要用注册的画法吗？普通贴图返回 nil。每次画图都会问，所以先挡掉最常见的情况。
+-- 别处（兼容层）还有自己的一套登记时，放进 gDrawerFinders。
+gDrawerFinders = {}
+function dgsFindDrawer(image)
+	local instance = type(image) == "table" and image or gElementsByMTAElement[image]
+	if instance then
+		if instance.dt.disableCustomTexture then return nil end
+		return gDGSCustomTexture[instance.dt.asPlugin or instance.dt.type]
+	end
+	for i = 1, #gDrawerFinders do
+		local drawer = gDrawerFinders[i](image)
+		if drawer then return drawer end
+	end
+	return next(gDGSCustomTexture) and isElement(image) and gDGSCustomTexture[getElementType(image)] or nil
 end

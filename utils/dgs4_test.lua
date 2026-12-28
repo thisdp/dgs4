@@ -87,7 +87,7 @@ function dgsTestCreateImages()
 
     local imgA = dgsImage(nil, 560, 100, 200, 200, tex)
     outputChatBox(string.format("[DGS4 Test] Created texture image #%d (type=%s plugin=%s)",
-        imgA.dt.uid, dgsGetType(imgA), tostring(dgsGetPluginType(imgA))))
+        imgA.dt.uid, dgsTypeOf(imgA), tostring(dgsGetPluginType(imgA))))
 
     -- ② 自定义渲染器当图像源：走 dgsGetPluginType → asPlugin → gDGSCustomTexture
     local cr = dgsCustomRenderer(560, 320, 200, 200, nil)
@@ -126,11 +126,6 @@ function dgsTestShowTree()
     dgsPrintElementTree(nil, 5)
 end
 
--- 显示统计信息
-function dgsTestShowStats()
-    dgsPrintRenderStats()
-end
-
 -- 打印脏列表
 function dgsTestShowDirty()
     local count = 0
@@ -164,15 +159,6 @@ end)
 
 addCommandHandler("dgsdebugtree", function()
     dgsTestShowTree()
-end)
-
-addCommandHandler("dgsdebugreset", function()
-    dgsResetRenderStats()
-    outputChatBox("[DGS4] Render stats reset")
-end)
-
-addCommandHandler("dgsdebugstats", function()
-    dgsTestShowStats()
 end)
 
 addCommandHandler("dgsdebugdirty", function()
@@ -391,8 +377,8 @@ addCommandHandler("dgstrans", dgsTestTranslation)
 -- /dgsres —— 检查 plugin 引用的 shader / html 资源是否随迁移补齐
 function dgsTestResources()
     local files = {
-        "plugin/BlurBox/blurBox.fx",
-        "plugin/Gradient/gradient.fx",
+        "compat/plugin/shaders/blurBox.fx",
+        "compat/plugin/shaders/gradient.fx",
         "html/media.html",
         "pasteHandler/pasteHandler.html",
     }
@@ -520,7 +506,7 @@ function dgsTestSVG()
 
     -- ① 创建 + 类型回退 + drawer 注册
     local svg = dgsCreateSVG(100, 100)
-    pass = check("dgsGetType svg", dgsGetType(svg), "svg") and pass
+    pass = check("dgsTypeOf svg", dgsTypeOf(svg), "svg") and pass
     pass = check("dgsGetPluginType svg", dgsGetPluginType(svg), "svg") and pass
     pass = check("drawer registered", dgsGetCustomTextureDrawer("svg") ~= nil, true) and pass
 
@@ -566,7 +552,7 @@ function dgsTestEffect3D()
     -- ① 创建 shader（effect3d 是原生 shader element，非 DGS class）
     local e3d = dgsCreateEffect3D()
     pass = check("create returns shader", isElement(e3d), true) and pass
-    pass = check("dgsGetType shader", dgsGetType(e3d), "shader") and pass
+    pass = check("dgsTypeOf shader", dgsTypeOf(e3d), "shader") and pass
 
     -- ② rotFactor 默认 2，往返 5
     pass = check("default rotFactor", dgsEffect3DGetRotationFactor(e3d), 2) and pass
@@ -617,7 +603,7 @@ function dgsTestRemoteImage()
     -- ① 创建 shader（不传 website，不自动请求）
     local ri = dgsCreateRemoteImage()
     pass = check("create returns shader", isElement(ri), true) and pass
-    pass = check("dgsGetType shader", dgsGetType(ri), "shader") and pass
+    pass = check("dgsTypeOf shader", dgsTypeOf(ri), "shader") and pass
 
     -- ② 默认状态
     pass = check("default loadState", dgsGetRemoteImageLoadState(ri), 0) and pass
@@ -681,7 +667,7 @@ function dgsTestQRCode()
     -- ② dgsRequestQRCode API（本地同步生成，loaded 恒 true）
     local tex = dgsRequestQRCode("https://wiki.multitheftauto.com")
     pass = check("create returns texture", isElement(tex), true) and pass
-    pass = check("dgsGetType texture", dgsGetType(tex), "texture") and pass
+    pass = check("dgsTypeOf texture", dgsTypeOf(tex), "texture") and pass
     pass = check("loaded = true（本地同步）", dgsGetQRCodeLoaded(tex), true) and pass
 
     -- ③ 销毁不报错
@@ -735,7 +721,8 @@ function dgsTestCustomCursor()
     destroyElement(tex)
 
     -- ⑥ 降级路径 + 类型校验
-    pass = check("no cursorType degraded", dgsSetCustomCursorImage(), false) and pass
+    pass = check("load style cursors", dgsSetCustomCursorImage(), true) and pass
+    pass = check("arrow cursor loaded", dgsGetCustomCursorImage("arrow") ~= false, true) and pass
     local ok = pcall(dgsSetCustomCursorImage, "invalid_type", tex)
     pass = check("invalid type errors", ok, false) and pass
 
@@ -748,11 +735,18 @@ end
 
 addCommandHandler("dgscursor", dgsTestCustomCursor)
 
--- /dgslabelblur —— LabelBlurEffect 移植验证。
--- 验证：① 返回 BlurBox 实例并回填 label.dt.blurBox
---      ② 渲染注入走 customRenderers.preRender（通用底层）
---      ③ preRender 手动执行不报错，且懒绑定 sourceTexture
---      ④ label 销毁时 blurbox 经 destructionList 自动销毁
+-- /dgslabelblur —— LabelBlurEffect 兼容插件验证。
+-- 兼容层返回的是 DGS3 风格的 MTA 元素（dgs-dxblurbox / dgs-dxcustomrenderer），
+-- 不是 DGS4 实例表，所以这里统一走公开入口，不再断言 .dt/.parent/.dt.sourceTexture：
+--   · 返回的 blurbox：用 isElement 和 dgsGetPluginType 核对
+--   · 插件写到 label 上的 blurBox / blurEffect：用 compat 的 dgsGetProperty 读取
+--     （dgsSetData 把它们存进 label 的 props，不是 label 声明的属性）
+--   · 模糊源：dgsCustomRendererGetRenderTarget + dgsBlurBoxGetTexture
+--   · 渲染注入：label:getCustomPreRender()
+-- 验证：① 创建成功，preRender 已装到 label 上
+--      ② 手动执行 preRender 不报错，贴图/分辨率跟 customRenderer 对得上（含缩放后重绑）
+--      ③ 非法 label 参数会报错
+--      ④ label 销毁后 blurbox 和 customRenderer 自动销毁
 function dgsTestLabelBlurEffect()
     local function check(label, got, want)
         local pass = (got == want)
@@ -765,30 +759,60 @@ function dgsTestLabelBlurEffect()
 
     -- ① 创建 label + blur 效果
     local label = dgsLabel(nil, 100, 100, 300, 60, "模糊文本效果", tocolor(255, 255, 255, 255))
-    pass = check("label created", type(label) == "table" and label.dt.type == "dgs-label", true) and pass
+    pass = check("label created", dgsTypeOf(label), "dgs-label") and pass
 
     local blurbox = dgsCreateBlurTextEffect(label, 0, 0, 5, 1.0, 1.5)
-    pass = check("returns blurbox", type(blurbox) == "table" and blurbox.dt.type == "dgs-blurbox", true) and pass
-    pass = check("label.blurBox set", label.dt.blurBox == blurbox, true) and pass
-    pass = check("preRender installed", type(label.customRenderers.preRender) == "function", true) and pass
-    pass = check("not in render tree", blurbox.parent == nil, true) and pass
+    pass = check("returns blurbox element", isElement(blurbox), true) and pass
+    pass = check("blurbox plugin type", dgsGetPluginType(blurbox), "dgs-dxblurbox") and pass
+    pass = check("label.blurBox set", dgsGetProperty(label, "blurBox") == blurbox, true) and pass
 
-    -- ② 手动 update + 触发一次 preRender（模拟渲染帧）
+    local effect = dgsGetProperty(label, "blurEffect")
+    pass = check("effect is customRenderer",
+        isElement(effect) and dgsGetPluginType(effect) == "dgs-dxcustomrenderer", true) and pass
+    pass = check("effect bound to label",
+        dgsGetData(effect, "parentLabel") == label, true) and pass
+
+    local preRender = label:getCustomPreRender()
+    pass = check("preRender installed", type(preRender) == "function", true) and pass
+
+    -- ② 手动触发一次 preRender（模拟渲染帧），核对模糊源已绑到 customRenderer 的 RT
     label:update()
     local x, y = label:getAbsPosition()
     local w, h = label:getAbsSize()
-    local ok = pcall(label.customRenderers.preRender, x, y, w, h, label)
+    if w <= 0 or h <= 0 then w, h = dgsGetSize(label) end
+    local ok, err = pcall(preRender, x, y, w, h, label)
+    if not ok then outputDebugString("[DGS4] labelblur preRender 出错: " .. tostring(err), 3) end
     pass = check("preRender runs", ok, true) and pass
-    pass = check("source bound after preRender", isElement(blurbox.dt.sourceTexture), true) and pass
+
+    local rt = dgsCustomRendererGetRenderTarget(effect)
+    pass = check("effect RT is element", isElement(rt), true) and pass
+    pass = check("blurbox samples effect RT", dgsBlurBoxGetTexture(blurbox) == rt, true) and pass
+    local rtW, rtH = dgsCustomRendererGetRenderTargetSize(effect)
+    local bbW, bbH = dgsBlurBoxGetResolution(blurbox)
+    pass = check("blurbox/RT sizes match", bbW == rtW and bbH == rtH, true) and pass
+
+    -- 尺寸变化后 preRender 应重建 RT 并把新贴图重新绑给 blurbox
+    dgsSetSize(label, 240, 80, false)
+    local nw, nh = dgsGetSize(label)
+    local okResize = pcall(preRender, x, y, nw, nh, label)
+    pass = check("preRender runs after resize", okResize, true) and pass
+    local newRt = dgsCustomRendererGetRenderTarget(effect)
+    pass = check("RT recreated on resize", newRt ~= rt and isElement(newRt), true) and pass
+    pass = check("blurbox resamples new RT", dgsBlurBoxGetTexture(blurbox) == newRt, true) and pass
+    local nbbW, nbbH = dgsBlurBoxGetResolution(blurbox)
+    pass = check("blurbox size follows label", nbbW == nw and nbbH == nh, true) and pass
 
     -- ③ 参数类型校验
     local okBad = pcall(dgsCreateBlurTextEffect, "not-a-label", 0, 0, 5, 1.0, 1.0)
     pass = check("invalid label errors", okBad, false) and pass
+    local okNil = pcall(dgsCreateBlurTextEffect, nil, 0, 0, 5, 1.0, 1.0)
+    pass = check("nil label errors", okNil, false) and pass
 
-    -- ④ 销毁 label → blurbox 自动销毁
+    -- ④ 销毁 label → blurbox / customRenderer 自动销毁
     label:destroy()
     pass = check("label destroyed", label:isValid(), false) and pass
-    pass = check("blurbox auto-destroyed", blurbox:isValid(), false) and pass
+    pass = check("blurbox auto-destroyed", isElement(blurbox), false) and pass
+    pass = check("customRenderer auto-destroyed", isElement(effect), false) and pass
 
     outputDebugString("[DGS4] LabelBlurEffect 测试: " .. (pass and "全部通过" or "有失败项"), 3)
 end
@@ -859,13 +883,16 @@ function dgsTestCmd()
     pass = check("dgsIsPluginType type", dgsIsPluginType("dgs-cmd"), true) and pass
 
     -- ③ 创建 cmd（memo 实例，asPlugin 标记）
-    local cmd = dgsCreateCmd(0, 0, 400, 300, false, nil)
+    local cmdElement = dgsCreateCmd(0, 0, 400, 300, false, nil)
+    pass = check("create returns element", isElement(cmdElement), true) and pass
+    local cmd = dgsResolveInstanceStrict(cmdElement)
     pass = check("create returns instance", dgsGetPluginType(cmd), "dgs-cmd") and pass
-    pass = check("dgsGetType instance memo", dgsGetType(cmd), "dgs-memo") and pass
+    pass = check("dgsTypeOf instance memo", dgsTypeOf(cmd), "dgs-memo") and pass
 
     -- ④ edit 挂在 memo 底部
     local edit = dgsCmdGetEdit(cmd)
-    pass = check("dgsCmdGetEdit returns edit", dgsGetType(edit), "dgs-edit") and pass
+    pass = check("dgsCmdGetEdit returns element", isElement(edit), true) and pass
+    pass = check("dgsCmdGetEdit returns edit", dgsTypeOf(dgsResolveInstanceStrict(edit)), "dgs-edit") and pass
 
     -- ⑤ 注册 + 执行命令，验证输出写入 memo
     dgsCmdAddCommandHandler(cmd, "selftest", function(c)
@@ -949,7 +976,7 @@ function dgsTestGIF()
     -- ④ 创建 GIF 实例
     local gif = dgsCreateGIF(gifData, true)
     pass = check("create returns instance", dgsGetPluginType(gif), "dgs-gif") and pass
-    pass = check("dgsGetType instance", dgsGetType(gif), "dgs-gif") and pass
+    pass = check("dgsTypeOf instance", dgsTypeOf(gif), "dgs-gif") and pass
     local sw, sh = dgsGIFGetSize(gif)
     pass = check("getSize", sw .. "x" .. sh, "1x1") and pass
     pass = check("getImageCount", dgsGIFGetImageCount(gif), 1) and pass
@@ -986,16 +1013,6 @@ end
 
 addCommandHandler("dgsgif", dgsTestGIF)
 
-addCommandHandler("dgsdebugon", function()
-    gDGSDebug = true
-    outputChatBox("[DGS4] Debug mode ON")
-end)
-
-addCommandHandler("dgsdebugoff", function()
-    gDGSDebug = false
-    outputChatBox("[DGS4] Debug mode OFF")
-end)
-
 -- ==================== 帮助信息 ====================
 
 function dgsTestShowHelp()
@@ -1004,8 +1021,6 @@ function dgsTestShowHelp()
 /dgstest - 创建测试元素
 /dgstestdestroy - 销毁测试元素
 /dgsdebugtree - 显示元素树
-/dgsdebugreset - 重置性能统计
-/dgsdebugstats - 显示性能统计
 /dgsdebugdirty - 显示脏元素列表
 /dgsdebugsim [x] [y] - 模拟一次点击，验证输入管线
 /dgsprop - 打印类型注册表 + 完整性校验
@@ -1013,8 +1028,6 @@ function dgsTestShowHelp()
 /dgstrans - 多语言系统完整闭环测试
 /dgsres - 检查 plugin shader/html 资源是否补齐
 /dgsplugin - 插件运行时闭环测试（登记/广播/销毁清理）
-/dgsdebugon - 启用调试模式
-/dgsdebugoff - 禁用调试模式
 /dgstesthelp - 显示此帮助信息
 ]]
     outputChatBox(help)

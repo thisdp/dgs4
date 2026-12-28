@@ -1,0 +1,12 @@
+-- 随机对比 seed 11：move 后尚未渲染下一帧，读取的应是当前光标坐标。
+showCursor(true)
+local label = dgsCreateLabel(100, 50, 100, 50, "cursor", false)
+Sim.move(10, 10)
+Sim.step(2)
+Sim.move(125, 75)
+note("immediate screen", dgsGetCursorPosition())
+note("immediate relative", dgsGetCursorPosition(label, true))
+Sim.step(1)
+note("next frame", dgsGetCursorPosition())
+showCursor(false)
+note("hidden", dgsGetCursorPosition())
