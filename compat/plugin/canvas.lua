@@ -1,11 +1,11 @@
 --[[
 ================================================================================
-兼容 DGS 3：画布（把一张可绘制素材画进 RenderTarget，再当图片用）
+DGS 3 compatibility: canvas (draw a drawable asset into a RenderTarget, then use it as an image)
 ================================================================================
 
-旧版的 dgsCustomTexture 只刷新 RenderTarget，没有把画布画到图片上，所以 canvas
-放在图片里看不到东西。这里刷新后会把 RenderTarget 按图片的位置画出来。后端
-回调仍由 compat/plugin/customRenderer.lua 的后端渲染列表调用。
+The old dgsCustomTexture only refreshed the RenderTarget and did not draw the canvas onto the image, so a canvas
+inside an image showed nothing. Here, after refreshing, the RenderTarget is drawn at the image's position. Back-end
+callbacks are still invoked by the back-end render list in compat/plugin/customRenderer.lua.
 ]]
 dgsRegisterPluginType("dgs-dxcanvas")
 DGSI_RegisterMaterialType("dgs-dxcanvas", "texture")
@@ -71,7 +71,7 @@ function dgsCanvasRender(canvas)
     dxSetRenderTarget()
 end
 
--- 图片移动后位置要跟着变，所以用 dgsDrawCall 在播放时再画
+-- After the image moves, the position must follow, so use dgsDrawCall to draw at playback time
 local function draw(canvas, area)
     local x, y, w, h, rotation, rotationX, rotationY, color, postGUI = unpack(area)
     dgsCanvasRender(canvas)

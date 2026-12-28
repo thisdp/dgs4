@@ -1,4 +1,4 @@
--- 网络图片：下载、失败、重新下载、别人删了贴图
+-- Remote image: download, failure, redownload, another script deleting the texture
 note("api", type(dgsRemoteImageRequest), type(dgsRemoteImageAbort), type(dgsRemoteImageGetTexture), type(dgsGetRemoteImageLoadState))
 local states = {}
 addEventHandler("onDgsRemoteImageLoad", root, function(response) states[#states + 1] = tostring(response.success) end)

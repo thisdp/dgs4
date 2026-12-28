@@ -1,5 +1,5 @@
--- 鼠标、光标事件：DGS3 和 DGS4 跑同一份场景，记录每个事件的次数、参数、顺序。
--- 只监听 DGS3 utility.lua 里公开的 19 个鼠标/光标事件；生命周期事件在别的场景。
+-- Mouse, cursor events: DGS3 and DGS4 run the same scene, recording each event's count, arguments and order.
+-- Only listens to the 19 public mouse/cursor events in DGS3's utility.lua; lifecycle events are in another scene.
 showCursor(true)
 local WATCH = {
     "onDgsCursorTypeChange", "onDgsCursorStateChange",
@@ -61,7 +61,7 @@ local function report(name)
         end
     end
     note(name, table.concat(parts, "; "))
-    -- 连续相同的事件合并成 名字×次数
+    -- Merge consecutive identical events into name×count
     local runs = {}
     for i = 1, #order do
         local r = runs[#runs]
@@ -77,52 +77,52 @@ local btn2 = named(dgsCreateButton(400, 100, 100, 60, "Mouse2", false), "btn2")
 Sim.step(3)
 reset()
 
--- 1) 进入元素
+-- 1) Enter an element
 Sim.move(150, 150) Sim.step(1) report("enter")
--- 2) 在元素内移动
+-- 2) Move inside the element
 reset() Sim.move(160, 150) Sim.step(1) report("move")
--- 3) 停在元素上（悬停）
+-- 3) Stay on the element (hover)
 reset() Sim.step(2) report("hover")
--- 4) 停够时间（MouseStay 默认 1000ms）
+-- 4) Stay long enough (MouseStay defaults to 1000ms)
 reset() Sim.step(70) report("stay")
--- 5) 滚轮
+-- 5) Wheel
 reset() Sim.wheel(false, 1) report("wheel down")
 reset() Sim.wheel(true, 1) report("wheel up")
--- 6) 单击（按下、松开）
+-- 6) Single click (down, up)
 local function wait(turn) Sim.step(20) reset() end
 wait()
 Sim.click(150, 150) report("click")
--- 7) 连击：间隔 250ms 内再点一次
+-- 7) Multi-click: click again within 250ms
 wait()
 Sim.click(150, 150) report("one")
 Sim.click(150, 150) report("two")
--- 8) 三次连击，MultiClick 计数继续
+-- 8) Triple click; the MultiClick count keeps going
 Sim.click(150, 150) report("three")
--- 9) 按住拖动
+-- 9) Hold and drag
 wait()
 Sim.move(150, 150) Sim.step(1) Sim.mouse("left", "down") Sim.step(1)
 Sim.move(175, 160) Sim.step(1) report("drag start")
 Sim.move(180, 165) Sim.step(1) Sim.mouse("left", "up") Sim.step(1) report("drag end")
--- 10) 从一个元素移到另一个元素，再移回：Enter/Leave 的第三个参数
+-- 10) Move from one element to another and back: the third argument of Enter/Leave
 Sim.move(150, 150) Sim.step(1)
 reset() Sim.move(450, 130) Sim.step(1) report("leave to another element")
 reset() Sim.move(150, 150) Sim.step(1) report("enter from another element")
 reset() Sim.move(500, 500) Sim.step(1) report("leave")
--- 11) 光标显示状态变化（先藏再显示）
+-- 11) Cursor visibility changes (hide then show)
 showCursor(false) Sim.step(2) report("cursor hidden")
 showCursor(true) Sim.step(2) report("cursor shown")
--- 12) 光标类型：进入按钮是 pointer，移开是 arrow
+-- 12) Cursor type: entering a button is pointer, leaving is arrow
 reset() Sim.move(150, 150) Sim.step(2) report("cursor over button")
 reset() Sim.move(500, 500) Sim.step(2) report("cursor off button")
 
--- 13) cancelEvent 能不能拦住 onDgsMousePreClick 后面的点击
+-- 13) Whether cancelEvent can stop the click after onDgsMousePreClick
 reset()
 local cancelPre = function() cancelEvent() end
 addEventHandler("onDgsMousePreClick", root, cancelPre)
 Sim.click(150, 150) report("preclick cancelled")
 removeEventHandler("onDgsMousePreClick", root, cancelPre)
 
--- 14) cancelEvent 能不能拦住 onDgsDrag 后的拖放数据
+-- 14) Whether cancelEvent can stop the drag-drop data after onDgsDrag
 wait()
 Sim.move(150, 150) Sim.step(1)
 local dragCancelled = function() cancelEvent() end

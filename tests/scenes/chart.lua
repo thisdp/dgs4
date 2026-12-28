@@ -1,4 +1,4 @@
--- 图表（line）：标签、数据集、样式、数据增删；数据没变时不重建 SVG；窗口移动/滚动时位置跟着变
+-- Charts (line): labels, datasets, styles, adding/removing data; no SVG rebuild when data doesn't change; position follows window move/scroll
 local chart = dgsCreateChart(100, 80, 400, 240, "line", false)
 note("type", dgsGetType(chart), dgsGetPluginType(chart))
 dgsSetProperty(chart, "axisYScaler", { 0, 100 })
@@ -16,7 +16,7 @@ note("style", dgsChartDatasetSetStyle(chart, datasetID, {
 dgsChartDatasetSetData(chart, datasetID, { 20, 40, 60, 80, 50, 70 })
 Sim.step(3) shot("chart")
 
--- 数据不变的时候不能让 SVG 每帧重建
+-- When data is unchanged, the SVG must not be rebuilt every frame
 local svg = dgsGetProperty(chart, "svg")
 local version = Sim.info[svg].version or 0
 Sim.step(4)
@@ -75,8 +75,8 @@ dgsScrollPaneSetScrollPosition(pane, 50, 0)
 Sim.step(4) Sim.step(1)
 note("pane scrolled", chartOps(paneChart, 281, 603))
 
--- 旧版 dgsChartRemoveDataset 把数据表当 SVG 节点传给 dgsSVGDestroyNode 会报错，
--- DGS4 改成销毁 [0]，这里只验证 DGS4 的修正（放在最后，不影响上面的对照）。
+-- The old dgsChartRemoveDataset passed the data table as an SVG node to dgsSVGDestroyNode and errored,
+-- DGS4 was changed to destroy [0]; only the DGS4 fix is verified here (placed at the end so it doesn't affect the comparisons above).
 if version == "dgs4" then
     local tempID = dgsChartAddDataset(chart, "temp")
     dgsChartDatasetSetData(chart, tempID, { 1, 2, 3 })

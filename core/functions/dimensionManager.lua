@@ -1,33 +1,33 @@
 --[[
 ================================================================================
-DGS4 维度管理器 - 坐标计算、脏标记管理
+DGS4 dimension manager - coordinate calculation, dirty flag management
 ================================================================================
 
-职责：
-  1. 全局脏标记管理：追踪需要更新的元素
-  2. 批量更新：执行所有脏元素的 update() 方法
-  3. GUI树遍历：提供高效的树遍历接口
-  4. 根元素管理：管理顶级元素列表
+Responsibilities:
+  1. Global dirty flag management: track elements that need updating
+  2. Batch updates: run update() on all dirty elements
+  3. GUI tree traversal: provide an efficient tree traversal interface
+  4. Root element management: manage the top-level element list
 
-核心流程：
-  1. 元素属性改变 → markDirty() → gDirtyList[element] = true
-  2. 渲染前 → dgsUpdateDirtyElements() → 遍历 gDirtyList，调用 update()
-  3. update() → 计算 cache 中的绝对值 → 为 render() 准备数据
+Core flow:
+  1. Element property changes → markDirty() → gDirtyList[element] = true
+  2. Before rendering → dgsUpdateDirtyElements() → walk gDirtyList, call update()
+  3. update() → compute absolute values in cache → prepare data for render()
 ]]
 
--- ==================== 根元素管理 ====================
+-- ==================== Root element management ====================
 
--- 根元素分三层：bottom < center < top，同一层里后面的盖住前面的。
+-- Root elements have three layers: bottom < center < top; within a layer, later ones cover earlier ones.
 local layerOrder = { bottom = 1, center = 2, top = 3 }
 
--- 谁在根表里。弱键：元素不再被引用时自动消失。
--- 值是一个位置提示（可能过期），rootIndex 用前会核对，不准则回到从尾扫描。
+-- Who is in the root table. Weak keys: they disappear automatically when no longer referenced.
+-- The value is a position hint (may be stale); rootIndex verifies before use and falls back to a scan from the tail when wrong.
 local inRoot = setmetatable({}, { __mode = "k" })
--- 按顺序销毁一批根时，不为每个元素搬一遍整个数组。头部置 false（保持 # 稳定），
--- 到需要遍历稠密数组时再搬一次。live 段内部仍是原顺序。
+-- When destroying a batch of roots in order, do not move the whole array for each element. Set the head to false (keeping # stable),
+-- and compact once when a dense array needs to be traversed. The order inside the live segment is unchanged.
 local rootHead = 1
 
--- 根表不长，但删/查的都是最近创建的元素，从表尾找通常第一次就中。
+-- The root table is short, but deletes/lookups are for recently created elements; searching from the tail usually hits on the first try.
 local function rootIndex(element)
     local hint = inRoot[element]
     if type(hint) == "number" and gRenderRoots[hint] == element then return hint end
@@ -36,8 +36,8 @@ local function rootIndex(element)
     end
 end
 
--- 这个元素该插在哪儿：它所在层的最前面（atBack）或最后面。
--- 追加到本层末尾时从表尾往前找；放到层底时从前往后找，跳过更低的层。
+-- Where this element should be inserted: at the front (atBack) or back of its layer.
+-- When appending to the end of a layer search from the tail backwards; when placing at the layer bottom search from the front, skipping lower layers.
 local function layerSlot(layer, atBack)
     local order = layerOrder[layer or "center"] or 2
     if not atBack then
@@ -86,7 +86,7 @@ function dgsRemoveRootElement(element)
     return true
 end
 
--- 改变根元素所在的层
+-- Change the root element's layer
 function dgsSetElementLayer(element, layer)
     if not layerOrder[layer] then return false end
     element.dt.layer = layer
@@ -94,7 +94,7 @@ function dgsSetElementLayer(element, layer)
     return true
 end
 
--- 移到同级元素的最前面 / 最后面。toBack 时放到最底下。
+-- Move to the front / back of sibling elements. toBack puts it at the very bottom.
 local function reorder(element, toBack)
     local list
     if element.parent then
@@ -119,8 +119,8 @@ local function reorder(element, toBack)
     gTreeChanged = true
 end
 
--- 把根元素放到它所在层里的第 index 个位置（1 是本层最底下）。
--- compat 的 dgsSetCurrentLayerIndex 用这个，别直接改 gRenderRoots。
+-- Put the root element at position index within its layer (1 is the bottom of the layer).
+-- Used by compat's dgsSetCurrentLayerIndex; do not modify gRenderRoots directly.
 function dgsSetRootLayerIndex(element, index)
     if not inRoot[element] then return false end
     local i = rootIndex(element)
@@ -136,7 +136,7 @@ function dgsSetRootLayerIndex(element, index)
             count = count + 1
         end
     end
-    if first == 0 then first = layerSlot(layer, true) end      -- 这一层没有别人
+    if first == 0 then first = layerSlot(layer, true) end      -- Nobody else in this layer
     local slot = first + math.clamp(index, 1, count + 1) - 1
     table.insert(gRenderRoots, slot, element)
     inRoot[element] = slot
@@ -144,8 +144,8 @@ function dgsSetRootLayerIndex(element, index)
     return true
 end
 
--- 提到最前面，默认连同它的所有上级一起（点击一个窗口里的按钮，窗口也要到最前面）。
--- dt.changeOrder == false 的元素保持原来的顺序。
+-- Raise to the front, by default together with all its ancestors (clicking a button in a window must also raise the window).
+-- Elements with dt.changeOrder == false keep their original order.
 function dgsRaiseElement(element, dontMoveParent)
     while element do
         if element.dt.changeOrder ~= false then reorder(element) end
@@ -170,9 +170,9 @@ function dgsGetRootElements()
     return gRenderRoots
 end
 
--- ==================== 脏标记批处理 ====================
+-- ==================== Dirty flag batching ====================
 
--- 标记元素为脏（供 dgsElement:markDirty() 调用）
+-- Mark an element dirty (called by dgsElement:markDirty())
 function dgsMarkElementAsDirty(element)
     if element and element:isValid() then
         gDirtyList[element] = true
@@ -180,12 +180,12 @@ function dgsMarkElementAsDirty(element)
     end
 end
 
--- 先处理靠近根的：父元素更新时会顺带更新受影响的子元素，反过来就要算两遍。
--- 几张表反复使用，静止的界面每帧不产生垃圾。
+-- Handle those closer to the root first: updating a parent updates affected children along the way; the reverse would compute twice.
+-- Several tables are reused so a static UI produces no garbage per frame.
 local spare, levels = {}, {}
-local updating = false          -- 正在排版
+local updating = false          -- Currently laying out
 
--- 排版时发现要触发的事件先放这里（每个占 6 格），排完再触发
+-- Events discovered during layout that must be triggered are queued here first (6 slots each), then triggered after layout
 local events, eventCount, spareEvents, firing = {}, 0, {}, false
 
 function dgsQueueLayoutEvent(name, element, a, b, c, d)
@@ -194,7 +194,7 @@ function dgsQueueLayoutEvent(name, element, a, b, c, d)
     eventCount = n + 6
 end
 
--- 处理函数里引起的新事件留到下一帧：两个元素互相改大小时不会没完没了
+-- New events caused by handlers are left to the next frame: two elements changing each other's size will not loop forever
 local function fireLayoutEvents()
     local list, count = events, eventCount
     events, eventCount, spareEvents = spareEvents, 0, list
@@ -205,13 +205,14 @@ local function fireLayoutEvents()
             local ok, problem = pcall(dgsTriggerEvent, list[i], element, list[i + 2], list[i + 3], list[i + 4], list[i + 5])
             if not ok then outputDebugString("[DGS4] " .. tostring(list[i]) .. " 出错: " .. tostring(problem), 2) end
         end
-        list[i + 1] = false         -- 不留着已经删掉的元素
+        list[i + 1] = false         -- Do not keep elements that were deleted
     end
     firing = false
 end
 
--- 布局过程中又会有元素变脏（滚动面板量完内容后要挪滚动条），所以多跑几遍，直到没有为止
+-- Elements can become dirty again during layout (scroll panes move scrollbars after measuring content), so loop several times until none remain
 function dgsUpdateDirtyElements()
+    if gStyleHook and not updating then dgsApplyStyleSheets() end
     for _ = 1, 5 do
         if next(gDirtyList) == nil then break end
         dgsUpdateDirtyPass()
@@ -220,9 +221,9 @@ function dgsUpdateDirtyElements()
 end
 
 function dgsUpdateDirtyPass()
-    local outer = updating          -- 排版时读位置会再进来一次
+    local outer = updating          -- Reading positions during layout can re-enter here
     updating = true
-    -- update 过程中可能再次 markDirty，那些留到下一帧
+    -- update may markDirty again; leave those for the next frame
     local list = gDirtyList
     gDirtyList = spare
     spare = list
@@ -247,7 +248,7 @@ function dgsUpdateDirtyPass()
                 local element = level[i]
                 level[i] = false
                 if element.dt.valid and element.dt.isDirty then
-                    local ok, problem = pcall(element.update, element)      -- 一个出错不能连累后面的都不排版
+                    local ok, problem = pcall(element.update, element)      -- One failure must not stop later elements from being laid out
                     if not ok then
                         element.dt.isDirty = false
                         outputDebugString("[DGS4] " .. tostring(element.dt.type) .. " 排版出错: " .. tostring(problem), 2)
@@ -265,21 +266,21 @@ function dgsGetDirtyList()
     return gDirtyList
 end
 
--- ==================== 元素归哪个资源 ====================
+-- ==================== Which resource an element belongs to ====================
 
--- 资源 -> 它创建的元素。资源停止时一起销毁，不然界面会一直留在屏幕上。
+-- Resource -> elements it created. Destroyed together when the resource stops, otherwise the UI would stay on screen.
 local owned = {}
 
 function dgsBindToResource(element, res)
     element.dt.ownerResource = res
-    element.dt.createdAt = gTracedLine          -- 只有调试时才有
+    element.dt.createdAt = gTracedLine          -- Only present during debugging
     if not res or res == resource then return end
     local list = owned[res]
     if not list then list = {}; owned[res] = list end
     list[element] = true
 end
 
--- 元素销毁时，把各处还记着它的引用清掉
+-- When an element is destroyed, clear references to it held elsewhere
 function dgsForgetElement(element)
     local list = owned[element.dt.ownerResource]
     if list then list[element] = nil end
@@ -307,20 +308,20 @@ addEventHandler("onClientResourceStop", root, function(res)
     end
 end)
 
--- 外面直接 destroyElement(元素) 时，也要走正常的销毁流程
+-- When destroyElement(element) is called directly from outside, it must also go through the normal destroy flow
 addEventHandler("onClientElementDestroy", root, function()
     local element = gElementsByMTAElement[source]
     if element and element.dt.valid then
-        -- MTA 已经在销毁这个句柄。仍按 DGS 原有顺序清理并发 onDgsDestroy，
-        -- 但不要在原生事件的处理函数里重进同一个 destroyElement。
+        -- MTA is already destroying this handle. Still clean up in the original DGS order and fire onDgsDestroy,
+        -- but do not re-enter the same destroyElement inside a native event handler.
         element.dt.nativeDestroying = true
         element:destroy()
     end
 end)
 
--- ==================== 树遍历工具 ====================
+-- ==================== Tree traversal utilities ====================
 
--- 深度优先遍历：从根到叶
+-- Depth-first traversal: from root to leaf
 function dgsTraverseTree(callback, filterFn, root)
     root = root or nil
     
@@ -332,7 +333,7 @@ function dgsTraverseTree(callback, filterFn, root)
         end
         
         if callback(element, depth) == false then
-            return  -- 返回 false 可中断遍历
+            return  -- Return false to stop traversal
         end
         
         if element.children then
@@ -345,14 +346,14 @@ function dgsTraverseTree(callback, filterFn, root)
     if root then
         traverse(root)
     else
-        -- 从所有根元素开始
+        -- Start from all root elements
         for _, rootElement in ipairs(dgsGetRootElements()) do
             traverse(rootElement)
         end
     end
 end
 
--- 获取元素的所有祖先
+-- Get all ancestors of an element
 function dgsGetAncestors(element)
     local ancestors = {}
     local current = element.parent
@@ -365,7 +366,7 @@ function dgsGetAncestors(element)
     return ancestors
 end
 
--- 检查元素A是否是元素B的祖先
+-- Check whether element A is an ancestor of element B
 function dgsIsAncestor(ancestor, element)
     local current = element.parent
     
@@ -379,7 +380,7 @@ function dgsIsAncestor(ancestor, element)
     return false
 end
 
--- 获取元素在兄弟中的索引
+-- Get an element's index among siblings
 function dgsGetChildIndex(element)
     if not element.parent or not element.parent.children then
         return nil
@@ -394,25 +395,25 @@ function dgsGetChildIndex(element)
     return nil
 end
 
--- ==================== 孤儿元素检测 ====================
+-- ==================== Orphan element detection ====================
 
--- 孤儿元素：既不在 gRenderRoots 里，也不是任何元素的子元素。
+-- Orphan elements: neither in gRenderRoots nor a child of any element.
 --
--- 这类元素是最难发现的一种故障：不渲染、不参与命中测试、不报任何错，
--- 从外部看就像"这个控件没被创建"。
+-- These are the hardest kind of failure to find: not rendered, not hit-tested, no error at all,
+-- looking from outside like "this control was not created".
 --
--- 它的来源很具体：构造函数写成
+-- The source is specific: when a constructor is written as
 --     if parent then self:setParent(parent) end
--- 时，parent = nil 本该表示"根元素"，实际却让元素彻底脱网。
--- （本轮在 17 个元素文件里修掉了这个写法。）
+-- the parent = nil was supposed to mean "root element", but actually disconnected the element completely.
+-- (17 element files had this pattern fixed this round.)
 --
--- 把它变成"随时可查的数字"，而不是"看不见的洞" ——
--- 调试层（/debugdgs）里会写出来，不是 0 就说明有元素创建后没接进树。
+-- Make it a "number you can check anytime" instead of an "invisible hole" —
+-- it is written in the debug layer (/debugdgs); anything other than 0 means some element was not attached to the tree after creation.
 function dgsGetOrphanElements()
     local orphans = {}
     for _, element in pairs(gElements) do
-        -- dt.detached = true 的是"故意不入树"的辅助对象（文本分段、文本渲染器），
-        -- 不计入孤儿，否则真正的孤儿会被淹没在噪声里。
+        -- dt.detached = true marks helper objects "intentionally not in the tree" (text segments, text renderers);
+        -- they do not count as orphans, otherwise the real orphans would be drowned in noise.
         if element and element.dt and element.dt.valid
            and not element.parent and not element.dt.detached then
             local isRoot = false
@@ -430,7 +431,7 @@ function dgsGetOrphanElements()
     return orphans
 end
 
--- ==================== 调试工具 ====================
+-- ==================== Debug utilities ====================
 
 function dgsPrintElementTree(root, maxDepth)
     maxDepth = maxDepth or 10
@@ -438,8 +439,8 @@ function dgsPrintElementTree(root, maxDepth)
     local function printTree(element, depth)
         if depth > maxDepth then return end
 
-        -- 类型和编号存在 dt 里（dt.type / dt.uid）。
-        -- 旧代码用的 gType / gUID 宏从未定义，会直接 "table index is nil"。
+        -- The type and id live in dt (dt.type / dt.uid).
+        -- The gType / gUID macros used by old code were never defined and would immediately cause "table index is nil".
         local dt = element.dt
         if not dt then return end
 

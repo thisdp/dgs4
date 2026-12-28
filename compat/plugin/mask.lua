@@ -1,10 +1,10 @@
 --[[
 ================================================================================
-兼容 DGS 3：遮蔽（圆角/纹理遮罩/颜色反转等，返回 Shader 元素）
+DGS 3 compatibility: masking (rounded corners / texture mask / color inversion, etc.; returns a Shader element)
 ================================================================================
 
-旧版 dgsCreateMask 返回的是带 asPlugin = "dgs-dxmask" 的 Shader，图片直接把它
-当纹理源画；这里保持同一套接口和 Shader 参数，只把 .fx 路径换到 compat 目录。
+dgsCreateMask returned a Shader with asPlugin = "dgs-dxmask", and images drew it directly
+as a texture source; here the same interface and Shader parameters are kept, with only the .fx path moved to the compat directory.
 ]]
 dgsRegisterPluginType("dgs-dxmask")
 

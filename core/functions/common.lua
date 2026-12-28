@@ -1,20 +1,20 @@
 --[[
 ================================================================================
-DGS4 组件共用的几样东西：文字绘制、三态、颜色过渡、公共属性声明
+Things shared by DGS4 components: text drawing, tristate, color transitions, common property declarations
 ================================================================================
 
-三态：很多属性可以给一个值，也可以给 { 平常, 悬停, 按下 }。dgsPickState 负责取哪一个。
+Tristate: many properties accept one value or { normal, hover, pressed }. dgsPickState picks which one.
 
-文字：dgsDrawElementText(元素, …)
-  · 纯文字直接一次 dxDrawText，不建任何对象
-  · 分段富文本、阿拉伯文夹着英文、颜色码又要裁剪或换行、CSS 阴影，才用 richText.lua 排版
+Text: dgsDrawElementText(element, ...)
+  · Plain text goes straight to one dxDrawText with no objects created
+  · Only segmented rich text, Arabic mixed with English, color codes combined with clipping or wrapping, and CSS shadows use richText.lua layout
 ]]
 
 local type, isElement = type, isElement
 
--- ==================== 三态 ====================
+-- ==================== Tristate ====================
 
--- 1 平常，2 鼠标在上面，3 按住
+-- 1 normal, 2 mouse over, 3 pressed
 function dgsGetElementState(element)
     local state = gElementState
     if state.hovered ~= element then return 1 end
@@ -34,8 +34,8 @@ end
 local mix = interpolateColor
 
 --[[
-带过渡的颜色：状态变化后用 colorTransitionPeriod 毫秒从旧颜色变到新颜色。
-key 区分同一个元素上的几种颜色（背景、文字）。
+Color with transition: after a state change, fade from the old color to the new one over colorTransitionPeriod milliseconds.
+key distinguishes several colors on the same element (background, text).
 ]]
 function dgsTransitionColor(element, key, target)
     local dt = element.dt
@@ -44,7 +44,7 @@ function dgsTransitionColor(element, key, target)
     if not store then store = {}; dt._transition = store end
     local item = store[key]
     if not item then
-        store[key] = { target, target, 0 }          -- 起点、终点、开始时间
+        store[key] = { target, target, 0 }          -- start color, target color, start time
         return target
     end
     local now = getTickCount()
@@ -60,8 +60,8 @@ function dgsTransitionColor(element, key, target)
     return mix(item[1], target, progress)
 end
 
--- 停用时的颜色：disabledColor 是颜色就用它；是 true 就按 disabledColorPercent 变灰；是 false 不变。
--- 只看元素自己有没有被停用，父元素停用不变灰。
+-- Color when disabled: if disabledColor is a color use it; if true, grey it by disabledColorPercent; if false, do not change.
+-- Only check whether the element itself is disabled; a disabled parent does not make children grey.
 function dgsDisabledColor(element, color)
     local dt = element.dt
     if dt.enabled or not dt.disabledColor then return color end
@@ -71,7 +71,7 @@ function dgsDisabledColor(element, color)
     return tocolor(grey, grey, grey, a)
 end
 
--- { 值, 值, 是否相对 } 换成像素
+-- { value, value, relative } converted to pixels
 function dgsResolvePair(pair, w, h)
     if not pair then return 0, 0 end
     if pair[3] then return pair[1] * w, pair[2] * h end
@@ -83,9 +83,9 @@ function dgsResolveLength(value, whole)
     return value[2] and value[1] * whole or value[1]
 end
 
--- ==================== 字体 ====================
+-- ==================== Fonts ====================
 
--- 元素的字体：自己设的 → 样式里这种组件的 → 系统字体
+-- Element font: its own → the style for this component → system font
 function dgsGetElementFont(element)
     local dt = element.dt
     local font = dt.font
@@ -95,15 +95,17 @@ function dgsGetElementFont(element)
     return dgsCSSResolveFont(section and section.font or style.systemFontElement)
 end
 
--- ==================== 图片 ====================
+-- ==================== Images ====================
 
 --[[
-画一张"图片"，它可以是：贴图、着色器、画布、svg；{贴图, u, v, 宽, 高} 这样的一块；
-DGS 的绘制插件；没有图片（画纯色）。圆角矩形这类着色器在外面看就是普通的着色器元素。
+Draw an "image", which can be: a texture, shader, canvas, svg; a region like {texture, u, v, width, height};
+a DGS draw plugin; or no image (draw a solid color). Shaders like rounded rectangles look like ordinary shader elements from outside.
 ]]
 function dgsDrawFill(image, x, y, w, h, color, postGUI, rot, rcx, rcy)
     if color < 0 then color = color + 0x100000000 end
-    if color < 0x1000000 or w <= 0 or h <= 0 then return end      -- 完全透明
+    if w <= 0 or h <= 0 then return end
+    if gBoxFill and gBoxFill(image, x, y, w, h, color, postGUI, rot, rcx, rcy) then return end      -- rounded or gradient, see boxStyle.lua
+    if color < 0x1000000 then return end      -- fully transparent
     if not image or type(image) == "table" and not image.dt and not image[1] then
         if rot and rot ~= 0 then
             dgsDrawImage(x, y, w, h, dgsGetSolidShader(), rot, rcx, rcy, color, postGUI)
@@ -124,12 +126,12 @@ function dgsGetSolidShader()
     return solid
 end
 
--- ==================== 文字 ====================
+-- ==================== Text ====================
 
 local COLOR_CODE = "#%x%x%x%x%x%x"
 
--- 旧版的阴影是 { 偏移X, 偏移Y, 颜色, 描边, 字体 }，新版是 CSS 字符串或 { X, Y, 模糊, 颜色 }。
--- 看第三项像不像颜色来区分。
+-- The old shadow is { offsetX, offsetY, color, outline, font }; the new one is a CSS string or { X, Y, blur, color }.
+-- Tell them apart by whether the third item looks like a color.
 function dgsIsLegacyShadow(shadow)
     if type(shadow) ~= "table" or type(shadow[1]) ~= "number" then return false end
     local third, fourth = shadow[3], shadow[4]
@@ -140,19 +142,19 @@ end
 local OUTLINE4 = { 1, 1, -1, 1, -1, -1, 1, -1 }
 local OUTLINE8 = { 1, 1, -1, 1, -1, -1, 1, -1, 0, 1, -1, 0, 0, -1, 1, 0 }
 
--- 一次 dxDrawText 画不对的文字
+-- Text that cannot be drawn correctly with a single dxDrawText
 function dgsNeedsRichText(element, text)
     if type(text) == "table" then return true end
     local dt = element.dt
     if dt.shadow and not dgsIsLegacyShadow(dt.shadow) or dt.textBackground then return true end
     local rtl = dgsHasRtl(text)
-    if rtl and text:find("[%w%p]") then return true end      -- 系统总按从左往右的段落排，夹着英文、数字、标点时顺序不对
+    if rtl and text:find("[%w%p]") then return true end      -- The system always lays out paragraphs left to right; with English, numbers and punctuation mixed in, the order is wrong
     if dt.colorCoded == false or not text:find(COLOR_CODE) then return false end
-    -- dxDrawText 的 colorCoded 不能同时裁剪或换行，也不会处理从右往左的文字
+    -- dxDrawText's colorCoded cannot clip or wrap at the same time, and does not handle right-to-left text either
     return dt.colorCoded == nil or dt.clip or dt.wordBreak or rtl
 end
 
--- dxDrawText 加上旧版格式的阴影 { 偏移X, 偏移Y, 颜色, 描边, 字体 }。颜色已经乘过透明度，alpha 给阴影用
+-- dxDrawText plus an old-format shadow { offsetX, offsetY, color, outline, font }. The color already has alpha applied; pass alpha to the shadow
 function dgsDrawShadowedText(text, x1, y1, x2, y2, color, sx, sy, font, alignX, alignY, clip, wordBreak, postGUI, coded, subPixel, shadow, alpha, rot, rcx, rcy)
     if shadow then
         local plain = coded and text:gsub(COLOR_CODE, "") or text
@@ -172,12 +174,12 @@ function dgsDrawShadowedText(text, x1, y1, x2, y2, color, sx, sy, font, alignX, 
     dxDrawText(text, x1, y1, x2, y2, color, sx, sy, font, alignX, alignY, clip, wordBreak, postGUI, coded, subPixel, rot or 0, rcx or 0, rcy or 0, 0)
 end
 
--- 方框的边线，旧版格式 { "in" | "center" | "out", 粗细, 颜色, 左, 右, 上, 下 }，后四项写 false 就不画那一边
+-- Box outline in old format { "in" | "center" | "out", thickness, color, left, right, top, bottom }; the last four set to false skip that side
 function dgsDrawOutline(outline, x, y, w, h, alpha, scale, postGUI)
     local width = outline[2] * (scale or 1)
     local half = width / 2
     local color = applyColorAlpha(outline[3], alpha)
-    -- 线的中心往里挪多少；横线两头加长多少、竖线两头缩短多少，四个角才接得上
+    -- How far to move the line center inward; how much to lengthen horizontal lines and shorten vertical lines at both ends, so the four corners connect
     local side = outline[1]
     local shift, longer, shorter = half, 0, 0
     if side == "center" then shift, longer, shorter = 0, half, half elseif side == "out" then shift, longer = -half, width end
@@ -187,7 +189,7 @@ function dgsDrawOutline(outline, x, y, w, h, alpha, scale, postGUI)
     if outline[5] ~= false then dxDrawLine(x + w - shift, y + shorter, x + w - shift, y + h - shorter, color, width, postGUI) end
 end
 
--- 把元素的 text 按它自己的文字属性画在给定的框里。color 是没乘过透明度的颜色。
+-- Draw the element's text in the given rectangle using its own text properties. color has not had alpha applied.
 function dgsDrawElementText(element, x, y, w, h, color, alpha)
     local dt = element.dt
     local text = dt.text
@@ -208,7 +210,7 @@ function dgsDrawElementText(element, x, y, w, h, color, alpha)
         return
     end
 
-    if dt.rich then dgsReleaseRichText(element) end          -- 刚从富文本换成普通文字
+    if dt.rich then dgsReleaseRichText(element) end          -- Just switched from rich text to plain text
     color = applyColorAlpha(color, alpha)
     local coded = dt.colorCoded and text:find(COLOR_CODE) and true or false
     local center = dt.textRotationCenter
@@ -216,12 +218,12 @@ function dgsDrawElementText(element, x, y, w, h, color, alpha)
         dt.subPixelPositioning, dt.shadow, alpha, dt.textRotation, center and x + center[1], center and y + center[2])
 end
 
--- 文字的宽和高（一行的宽，换行时按 width 折）
+-- Width and height of the text (width of one line; wrapping uses width)
 function dgsMeasureElementText(element, width)
     local dt = element.dt
     local text = dt.text
     if type(text) ~= "string" and type(text) ~= "table" then text = tostring(text or "") end
-    if dgsNeedsRichText(element, text) then           -- 和画的时候用同一种排法
+    if dgsNeedsRichText(element, text) then           -- Use the same layout as when drawing
         local rich = dgsLayoutRichText(element, text, dgsGetElementFont(element), dt.textSize[1], dt.textSize[2] or dt.textSize[1], dt.wordBreak and width or nil)
         return rich.w, rich.h
     end
@@ -229,11 +231,11 @@ function dgsMeasureElementText(element, width)
         dgsGetElementFont(element), dt.wordBreak and true or false, dt.colorCoded and true or false)
 end
 
--- ==================== 公共属性 ====================
+-- ==================== Common properties ====================
 
 --[[
-声明一批"值直接存在 dt 里"的属性。how 决定改了以后要做什么：
-  "paint"   只重画     "layout"  重新布局再重画     "none"  什么都不做（只影响行为）
+Declare a set of properties whose "values live directly in dt". how decides what to do after a change:
+  "paint"   repaint only     "layout"  relayout then repaint     "none"  do nothing (affects behavior only)
 ]]
 function dgsPlainProperties(how, ...)
     local out = {}
@@ -249,7 +251,7 @@ function dgsMergeProperties(...)
     return out
 end
 
--- 带文字的组件共有的属性
+-- Properties common to components with text
 function dgsTextProperties()
     return dgsMergeProperties(
         dgsPlainProperties("paint", "textColor", "clip", "colorCoded", "wordBreak", "shadow", "textOffset", "alignment",
@@ -272,7 +274,7 @@ function dgsTextProperties()
     })
 end
 
--- 带文字的组件共有的方法，写进类里用：dgsTextMethods(类)
+-- Methods common to components with text, written into the class: dgsTextMethods(class)
 function dgsTextMethods(class)
     class.setText = class.setText or function(self, data)
         local text = dgsTranslateSetText(self, data)
@@ -280,7 +282,7 @@ function dgsTextMethods(class)
         if text == nil then text = "" end
         if self.dt.text == text and type(text) ~= "table" then return true end
         self.dt.text = text
-        if self.dt.rich then self.dt.rich.source = nil end      -- 传来的可能是同一张表，里面改过了
+        if self.dt.rich then self.dt.rich.source = nil end      -- The passed table may be the same table that was modified inside
         if type(self.dt.size.w) == "table" or type(self.dt.size.h) == "table" then self:markDirty() else self:markPaint() end
         dgsTriggerEvent("onDgsTextChange", self)
         return true
@@ -303,7 +305,7 @@ function dgsTextMethods(class)
     end
     class.getTextSize = class.getTextSize or function(self) return self.dt.textSize[1], self.dt.textSize[2] end
     class.setTextColor = class.setTextColor or function(self, r, g, b, a)
-        -- 旧版也接受 dgsLabelSetColor(元素, 颜色, true)：已经是合好的颜色
+        -- The old version also accepts dgsLabelSetColor(element, color, true): already a combined color
         local color = type(r) == "number" and g and g ~= true and tocolor(r, g, b, a or 255) or dgsReadColor(r)
         if not color and r then return false end
         self.dt.textColor = color
@@ -337,7 +339,7 @@ function dgsTextMethods(class)
         return true
     end
     class.getWordBreak = class.getWordBreak or function(self) return self.dt.wordBreak end
-    -- 接受 CSS 字符串、{ X, Y, 模糊, 颜色 }、旧版的 { X, Y, 颜色, 描边 }，或分开的参数
+    -- Accepts a CSS string, { X, Y, blur, color }, the old { X, Y, color, outline }, or separate arguments
     class.setTextShadow = class.setTextShadow or function(self, ox, oy, color, blur)
         if type(ox) == "number" then ox = { ox, oy or 0, tonumber(blur) or 0, color or 0xB4000000 } end
         self.dt.shadow = ox or nil
@@ -350,7 +352,7 @@ function dgsTextMethods(class)
     return class
 end
 
--- 生成 setXxx(平常, 悬停, 按下) / getXxx 这样的三态方法
+-- Generate tristate methods like setXxx(normal, hover, pressed) / getXxx
 function dgsThreeStateMethods(class, ...)
     for i = 1, select("#", ...) do
         local property = select(i, ...)
@@ -364,7 +366,7 @@ function dgsThreeStateMethods(class, ...)
     end
 end
 
--- 生成简单的 set/get 方法：值直接存在 dt 里
+-- Generate simple set/get methods: values live directly in dt
 function dgsPlainMethods(class, how, ...)
     for i = 1, select("#", ...) do
         local property = select(i, ...)
@@ -374,7 +376,7 @@ function dgsPlainMethods(class, how, ...)
     end
 end
 
--- 样式里的三态图片：悬停和按下没写就用平常的
+-- Tristate images in styles: hover and pressed fall back to normal when not specified
 function dgsStyleImages(style, owner, key)
     local list = style[key] or {}
     local normal = dgsCreateTextureFromStyle(nil, owner, list[1])

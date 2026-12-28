@@ -1,4 +1,4 @@
--- 藏起来的控件：交出焦点，也不再收滚轮；鼠标不动时新出现的表格要立刻知道鼠标在哪一行
+-- Hidden controls: give up focus and no longer receive the wheel; when the mouse does not move, a newly appeared grid must immediately know which row the mouse is on
 showCursor(true)
 local log = {}
 for _, name in ipairs({ "onDgsFocus", "onDgsBlur", "onDgsSelectorSelect", "onDgsTextChange" }) do

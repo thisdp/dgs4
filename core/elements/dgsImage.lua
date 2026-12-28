@@ -1,10 +1,10 @@
 --[[
 ================================================================================
-DGS4 图片
+DGS4 image
 ================================================================================
 
-image 可以是贴图、画布、svg、着色器、DGS 的绘制插件，或 {贴图, u, v, 宽, 高} 这样的一块；不设就是纯色方块。
-UVPos / UVSize 只画图片的一部分，第三项 true 表示按比例。
+image can be a texture, canvas, svg, shader, DGS draw plugin, or a region like {texture, u, v, width, height}; unset means a solid color square.
+UVPos / UVSize draw only part of the image; the third item true means ratios.
 ]]
 
 class "dgsImage" { extends = { dgsElement2D },
@@ -27,7 +27,7 @@ class "dgsImage" { extends = { dgsElement2D },
         return dgsElement2D.destroy(self)
     end,
 
-    -- 给路径时自己读图，换图或销毁时把它释放掉
+    -- When given a path, read the image itself and release it when the image changes or is destroyed
     setImage = function(self, image)
         local dt = self.dt
         local own
@@ -55,7 +55,7 @@ class "dgsImage" { extends = { dgsElement2D },
     setUVPosition = function(self, x, y, relative) return dgsSetProperty(self, "UVPos", { x, y, relative }) end,
     setUVSize = function(self, w, h, relative) return dgsSetProperty(self, "UVSize", { w, h, relative }) end,
 
-    -- 按像素或按比例取回来
+    -- Get by pixels or by ratio
     _uv = function(self, value, default, relative)
         local w, h = self:getNativeSize()
         if not w then return false end
@@ -82,7 +82,7 @@ class "dgsImage" { extends = { dgsElement2D },
         if dt.outline then dgsDrawOutline(dt.outline, x, y, w, h, c.alpha, 1, dt.postGUI) end
     end,
 
-    -- 画在给定的框里（3D 图片也用）。scale 是阴影跟着缩放的倍数
+    -- Draw inside the given box (3D images too). scale is the factor by which the shadow scales
     paintImage = function(self, x, y, w, h, alpha, scale)
         local dt = self.dt
         local color = applyColorAlpha(dt.color or 0xFFFFFFFF, alpha)
@@ -122,7 +122,7 @@ class "dgsImage" { extends = { dgsElement2D },
 }
 
 dgsRegisterProperties("dgs-image", dgsMergeProperties(dgsPlainProperties("paint", "UVPos", "UVSize", "shadow", "color", "outline"), {
-    -- DGS3 的 image 数据里 shadow 默认是空表（不画阴影）；DGS4 用 nil，读取时补回
+    -- DGS3's image data defaults shadow to an empty table (no shadow); DGS4 uses nil and fills it back on read
     shadow = { plain = "paint", default = function() return {} end },
     image = {
         onSet = function(instance, image) instance:setImage(image) end,

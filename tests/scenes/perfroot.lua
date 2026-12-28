@@ -1,4 +1,4 @@
--- 延迟整理根表时，混合删除、插入和层内重排，不提前读取根表。
+-- Deferred root table compaction: mixing deletion, insertion and within-layer reordering, without reading the root table early.
 if version ~= "dgs4" then return end
 local dgs = Sim.resources.dgs.env
 local function label()

@@ -1,14 +1,14 @@
 --[[
 ================================================================================
-DGS4 字符串工具库 - 字符串和UTF8操作
+DGS4 string utility library - string and UTF8 operations
 ================================================================================
 ]]
 
--- ==================== 本地加速 ====================
+-- ==================== Local acceleration ====================
 local len, find, sub = string.len, string.find, string.sub
 local utf8Len, utf8Byte, utf8Sub = utf8.len, utf8.byte, utf8.sub
 
--- ==================== 字符串分割 ====================
+-- ==================== String splitting ====================
 
 function string.split(s, delim)
     local delimLen = len(delim)
@@ -29,12 +29,12 @@ function string.split(s, delim)
     return t
 end
 
--- ==================== UTF8 工具 ====================
+-- ==================== UTF8 utilities ====================
 
 --[[
-获取字符类型：
-0: symbol (符号)
-1: character (字符)
+Get character type:
+0: symbol
+1: character
 ]]
 function utf8.getCharType(c)
     local cCode = utf8Byte(c)
@@ -60,8 +60,8 @@ end
 local utf8GetCharType = utf8.getCharType
 
 --[[
-搜索完整单词边界
-返回: 起始位置, 结束位置, 字符类型
+Find complete word boundaries
+Returns: start position, end position, character type
 ]]
 function dgsSearchFullWordType(text, index, side)
     local textLen = utf8Len(text)
@@ -105,7 +105,7 @@ function dgsSearchFullWordType(text, index, side)
 end
 
 --[[
-检测字符串是否包含阿拉伯字符
+Check whether a string contains Arabic characters
 ]]
 function utf8.isContainsArabic(text)
     local len = #text

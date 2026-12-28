@@ -27,7 +27,7 @@ def scan():
                     break
                 idx = m.end()
                 tail = text[idx:]
-                # 允许注释/空行，最多往后看 6 行
+                # allow comments/blank lines, look ahead at most 6 lines
                 lines = tail.splitlines()[:6]
                 name = None
                 for line in lines:

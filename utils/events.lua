@@ -1,43 +1,43 @@
 --[[
 ================================================================================
-事件系统（通用底层）
+Event system (shared low-level layer)
 ================================================================================
 
-本文件提供三类能力：
+This file provides three kinds of capability:
 
-  1. DGSFastEvent — 快速事件表，绕开 MTA 的 triggerEvent 开销，
-     用于每帧都会触发的高频事件（onDgsRender / onDgsMouseStay / onDgsPositionChange）。
-     处理器以"全局函数名"注册，因为高频路径上 _G 查表比闭包调用更省。
+  1. DGSFastEvent — a fast event table that bypasses MTA's triggerEvent overhead,
+     for high-frequency events fired every frame (onDgsRender / onDgsMouseStay / onDgsPositionChange).
+     Handlers are registered by "global function name" because on the hot path a _G lookup is cheaper than a closure call.
 
-  2. dgsAddEventHandler / dgsRemoveEventHandler — 旧版 API 兼容层。
-     旧版签名是 (事件名, 元素句柄, "全局函数名")，句柄既可能是 DGS 实例，
-     也可能是 MTA Element。本文件通过 gElementsByMTAElement 把两者统一解析成实例。
+  2. dgsAddEventHandler / dgsRemoveEventHandler — the old API compatibility layer.
+     The old signature is (event name, element handle, "global function name"); the handle may be a DGS instance
+     or an MTA Element. This file resolves both to an instance through gElementsByMTAElement.
 
-  3. dgsTriggerEvent — 同时触发快速事件与 MTA 原生事件。
+  3. dgsTriggerEvent — fires both fast events and MTA native events.
 
-注意：本文件在 meta.xml 中以普通 <script> 加载，不走宏预处理器，
-      因此这里不能使用 mts*/mtr*/grtc*/getR 等宏。
+Note: this file is loaded as a plain <script> in meta.xml, without the macro preprocessor,
+      so it cannot use macros such as mts*/mtr*/grtc*/getR.
 ]]
 
--- ==================== 事件注册表（关键）====================
+-- ==================== Event registry (important) ====================
 --
--- MTA 要求：任何自定义事件必须先 addEvent(name) 注册，之后
--- addEventHandler / triggerEvent 才会生效。未注册的事件调用会静默失败
--- （addEventHandler 返回 false，triggerEvent 返回 false），
--- 表现为"事件系统整体不工作"却没有任何报错。
+-- MTA requires every custom event to be registered with addEvent(name) first; only then
+-- do addEventHandler / triggerEvent work. Calls on unregistered events fail silently
+-- (addEventHandler returns false, triggerEvent returns false),
+-- which looks like "the whole event system does not work" with no error at all.
 --
--- 命名约定（本项目统一采用 onDgs* 前缀）：
---   · 输入事件   onDgsMouseXxx / onDgsKeyXxx / onDgsFocus ...  由 main.lua 分发
---   · 组件语义   onDgsTextChange / onDgsSelectorSelect ...     由元素自己触发
---   · 插件事件   onDgsMediaXxx / onDgsBrowserXxx ...
+-- Naming convention (this project consistently uses the onDgs* prefix):
+--   · Input events   onDgsMouseXxx / onDgsKeyXxx / onDgsFocus ...  dispatched by main.lua
+--   · Component semantics   onDgsTextChange / onDgsSelectorSelect ...  fired by the element itself
+--   · Plugin events   onDgsMediaXxx / onDgsBrowserXxx ...
 --
--- 第二个参数 allowRemoteTrigger 一律为 false：这些都是纯客户端 GUI 事件，
--- 没有任何需要服务端触发它们的理由，放开只会扩大攻击面。
+-- The second argument allowRemoteTrigger is always false: these are purely client-side GUI events,
+-- so there is no reason for the server to trigger them, and allowing it would only enlarge the attack surface.
 --
--- 新增事件时请在这里登记，否则它对 addEventHandler 不可见。
+-- When adding an event, register it here, otherwise addEventHandler will not see it.
 
 DGSEvents = {
-	-- ── 输入事件（main.lua 分发）──
+	-- ── Input events (dispatched by main.lua) ──
 	"onDgsMouseEnter", "onDgsMouseLeave", "onDgsMouseMove", "onDgsMouseStay",
 	"onDgsMouseDown", "onDgsMouseUp", "onDgsMouseClick",
 	"onDgsMouseDoubleClick", "onDgsMouseWheel",
@@ -47,50 +47,50 @@ DGSEvents = {
 	"onDgsFocus", "onDgsBlur",
 	"onDgsKey", "onDgsKeyDown", "onDgsKeyUp", "onDgsCharacter",
 
-	-- ── 元素生命周期 ──
+	-- ── Element lifecycle ──
 	"onDgsCreate", "onDgsDestroy", "onDgsPluginCreate",
 	"onDgsPreRender", "onDgsRender", "onDgsElementRender",
 
-	-- ── 几何 / 状态变化 ──
+	-- ── Geometry / state changes ──
 	"onDgsPositionChange", "onDgsSizeChange", "onDgsPropertyChange",
 	"onDgsElementMove", "onDgsElementSize", "onDgsElementEnter", "onDgsElementLeave",
 	"onDgsStopMoving", "onDgsStopSizing", "onDgsStopAlphaing", "onDgsStopAniming",
 	"onDgsCursorTypeChange", "onDgsCursorStateChange", "onDgsTranslationTableChange",
 
-	-- ── 滚动 / 容器 ──
+	-- ── Scrolling / containers ──
 	"onDgsScroll", "onDgsElementScroll", "onDgsWindowClose",
 
-	-- ── 表单控件 ──
+	-- ── Form controls ──
 	"onDgsTextChange", "onDgsStateChange",
 	"onDgsCheckBoxChange", "onDgsRadioButtonChange", "onDgsSwitchButtonStateChange",
 	"onDgsProgressBarChange", "onDgsComboBoxSelect", "onDgsComboBoxStateChange",
 	"onDgsSelectorSelect",
 	"onDgsEditPreSwitch", "onDgsEditSwitched", "onDgsEditAccepted",
 
-	-- ── 导航 / 列表 ──
+	-- ── Navigation / lists ──
 	"onDgsTabSelect", "onDgsTabPanelTabSelect",
 	"onDgsMenuSelect", "onDgsMenuHover",
 	"onDgsGridListSelect", "onDgsGridListHover", "onDgsGridListItemDoubleClick",
 	"onDgsTableSelect", "onDgsTableClick", "onDgsTableDoubleClick", "onDgsTableColumnClick",
 	"onDgsGridViewSelect", "onDgsGridViewClick", "onDgsGridViewDoubleClick",
 
-	-- ── 拖放 / 粘贴 / 表单 ──
+	-- ── Drag and drop / paste / forms ──
 	"onDgsDrop", "onDgsDrag", "onDgsStart", "onDgsPaste", "onDgsFormSubmit",
 
 
-	-- ── 插件：媒体 ──
+	-- ── Plugins: media ──
 	"onDgsMediaPlay", "onDgsMediaPause", "onDgsMediaStop", "onDgsMediaEnd",
 	"onDgsMediaLoaded", "onDgsMediaTimeUpdate", "onDgsMediaBrowserReturn",
 
-	-- ── 插件：调色板 / 远程资源 ──
+	-- ── Plugins: color picker / remote resources ──
 	"onDgsColorPickerSelect", "onDgsColorPickerChange",
 	"onDgsColorPickerComponentSelectorChange",
 	"onDgsRemoteImageLoad", "onDgsQRCodeLoad", "onDgsGIFPlay", "onDgsGIFStop",
-	"DGSI_onTrace", "DGSI_onDebugTracer",		-- 调试时追踪元素是哪一行创建的（compat/import.lua）
+	"DGSI_onTrace", "DGSI_onDebugTracer",		-- Track which line created an element when debugging (compat/import.lua)
 }
 
--- 内部事件：需要服务端触发，因此 allowRemoteTrigger = true。
--- 命名带 DGSI_ 前缀以便和公开事件区分。
+-- Internal event: needs to be triggered by the server, so allowRemoteTrigger = true.
+-- The names use the DGSI_ prefix to distinguish them from public events.
 DGSInternalEvents = {
 	"DGSI_Paste", "DGSI_ReceiveIP", "DGSI_ReceiveQRCode", "DGSI_ReceiveRemoteImage",
 	"DGSI_onDebug", "DGSI_onDebugRequestContext", "DGSI_onDebugSendContext", "DGSI_onImport",
@@ -101,7 +101,7 @@ function dgsRegisterAllEvents()
 	local count = 0
 
 	for i = 1, #DGSEvents do
-		-- addEvent 对已注册的事件返回 false，重复加载资源时不会报错
+		-- addEvent returns false for an already registered event, so reloading the resource does not error
 		if addEvent(DGSEvents[i], false) then count = count + 1 end
 	end
 	for i = 1, #DGSInternalEvents do
@@ -111,10 +111,10 @@ function dgsRegisterAllEvents()
 	return count
 end
 
--- 立即注册。必须早于任何 addEventHandler / triggerEvent。
+-- Register immediately. Must happen before any addEventHandler / triggerEvent.
 dgsRegisterAllEvents()
 
--- ==================== 快速事件表 ====================
+-- ==================== Fast event table ====================
 
 DGSFastEvent = {}
 
@@ -142,17 +142,17 @@ function dgsTriggerFastEvent(eventName, ...)
 	end
 end
 
--- ==================== 句柄解析（通用底层核心工具）====================
+-- ==================== Handle resolution (core shared low-level tool) ====================
 
--- 把任意句柄统一解析成 DGS 实例。
--- 接受：DGS 实例（table）、MTA Element（userdata）、nil。
--- 返回：实例，或 nil。
+-- Resolve any handle to a DGS instance.
+-- Accepts: DGS instance (table), MTA Element (userdata), nil.
+-- Returns: the instance, or nil.
 function dgsResolveInstance(handle)
 	if type(handle) == "table" then
-		-- 已经是 DGS 实例（带 dt 表）
+		-- Already a DGS instance (has a dt table)
 		return handle.dt and handle or nil
 	elseif isElement(handle) then
-		-- MTA Element：优先查反查表；查不到就在事件源链上逐层向上找
+		-- MTA Element: check the reverse-lookup table first; if not found, walk up the event source chain
 		local instance = gElementsByMTAElement[handle]
 		if instance then return instance end
 		local parent = getElementParent(handle)
@@ -165,18 +165,18 @@ function dgsResolveInstance(handle)
 	return nil
 end
 
--- 把任意句柄解析成可用于 addEventHandler 的 MTA Element。
--- 实例取其 dt.element；已经是 MTA Element 的原样返回。
+-- Resolve any handle to an MTA Element usable with addEventHandler.
+-- An instance uses its dt.element; an MTA Element is returned as is.
 function dgsResolveMTAElement(handle)
 	if isElement(handle) then return handle end
 	if type(handle) == "table" and handle.dt then return handle.dt.element end
 	return nil
 end
 
--- ==================== 旧版 API 兼容层 ====================
+-- ==================== Old API compatibility layer ====================
 
--- 旧版签名：(事件名, 元素句柄, 处理器函数名 或 函数, ...)
--- 旧版用 dgsElementData[element] 记录处理器，新版记录在 instance.dt.eventHandlers。
+-- Old signature: (event name, element handle, handler function name or function, ...)
+-- The old version stored handlers in dgsElementData[element]; the new version stores them in instance.dt.eventHandlers.
 function dgsAddEventHandler(eventName, element, fncName, ...)
 	local fnc = type(fncName) == "function" and fncName or _G[fncName]
 	if type(fnc) ~= "function" then
@@ -190,7 +190,7 @@ function dgsAddEventHandler(eventName, element, fncName, ...)
 		return false
 	end
 
-	-- 记录以便 dgsRemoveEventHandler 能按名字反查
+	-- Record it so dgsRemoveEventHandler can look it up by name
 	local instance = dgsResolveInstance(element)
 	if instance then
 		local dt = instance.dt
@@ -218,8 +218,8 @@ function dgsRemoveEventHandler(eventName, element, fncName)
 	return false
 end
 
--- 同时触发快速事件表与 MTA 原生事件。
--- 触发事件会改写 sourceResource / sourceResourceRoot，这里做保存还原。
+-- Fire both the fast event table and MTA native events.
+-- Firing an event overwrites sourceResource / sourceResourceRoot; save and restore them here.
 function dgsTriggerEvent(eventName, element, ...)
 	local sRes = sourceResource
 	local sResRoot = sourceResourceRoot

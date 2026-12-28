@@ -30,7 +30,7 @@ local dxGetMaterialSize = dxGetMaterialSize
 local BlurBoxGlobalScreenSource = nil
 local blurBoxFactor = 1 / 2
 
--- @dgsLazy 首次调用 dgsBlurBox 才加载
+-- @dgsLazy loads only on the first call of dgsBlurBox
 class "dgsBlurBox" { extends = {dgsElement2D},
 --[[
 ================================================================================
@@ -260,8 +260,8 @@ Update
 Render
 ================================================================================
 ]]
-    -- 完整着色器模糊管线。成功绘制返回 true，需要回退返回 false。
-    -- 注意：Lua 5.1 没有 goto，所以这里用返回值代替跳转。
+    -- Full shader blur pipeline. Returns true on a successful draw, false when it needs the fallback.
+    -- Note: Lua 5.1 has no goto, so a return value is used instead of a jump.
     _renderBlurPass = function(self, x, y, w, h, a, postGUI)
         if not self:_ensureBlurResources(w, h) then
             return false
@@ -329,7 +329,7 @@ Render
         return true
     end,
 
-    -- 回退：半透明毛玻璃叠加
+    -- Fallback: translucent frosted-glass overlay
     _renderFallback = function(self, x, y, w, h, a, postGUI)
         dxDrawRectangle(x, y, w, h,
             tocolor(getR(self.dt.color), getG(self.dt.color), getB(self.dt.color), math.min(a, 200)),
@@ -348,7 +348,7 @@ Render
         local postGUI = self.dt.postGUI
         local a = math.floor(getA(self.dt.color) * self.dt.cache.alpha)
 
-        -- 尝试完整着色器管线，失败则回退
+        -- Try the full shader pipeline and fall back on failure
         if not self:_renderBlurPass(x, y, w, h, a, postGUI) then
             self:_renderFallback(x, y, w, h, a, postGUI)
         end
@@ -357,6 +357,6 @@ Render
 }
 
 
--- 类型标记：声明本组件为插件（位于 plugin/ 目录），区别于 core/ 的核心元素。
--- 运行时用 dgsIsPluginType(name) 或 instance:isPlugin() 查询。
+-- Type marker: declares this component as a plugin (in the plugin/ directory), as opposed to core elements in core/.
+-- Query at runtime with dgsIsPluginType(name) or instance:isPlugin().
 dgsRegisterType("dgs-blurbox", { plugin = true })

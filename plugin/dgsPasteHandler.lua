@@ -1,29 +1,29 @@
 --[[
 ================================================================================
-DGS4 粘贴图片
+DGS4 image paste
 ================================================================================
 
-MTA 自己只能粘贴文字，图片和文件要靠一个看不见的浏览器来接。
+MTA itself can only paste text; images and files need an invisible browser to receive them.
 
-最简单的用法：让输入框收图片
+Simplest use: let an input field accept image files
   dgsSetProperty(memo, "acceptFiles", true)
   addEventHandler("onDgsPaste", memo, function(data, kind, mime) … end)
-      kind   "file"：data 是文件内容，mime 是 "image/png"、"image/gif" 这样的类型
-             "tooLarge"：文件超过 16 MB，没有读
-  文字照常粘贴进输入框，不会触发这个事件。
+      kind   "file": data is the file contents, mime is a type such as "image/png" or "image/gif"
+             "tooLarge": the file is over 16 MB and was not read
+  Text is pasted into the input field as usual and does not trigger this event.
 
-DGS3 的用法：自己管什么时候接收，事件在 DGS 的根元素上触发，文字也会给
+DGS3 usage: control when to receive yourself; the event fires on DGS's root element and text is also delivered
   dgsPasteHandlerSetEnabled(true)
   dgsPasteHandlerSetFocused(true)
   addEventHandler("onDgsPaste", root, function(data, kind, mime) … end)
 
-要接到 Ctrl+V，浏览器得先拿到键盘。MTA 先把按键给浏览器，再触发 onClientKey，所以等到按下 V 就晚了：
-按下 Ctrl 时把键盘交给浏览器，松开时还回来。本地网页拿着键盘时，输入框和脚本照样收得到按键。
+To catch Ctrl+V the browser must have the keyboard first. MTA gives keys to the browser before firing onClientKey, so waiting for V is too late:
+hand the keyboard to the browser when Ctrl goes down and give it back on release. While a local page has the keyboard, input fields and scripts still receive key events.
 ]]
 
-local handler               -- 整个游戏只要一个
-local receiver              -- 正在输入、愿意收文件的输入框
-local manual = false        -- 脚本调用过 dgsPasteHandlerSetFocused(true)
+local handler               -- Only one for the whole game
+local receiver              -- Input fields currently editing and willing to accept files
+local manual = false        -- Script called dgsPasteHandlerSetFocused(true)
 
 class "dgsPasteHandler" { extends = { dgsElement },
     dgsPasteHandler = function(self, browser)
@@ -60,7 +60,7 @@ local function onKey(button, press)
     if press then give() else takeBack() end
 end
 
--- 输入框得到或失去焦点时调用
+-- Called when an input field gains or loses focus
 function dgsUsePasteHandler(element, focused)
     if focused then
         dgsPasteHandlerSetEnabled(true)
@@ -74,12 +74,12 @@ function dgsUsePasteHandler(element, focused)
     end
 end
 
--- ==================== DGS3 的函数 ====================
+-- ==================== DGS3 functions ====================
 
 function dgsPasteHandlerSetEnabled(state)
     if state and not browser() then
         local created = createBrowser(1, 1, true, true)
-        if not created then return false end        -- 玩家关掉了浏览器功能
+        if not created then return false end        -- The player turned off browser functionality
         handler = dgsPasteHandler(created)
     elseif not state and browser() then
         manual = false

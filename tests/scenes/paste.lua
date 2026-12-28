@@ -1,4 +1,4 @@
--- 粘贴：旧用法（脚本自己开、自己给焦点），和输入框的 acceptFiles
+-- Paste: old usage (the script enables and focuses itself), and input fields' acceptFiles
 showCursor(true)
 local log = {} addEventHandler("onDgsPaste", root, function(data, kind, mime) log[#log + 1] = getElementType(source):gsub("^dgs.*", "dgs") .. ":" .. tostring(kind) .. ":" .. #data end)
 local function page(...) local browser for _, e in ipairs(getElementsByType("webbrowser")) do browser = e end triggerEvent("DGSI_Paste", browser, ...) end

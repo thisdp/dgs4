@@ -1,40 +1,40 @@
 --[[
 ================================================================================
-DGS4 Plugin Runtime - 旧版插件运行时
+DGS4 Plugin Runtime - the old plugin runtime
 ================================================================================
 
-老版 dgs 的插件机制在新版被拆散到两个文件里，但"插件实例的全局注册表 +
-创建/销毁通知"这一层始终没人接上：
+The old dgs plugin mechanism was split across two files in the new version, but the "global registry of plugin instances +
+create/destroy notifications" layer was never connected:
 
-  - dgsIsPluginType(typeName)  → property.lua（类型描述符 plugin = true）
-  - dgsGetPluginType(mixed)    → drawable.lua（dt.asPlugin，否则回退类型名）
+  - dgsIsPluginType(typeName)  → property.lua (type descriptor plugin = true)
+  - dgsGetPluginType(mixed)    → drawable.lua (dt.asPlugin, otherwise falls back to the type name)
 
-这个文件把两者重新拼起来，恢复老版第三方插件依赖的接口：
+This file stitches the two back together and restores the interface old third-party plugins rely on:
 
   dgsPluginTable[pluginType] = { instance, instance, ... }
 
-登记与清理都靠【钩子】而非事件监听完成：
-  - 插件创建 → classlib 工厂函数在 return 前调 dgsRegisterPlugin
-  - 插件销毁 → dgsElement.destroy 在销毁 MTA Element 前调 dgsUnregisterPlugin
+Registration and cleanup both use [hooks] rather than event listeners:
+  - plugin created → classlib's factory calls dgsRegisterPlugin before returning
+  - plugin destroyed → dgsElement.destroy calls dgsUnregisterPlugin before destroying the MTA Element
 
-第三方可以用两种方式接入：
-  1. 直接读 dgsPluginTable["dgs-circle"] 遍历同类型插件实例；
+Third parties can hook in two ways:
+  1. read dgsPluginTable["dgs-circle"] directly to iterate plugin instances of that type;
   2. addEventHandler("onDgsPluginCreate", root, function(theResource) ... end)
-     监听新插件诞生。注意 MTA 语义：handler 第一个参数是额外参数（这里即
-     创建者 sourceResource），事件源要经【全局变量 source】取回 —— 它是插件
-     的 MTA Element，需 dgsResolveInstance 换回实例。老版 manager.lua 同理。
+     to listen for new plugins. Note MTA semantics: the handler's first argument is the extra argument (here the
+     creator sourceResource), and the event source must be recovered via [global source] — it is the plugin's
+     MTA Element, and dgsResolveInstance turns it back into an instance. Same in the old manager.lua.
 
-为什么不复刻老版"核心监听自己触发的事件"：老版 manager.lua 里 onDgsPluginCreate
-和 onDgsDestroy 是两段分离的逻辑，靠全局事件串起来，注册表状态容易在事件
-错过时失真。这里把登记/清理做成显式钩子，事件只作为【广播】保留。
+Why not replicate the old "core listens to the events it fires itself": in the old manager.lua, onDgsPluginCreate
+and onDgsDestroy were two separate pieces of logic chained through global events, so registry state easily drifted
+when an event was missed. Here registration/cleanup are explicit hooks; events remain only as a [broadcast].
 ]]
 
 dgsPluginTable = dgsPluginTable or {}
 
--- 类库在构造完一个元素后调用。核心元素（包括内部子元素）都发 onDgsCreate，和
--- DGS3 的 onDGSElementCreate 一样；插件元素和 DGS3 一样不发 Create（改发
--- onDgsPluginCreate）。兼容创建期间先排进 queue，由 compat/create.lua 在外层元素
--- 发 Create 之前统一发，顺序和 DGS3 一样。
+-- Called by the class library after constructing an element. Core elements (including internal child elements) all fire onDgsCreate, like
+-- DGS3's onDGSElementCreate; plugin elements, like in DGS3, do not fire Create (they fire
+-- onDgsPluginCreate instead). During compat creation they are queued in queue first, and compat/create.lua fires them together before the outer element
+-- fires Create, so the order matches DGS3.
 function dgsElementConstructed(instance)
     local dt = instance and instance.dt
     if not dt or instance.noLifeEvents or not isElement(dt.element) then return end
@@ -47,13 +47,13 @@ function dgsElementConstructed(instance)
     triggerEvent("onDgsCreate", dt.element, sourceResource or resource)
 end
 
--- 把插件实例登记进 dgsPluginTable，并广播 onDgsPluginCreate。
--- 由 classlib 工厂函数在构造完成后调用；第三方也可手动调用。
+-- Register a plugin instance in dgsPluginTable and broadcast onDgsPluginCreate.
+-- Called by classlib's factory after construction; third parties can also call it manually.
 function dgsRegisterPlugin(handle)
     local instance = dgsResolveInstanceStrict(handle)
     if not instance or not instance.dt then return false end
 
-    -- 防御：只登记真正的插件类型，避免误把核心元素塞进注册表
+    -- Defensive: only register true plugin types, avoiding putting core elements into the registry by mistake
     if dgsIsPluginType and not dgsIsPluginType(instance.dt.type) then
         return false
     end
@@ -70,22 +70,22 @@ function dgsRegisterPlugin(handle)
         table.insert(list, instance)
     end
 
-    -- 老版所有 DGS 元素都 setElementParent 到 resourceRoot/父元素，事件因此能
-    -- 传播到 resourceRoot。新版 MTA element 是 orphan（绘制用 strict 解析，不依赖
-    -- MTA 层级），事件触发到 orphan 不会向上传播，第三方用 root/resourceRoot 监听
-    -- onDgsPluginCreate 就收不到。这里把插件 element 平铺挂到 resourceRoot，恢复
-    -- 老版的事件传播语义（strict 绘制 dgsResolveInstanceStrict 不上溯，不受影响）。
+    -- Every DGS element in the old version was setElementParent'ed to resourceRoot/parent, so events could
+    -- propagate to resourceRoot. In the new version the MTA element is orphaned (drawing uses strict resolution and does not rely on
+    -- the MTA hierarchy), and an event fired on an orphan does not propagate upward, so third parties listening on root/resourceRoot for
+    -- onDgsPluginCreate would not receive it. Here plugin elements are attached flat to resourceRoot, restoring
+    -- the old event propagation semantics (strict drawing with dgsResolveInstanceStrict does not walk up, so it is unaffected).
     if isElement(instance.dt.element) and resourceRoot then
         setElementParent(instance.dt.element, resourceRoot)
     end
 
-    -- sourceResource 作为额外参数透传，让监听器拿到"谁创建了它"
+    -- sourceResource is passed through as the extra argument, so listeners can see "who created it"
     dgsTriggerEvent("onDgsPluginCreate", instance, sourceResource)
     return true
 end
 
--- 把插件实例从 dgsPluginTable 移除。
--- 由 dgsElement.destroy 在销毁前调用；也可被第三方手动调用。
+-- Remove the plugin instance from dgsPluginTable.
+-- Called by dgsElement.destroy before destruction; third parties can also call it manually.
 function dgsUnregisterPlugin(handle)
     local instance = dgsResolveInstanceStrict(handle)
     if not instance or not instance.dt then return false end

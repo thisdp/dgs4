@@ -1,10 +1,10 @@
 --[[
 ================================================================================
-DGS4 3D 图片：世界里某个点上的图片，始终正对屏幕，越远越小
+DGS4 3D image: an image at a point in the world, always facing the screen, smaller when farther
 ================================================================================
 
-离镜头 50 米时是 imageSize 写的像素大小；fixImageSize 为 true 时远近一样大。不设图片就是纯色方块。
-换图、只画一部分（UV）和 2D 图片用同一套代码。
+At 50 meters from the camera it is the pixel size written in imageSize; when fixImageSize is true it is the same size regardless of distance. Without an image it is a solid color square.
+Changing images and drawing only part (UV) use the same code as 2D images.
 ]]
 dgsNeed("dgsElement3D")
 dgsNeed("dgsImage")

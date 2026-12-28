@@ -12,7 +12,7 @@ eq("加行",dgsGridListAddRow(g,nil,"Bob",12),1)
 dgsGridListAddRows(g,nil,{{"Alice","7"},{"Carl","100"},{"Dave","x"}})
 eq("行数",dgsGridListGetRowCount(g),4) eq("文字",dgsGridListGetItemText(g,1,2),"12") eq("文字2",dgsGridListGetItemText(g,3,1),"Carl")
 Sim.step(3)
--- 悬停与点击：标题高 20，行高 15
+-- Hover and click: header height 20, row height 15
 Sim.move(150,100+20+15+5) Sim.step(1)
 local r,c=dgsGridListGetPreselectedItem(g) eq("悬停行",r,2) eq("悬停列",c,1)
 ev()
@@ -24,7 +24,7 @@ Sim.click(150,140) Sim.step(1) Sim.click(150,140) Sim.step(1)
 note("双击",ev())
 Sim.press("arrow_d") Sim.step(2) eq("下键",dgsGridListGetSelectedItem(g),3)
 Sim.press("arrow_u") Sim.step(2) eq("上键",dgsGridListGetSelectedItem(g),2)
--- 点标题排序
+-- Click the header to sort
 Sim.click(150,105) Sim.step(3)
 note("排序后",dgsGridListGetItemText(g,1,1),dgsGridListGetItemText(g,2,1),dgsGridListGetItemText(g,3,1),dgsGridListGetItemText(g,4,1),"选中",dgsGridListGetSelectedItem(g)) 
 Sim.step(40) Sim.click(150,105) Sim.step(3)

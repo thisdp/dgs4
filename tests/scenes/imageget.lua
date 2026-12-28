@@ -1,4 +1,4 @@
--- 旧版 dgsImageGetImage / dgs3DImageGetImage 在没有图片时返回 false；DGS4 的 getImage 方法返回 nil。
+-- Old dgsImageGetImage / dgs3DImageGetImage return false when there is no image; DGS4's getImage method returns nil.
 local image = dgsCreateImage(10, 10, 20, 20, false, false)
 note("image none", dgsImageGetImage(image))
 local image3d = dgsCreate3DImage(0, 0, 4, false)

@@ -1,19 +1,19 @@
 --[[
 ================================================================================
-DGS4 单行输入框
+DGS4 single-line edit box
 ================================================================================
 
-  local edit = dgsEdit(父元素, x, y, 宽, 高, "默认文字")
-  edit:setPlaceHolder("说点什么…")
-  edit:setMasked(true)                       密码框
-  edit:setTextFilter("[^%d]")                只能输入数字（匹配到的字会被去掉）
-  edit:insertImage(贴图, 20, 20, ":smile:")  在光标处放一个表情
-  edit:getText()                             纯文字，表情变成 ":smile:"
-  edit:getRichText()                         带表情和颜色的内容，可以直接给标签的 setText
+  local edit = dgsEdit(parent, x, y, width, height, "Default text")
+  edit:setPlaceHolder("Say something…")
+  edit:setMasked(true)                       password box
+  edit:setTextFilter("[^%d]")                digits only (matching characters are removed)
+  edit:insertImage(tex, 20, 20, ":smile:")  place an emoji at the caret
+  edit:getText()                             plain text, emoji become ":smile:"
+  edit:getRichText()                         content with emoji and colors, directly usable for a label's setText
 
-事件：onDgsTextChange(旧文字)   onDgsEditAccepted()   按了回车
+Events: onDgsTextChange(old text)   onDgsEditAccepted()   enter pressed
 
-打字、输入法、选择、撤销都在 dgsTextField.lua；这里只管单行的横向滚动、补全和 Tab 换框。
+Typing, IME, selection and undo are in dgsTextField.lua; here only single-line horizontal scrolling, completion and Tab focus switching.
 ]]
 
 local floor, max, min = math.floor, math.max, math.min
@@ -42,7 +42,7 @@ class "dgsEdit" { extends = { dgsTextField },
 
     ensureText = function(self) return self:layoutText(nil) end,
 
-    -- 从右往左的文字，靠左和靠右对调
+    -- For right-to-left text, swap left and right alignment
     horizontalAlign = function(self)
         local dt = self.dt
         local align = dt.alignment[1]
@@ -51,7 +51,7 @@ class "dgsEdit" { extends = { dgsTextField },
         return align
     end,
 
-    -- 看得见文字的范围：左、上、右、下
+    -- Visible text range: left, top, right, bottom
     textBox = function(self)
         local dt = self.dt
         local c = dt.cache
@@ -60,7 +60,7 @@ class "dgsEdit" { extends = { dgsTextField },
         return x + px, y + py, x + c.size.w - px, y + c.size.h - py
     end,
 
-    -- 文字左上角在屏幕上的位置。放不下时跟着光标横向滚动
+    -- Screen position of the text's top-left. Scrolls horizontally with the caret when it does not fit
     textOrigin = function(self)
         local dt = self.dt
         local base = self:ensureText()
@@ -146,7 +146,7 @@ class "dgsEdit" { extends = { dgsTextField },
         end
     end,
 
-    -- 下划线光标的宽度：caretWidth = { 倍数, 后面没有字时的宽度, 是否按后面那个字的宽度 }
+    -- Width of the underline caret: caretWidth = { multiplier, width when no character follows, whether to use the next character's width }
     caretUnderWidth = function(self, p, line, base)
         local dt = self.dt
         local width = dt.caretWidth
@@ -157,12 +157,12 @@ class "dgsEdit" { extends = { dgsTextField },
         return own * width[1]
     end,
 
-    -- ==================== 自动补全 ====================
+    -- ==================== Auto-complete ====================
 
     --[[
-    dt.autoComplete：{ ["完整的词"] = 区分大小写吗, … }，
-    或 { ["命令"] = { 区分大小写吗, "参数1", "参数2" } }，参数名可以登记函数来补全。
-    dt.completion 是补全后的整行文字，按 autoCompleteConfirmKey 采用。
+    dt.autoComplete: { ["full word"] = case sensitive?, … },
+    or { ["command"] = { case sensitive?, "arg1", "arg2" } }; argument names can register a function for completion.
+    dt.completion is the whole completed line, accepted by autoCompleteConfirmKey.
     ]]
     complete = function(self)
         local dt = self.dt
@@ -219,7 +219,7 @@ class "dgsEdit" { extends = { dgsTextField },
     end,
     getAutoComplete = function(self) return self.dt.autoComplete end,
 
-    -- ==================== 键盘 ====================
+    -- ==================== Keyboard ====================
 
     onSpecialKey = function(self, button, shift)
         local dt = self.dt
@@ -227,7 +227,7 @@ class "dgsEdit" { extends = { dgsTextField },
             dgsTriggerEvent("onDgsEditAccepted", self, dt.element)
             if dt.valid then
                 dgsTextInputFlush(self)
-                dgsTextInputSelect(self, 0, 0)      -- guiMemo 会用换行替换选中的字，先取消它的选区
+                dgsTextInputSelect(self, 0, 0)      -- guiMemo will replace selected characters with a newline; clear its selection first
             end
             return false
         end
@@ -242,7 +242,7 @@ class "dgsEdit" { extends = { dgsTextField },
         return nil
     end,
 
-    -- Tab 到同一个父元素里的下一个输入框（按创建的先后），Shift+Tab 到上一个
+    -- Tab goes to the next input field under the same parent (in creation order); Shift+Tab goes to the previous
     switchEdit = function(self, backwards)
         dgsTriggerEvent("onDgsEditPreSwitch", self, backwards and true or false)
         local dt = self.dt
@@ -299,7 +299,7 @@ class "dgsEdit" { extends = { dgsTextField },
     getAlignment = function(self) return self.dt.alignment[1], self.dt.alignment[2] end,
 }
 
-gAutoCompleteParameters = {}         -- 参数名 -> 函数(已经打的字) 返回完整的词
+gAutoCompleteParameters = {}         -- Argument name -> function(characters typed so far) returning the full word
 
 dgsPlainMethods(dgsEdit, "paint", "rtlAutoDetect", "underline")
 

@@ -155,8 +155,8 @@ float sdHexagon( in vec2 p, in float r )
 
 float4 color = float4(1,1,1,1);
 float4 borderColor = float4(1,1,1,1);
-float radius = 0.2; // 圆角半径
-float borderSoft = 0.01; // 边框柔化
+float radius = 0.2; // corner radius
+float borderSoft = 0.01; // border softening
 
 float sdRoundRect(float2 p, float2 b, float r) {
     float2 q = abs(p) - b + r;
@@ -169,13 +169,13 @@ float4 G2RndRect(float2 tex : TEXCOORD0, float4 env : COLOR0) : COLOR0 {
     float2 dist = tex - center;
     float2 size = float2(0.5, 0.5) - radius;
 
-    // 使用 SDF 计算圆角矩形
+    // compute the rounded rectangle with SDF
     float d = sdRoundRect(dist, size, radius);
 
-    // 使用 smoothstep 来创建平滑的过渡
+    // use smoothstep for a smooth transition
     float alp = 1.0 - smoothstep(0.0, borderSoft, d);
 
-    // 设置颜色
+    // set the color
     result.rgb = color.rgb;
     result.a = color.a * alp;
 

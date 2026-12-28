@@ -1,18 +1,18 @@
 --[[
 ================================================================================
-DGS4 CustomCursor - 自定义光标
+DGS4 CustomCursor - custom cursor
 ================================================================================
 
-customCursor 是【全局服务】（不是 DGS class），维护全局 CursorData 状态表 + 一组
-set/get API，让用户用自定义图片替代系统光标。
+customCursor is a [global service] (not a DGS class); it maintains the global CursorData state table + a set of
+set/get APIs, letting users replace the system cursor with custom images.
 
-光标类型现在由 input.lua 跟踪（arrow / text / pointer / sizing_* 等），只有鼠标下的
-元素、鼠标位置或拖动状态变化时才重算；main.lua 每帧调用 dgsDrawCustomCursor()，
-按 CursorData[currentType] 换图，并隐藏系统光标。
+Cursor types are now tracked by input.lua (arrow / text / pointer / sizing_* etc.), recomputed only when the element under the mouse,
+mouse position or drag state changes; main.lua calls dgsDrawCustomCursor() every frame,
+swapping the image by CursorData[currentType] and hiding the system cursor.
 
-dgsSetCustomCursorImage 不传类型时，和 DGS3 一样从当前 style 的 cursor 段遍历加载
-所有内置光标纹理；传了类型但没给 rotation/center/offset/scale 时，用该类型在样式里
-的默认值。
+When dgsSetCustomCursorImage is called without a type, it walks the current style's cursor section and loads
+all built-in cursor textures as in DGS3; when a type is given but rotation/center/offset/scale are not, it uses that type's
+defaults from the style.
 ================================================================================
 ]]
 
@@ -32,14 +32,14 @@ CursorData = {
 	size = 18,
 	enabled = false,
 	color = tocolor(255, 255, 255, 255),
-	-- 当前光标类型；第一次计算前和 DGS3 的 MouseData.cursorType 一样是 false
+	-- Current cursor type; before the first computation it is false, like DGS3's MouseData.cursorType
 	currentType = false,
 }
 
 function dgsSetCustomCursorImage(cursorType, image, rotation, rotationCenter, offset, scale)
 	local owner, style = callerStyle()
 	if not cursorType then
-		-- 和 DGS3 一样：用当前样式里的光标图给每种类型各做一张
+		-- Like DGS3: make one each type from the cursor images in the current style
 		if not style then return false end
 		for kind in pairs(cursorTypesBuiltIn) do
 			local entry = cursorStyleOf(style, kind)
@@ -113,7 +113,7 @@ function dgsGetCustomCursorSize()
 end
 
 function dgsGetCustomCursorType()
-	-- 和新版鼠标层算出的 currentType 一致；还没算出来时和 DGS3 的 MouseData.cursorType 一样是 false，返回 arrow
+	-- Matches currentType computed by the new mouse layer; before it is computed it is false like DGS3's MouseData.cursorType, and arrow is returned
 	return CursorData.currentType or "arrow"
 end
 
@@ -129,7 +129,7 @@ function dgsGetCustomCursorColor()
 	return CursorData.color
 end
 
--- 每帧画一次自定义光标（类型由 input.lua 计算）。没有当前类型的图就让系统光标出来。
+-- Draw the custom cursor once per frame (type computed by input.lua). Without an image for the current type, let the system cursor show.
 function dgsDrawCustomCursor()
 	if not CursorData.enabled then return end
 	if not isCursorShowing() then return end
@@ -161,7 +161,7 @@ function dgsDrawCustomCursor()
 	dxDrawImage(cursorX, cursorY, cursorW, cursorH, image, rotation, rotCenter[1], rotCenter[2], CursorData.color, true)
 end
 
--- 停掉 DGS 时把系统光标还回来，不然重启后光标看不见
+-- Restore the system cursor when DGS stops, otherwise the cursor is invisible after restart
 addEventHandler("onClientResourceStop", resourceRoot, function()
 	if CursorData.enabled then setCursorAlpha(255) end
 end)

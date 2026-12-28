@@ -1,17 +1,17 @@
 --[[
 ================================================================================
-DGS4 多行文本框
+DGS4 multi-line memo box
 ================================================================================
 
-  local memo = dgsMemo(父元素, x, y, 宽, 高, "默认文字")
-  memo:setWordWrap("word")      折行："word" 按词，"char" 在哪都能断，false 不折
-  memo:setReadOnly(true)        只能看，还可以选中复制
-  memo:insertImage(贴图, 20, 20, ":smile:")   表情，动图也行
-  memo:appendText("新的一行\n") 适合做聊天记录、日志
-  memo:setShowLineNumbers(true) 行号
+  local memo = dgsMemo(parent, x, y, width, height, "Default text")
+  memo:setWordWrap("word")      wrapping: "word" by word, "char" anywhere, false no wrap
+  memo:setReadOnly(true)        view only, but still selectable and copyable
+  memo:insertImage(tex, 20, 20, ":smile:")   emoji; animated images work too
+  memo:appendText("new line\n") good for chat logs and journals
+  memo:setShowLineNumbers(true) line numbers
 
-看不见的行不画，改一个字只重排那一段，所以几千行的文字也不慢。
-打字、输入法、选择、撤销都在 dgsTextField.lua。
+Invisible lines are not drawn; changing one character relayouts only that paragraph, so thousands of lines stay fast.
+Typing, IME, selection and undo are in dgsTextField.lua.
 ]]
 
 local floor, max, min = math.floor, math.max, math.min
@@ -25,7 +25,7 @@ class "dgsMemo" { extends = { dgsTextField },
         local dt = self.dt
         local style = self:useStyle("memo")
         dt.alignment = { "left", "top" }
-        dt.colorCoded = true      -- DGS3 的 memo 默认按颜色码解析
+        dt.colorCoded = true      -- DGS3's memo parses color codes by default
         dt.selectVisible = style.selectVisible ~= false
         dt.scrollBarThick = style.scrollBarThick or 15
         dt.scrollBarState, dt.scrollBarLength, dt.scrollBarAlignment = {}, {}, { "right", "bottom" }
@@ -49,7 +49,7 @@ class "dgsMemo" { extends = { dgsTextField },
         return self
     end,
 
-    -- ==================== 布局 ====================
+    -- ==================== Layout ====================
 
     getLineHeight = function(self)
         local dt = self.dt
@@ -62,7 +62,7 @@ class "dgsMemo" { extends = { dgsTextField },
         return dxGetTextWidth(tostring(max(10, #dt.paragraphs)), dt.textSize[1], dgsGetElementFont(self)) + 10
     end,
 
-    -- 排版、滚动条、能滚多远
+    -- Layout, scrollbar, maximum scroll distance
     configure = function(self)
         local dt = self.dt
         local w, h = dt.cache.exactW, dt.cache.exactH
@@ -98,7 +98,7 @@ class "dgsMemo" { extends = { dgsTextField },
             showV = need
         end
         dt.viewW, dt.viewH = max(1, w - px * 2 - (showV and thick or 0) - gutter), max(1, viewH)
-        -- 只按整行滚，最上面一行总是完整的
+        -- Scroll only by whole lines; the top line is always complete
         local pageH = max(lineHeight, floor(dt.viewH / lineHeight) * lineHeight)
         dt.maxY = max(0, dt.textHeight - pageH)
         dt.maxX = wrap and 0 or max(0, (dt.textWidth or 0) + 4 - dt.viewW)
@@ -136,14 +136,14 @@ class "dgsMemo" { extends = { dgsTextField },
     end,
 
     onCaretMoved = function(self)
-        if self.dt.textDirty then return end        -- 文字也变了，等排好版再滚
+        if self.dt.textDirty then return end        -- Text also changed; scroll after layout
         self.dt.followCaret = false
         self:scrollToCaret()
     end,
 
-    -- ==================== 滚动 ====================
+    -- ==================== Scrolling ====================
 
-    -- 滚到指定像素，滚动条跟着动
+    -- Scroll to the given pixel; the scrollbar follows
     setView = function(self, x, y)
         local dt = self.dt
         x, y = max(0, min(dt.maxX, x)), max(0, min(dt.maxY, y))
@@ -176,7 +176,7 @@ class "dgsMemo" { extends = { dgsTextField },
         return true
     end,
 
-    -- 光标在内容里的位置（没滚动时）
+    -- Caret position in the content (when not scrolled)
     caretPoint = function(self)
         local dt = self.dt
         local base = dt.textBase
@@ -197,7 +197,7 @@ class "dgsMemo" { extends = { dgsTextField },
         return true
     end,
 
-    -- 百分比
+    -- Percentage
     setScrollPosition = function(self, vertical, horizontal)
         self:ensureText()
         local bars = self.dt.scrollbars
@@ -217,7 +217,7 @@ class "dgsMemo" { extends = { dgsTextField },
     end,
     getScrollBarState = function(self) return self.dt.scrollBarState[1], self.dt.scrollBarState[2] end,
 
-    -- ==================== 点击和移动 ====================
+    -- ==================== Clicking and moving ====================
 
     textBox = function(self)
         local dt = self.dt
@@ -229,7 +229,7 @@ class "dgsMemo" { extends = { dgsTextField },
         return x, y, x + dt.viewW, y + dt.viewH
     end,
 
-    -- 内容里 y 这个高度是第几段
+    -- Which paragraph is at height y in the content
     paragraphAt = function(self, y)
         local ps = self.dt.paragraphs
         local low, high = 1, #ps
@@ -291,7 +291,7 @@ class "dgsMemo" { extends = { dgsTextField },
         return self:moveCaretTo(dt.cl, toEnd and line.to or line.from - 1, shift)
     end,
 
-    -- Ctrl+上、下：到这一段的开头（已经在开头就到上一段），到下一段的开头
+    -- Ctrl+Up/Down: to the start of this paragraph (if already there, the previous paragraph), to the start of the next paragraph
     moveByParagraph = function(self, up, select)
         local dt = self.dt
         local l, count = dt.cl, #dt.paragraphs
@@ -311,7 +311,7 @@ class "dgsMemo" { extends = { dgsTextField },
         return nil
     end,
 
-    -- ==================== 绘制 ====================
+    -- ==================== Drawing ====================
 
     render = function(self)
         local dt = self.dt
@@ -373,7 +373,7 @@ class "dgsMemo" { extends = { dgsTextField },
         end
     end,
 
-    -- 靠右、居中，或者从右往左的段落：这一行往右挪多少
+    -- Right-aligned, centered, or right-to-left paragraphs: how much to shift this line right
     lineIndent = function(self, p, line, base)
         local dt = self.dt
         local align = dt.alignment[1]
@@ -383,18 +383,18 @@ class "dgsMemo" { extends = { dgsTextField },
         return floor(align == "center" and room / 2 or room)
     end,
 
-    -- ==================== 对外 ====================
+    -- ==================== Public ====================
 
     appendText = function(self, value, keepCaret)
         dgsSyncTextInput(self)
         local dt = self.dt
         local last = #dt.paragraphs
         local length = dgsParagraphLength(dt.paragraphs[last])
-        -- 光标本来就在最后（没人点过的日志框就是这样）才跟着走，画面也滚到最底下
+        -- Only when the caret is already at the end (a log box nobody clicked is like that) does it follow, and the view scrolls to the bottom
         if dt.cl == last and dt.cc == length and not keepCaret then dt.toCaret = true else keepCaret = true end
         return self:insertText(value, last, length, keepCaret)
     end,
-    -- 写给聊天记录、日志：加一行，超过 limit 行就从头删，原来在最下面就保持在最下面
+    -- For chat logs and journals: append a line; over limit lines delete from the top; if it was at the bottom it stays at the bottom
     appendLine = function(self, value, limit)
         dgsSyncTextInput(self)
         self:ensureText()
@@ -431,7 +431,7 @@ class "dgsMemo" { extends = { dgsTextField },
     end,
     getWordWrap = function(self) return self.dt.wordWrap end,
 
-    -- 光标：第几段、第几个字后面
+    -- Caret: paragraph, after character
     setCaretPosition = function(self, line, index, select)
         dgsSyncTextInput(self)
         return self:moveCaretTo(line or self.dt.cl, index or 0, select)

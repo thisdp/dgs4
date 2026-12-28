@@ -1,38 +1,38 @@
 --[[
 ================================================================================
-DGS4 2D 元素基类
+DGS4 2D element base class
 ================================================================================
 
-设计理念：
-  - 轻量级扩展：在 dgsElement 基础上增加 2D 特定的功能
-  - CSS-like 坐标系统：支持 8 种单位 px/%/auto/fr/vw/vh/em/rem + function
-  - 颜色和透明度：支持颜色和 alpha 值
-  - 后处理支持：支持 postGUI（MTA 的渲染之后）
+Design ideas:
+  - Lightweight extension: add 2D-specific features on top of dgsElement
+  - CSS-like coordinate system: supports 8 units px/%/auto/fr/vw/vh/em/rem + function
+  - Colors and alpha: supports color and alpha values
+  - Post-processing support: supports postGUI (MTA's after-render)
 
-继承链：dgsElement → dgsElement2D → 具体元素类型（Button, Label等）
+Inheritance chain: dgsElement → dgsElement2D → concrete element types (Button, Label, etc.)
 
-坐标/尺寸格式 (CSS-like):
-  number    100       固定像素
-  "50%"     "50%"     父元素尺寸的百分比
-  "auto"    "auto"    基于内容自动计算 (调用 getNaturalSize)
-  "1fr"     "1fr"     在 dgsLayout 里：按比例分剩余空间
-  "50vw"    "50vw"    屏幕宽度的百分比 (viewport width)
-  "30vh"    "30vh"    屏幕高度的百分比 (viewport height)
-  "1.5em"   "1.5em"   自身字号高度的倍数
-  "2rem"    "2rem"    根字号高度的倍数 (gRootFontSize)
-  function  fn(...)   动态计算函数
+Coordinate/size formats (CSS-like):
+  number    100       fixed pixels
+  "50%"     "50%"     percentage of the parent's size
+  "auto"    "auto"    computed from content (calls getNaturalSize)
+  "1fr"     "1fr"     in dgsLayout: share remaining space proportionally
+  "50vw"    "50vw"    percentage of screen width (viewport width)
+  "30vh"    "30vh"    percentage of screen height (viewport height)
+  "1.5em"   "1.5em"   multiple of the element's own font size height
+  "2rem"    "2rem"    multiple of the root font size height (gRootFontSize)
+  function  fn(...)   dynamic computation function
 
 setPosition(x, y, relative) / setSize(w, h, relative):
-  nil = 保持当前值不变
-  relative=true = 将 0~1 的数字转为百分比 (兼容旧 API)
+  nil = keep the current value unchanged
+  relative=true = convert a 0~1 number to a percentage (old API compatibility)
 ]]
 
--- 根字号大小 (rem 单位使用，可由全局样式系统覆盖)
+-- Root font size (used by rem units; can be overridden by the global style system)
 gRootFontSize = dxGetFontHeight(1, "default")
 
--- 纯色 Shader — 替代 dxDrawRectangle 以支持旋转
--- dxDrawImage 原生支持 rotation 参数，配合此 shader 可绘制带旋转的实色矩形
--- 相当于用 GPU primitive (三角形 strip) 画矩形，顶点可做旋转/缩放变换
+-- Solid-color Shader — replaces dxDrawRectangle to support rotation
+-- dxDrawImage natively supports the rotation argument; with this shader it can draw a rotated solid rectangle
+-- Equivalent to drawing a rectangle with a GPU primitive (triangle strip); vertices can be transformed for rotation/scaling
 local gSolidRectShader
 local SOLID_RECT_SHADER = [[
 float4 rectColor : register(c0);
@@ -53,7 +53,7 @@ end
 
 local screenW, screenH = guiGetScreenSize()
 
--- 数字和百分比直接算，别的单位返回 nil
+-- Numbers and percentages are computed directly; other units return nil
 function dgsPlainLength(value, whole)
     if type(value) == "number" then return value end
     if type(value) == "table" and value.u == 2 and whole then return value.v / 100 * whole end
@@ -63,42 +63,42 @@ class "dgsElement2D" { extends = {dgsElement},
     dgsElement2D = function(self, elementType, element)
         dgsElement.dgsElement(self, elementType or "dgs-element2d", element)
 
-        -- 2D 特定属性：位置和大小 (支持 CSS-like 格式)
+        -- 2D-specific properties: position and size (support CSS-like formats)
         self.dt.position = {x = 0, y = 0}
         self.dt.size = {w = 100, h = 100}
 
-        -- 2D 特定属性：旋转
+        -- 2D-specific properties: rotation
         self.dt.rotation = 0
         self.dt.rotationCenter = {x = 0.5, y = 0.5}
 
-        -- 2D 特定属性：命中测试
+        -- 2D-specific properties: hit testing
         self.dt.hitFunction = nil
         self.dt.focusable = false
 
-        -- 2D 特定属性：颜色和透明度
+        -- 2D-specific properties: color and alpha
         self.dt.color = tocolor(255, 255, 255, 255)
         self.dt.transparent = 1.0
         self.dt.blendMode = "blend"
         self.dt.postGUI = gDGSRenderSettings.postGUI
-        self.dt.postGUIFollow = true       -- 自己没设 postGUI：跟着全局设置走
+        self.dt.postGUIFollow = true       -- When postGUI is not set on the element: follow the global setting
 
-        -- 视觉样式：圆角与投影（CSS borderRadius / boxShadow）
+        -- Visual style: corner radius and shadow (CSS borderRadius / boxShadow)
         self.dt.borderRadius = 0
         self.dt.boxShadow = nil
 
-        -- 2D 特定属性：缓存位置和大小
+        -- 2D-specific properties: cached position and size
         self.dt.cache.position = {x = 0, y = 0}
         self.dt.cache.size = {w = 100, h = 100}
         self.dt.cache.absSize = {w = 100, h = 100}
 
-        -- 最小/最大尺寸约束 (用于 auto/fr 模式的边界)
+        -- Min/max size constraints (bounds for auto/fr modes)
         self.dt.minSize = nil   -- {w, h}
         self.dt.maxSize = nil   -- {w, h}
 
         return self
     end,
 
-    -- 取这种组件的样式，并记住它属于哪个资源（字体每次画的时候再查）
+    -- Get the style for this component and remember which resource it belongs to (fonts looked up on each draw)
     useStyle = function(self, section)
         local caller = sourceResource
         local owner = caller and caller ~= resource and caller or "global"
@@ -112,7 +112,7 @@ class "dgsElement2D" { extends = {dgsElement},
 
 --[[
 ================================================================================
-颜色和透明度管理
+Color and alpha management
 ================================================================================
 ]]
 
@@ -145,7 +145,7 @@ class "dgsElement2D" { extends = {dgsElement},
 
 --[[
 ================================================================================
-渲染选项
+Render options
 ================================================================================
 ]]
 
@@ -175,51 +175,51 @@ class "dgsElement2D" { extends = {dgsElement},
 
 --[[
 ================================================================================
-内部：解析单位字符串 → 结构化缓存
+Internal: parse unit strings → structured cache
 
-在 setPosition/setSize 时调用，将字符串解析为 {u=unitCode, v=number}，
-避免 resolveValue 热路径中的正则匹配。
+Called in setPosition/setSize; parses strings into {u=unitCode, v=number},
+avoiding regex matching on the resolveValue hot path.
 
 unitCode:
-  0 = raw number (存储在值本身, 不是 table)
+  0 = raw number (stored in the value itself, not a table)
   1 = auto
-  2 = %   (父元素百分比)
-  3 = px  (显式像素)
-  4 = fr  (剩余空间比例)
-  5 = vw  (屏幕宽度百分比)
-  6 = vh  (屏幕高度百分比)
-  7 = em  (自身字号倍数)
-  8 = rem (根字号倍数)
-  9 = fn  (动态函数, 存储在值本身)
+  2 = %   (percentage of parent)
+  3 = px  (explicit pixels)
+  4 = fr  (fraction of remaining space)
+  5 = vw  (percentage of screen width)
+  6 = vh  (percentage of screen height)
+  7 = em  (multiple of own font size)
+  8 = rem (multiple of root font size)
+  9 = fn  (dynamic function, stored in the value itself)
 ================================================================================
 ]]
 
-    -- 单位解析统一在 utils/cssUtils.lua
+    -- Unit parsing is centralized in utils/cssUtils.lua
     _parseUnit = function(self, value)
         return dgsCSSParseUnit(value)
     end,
 
 --[[
 ================================================================================
-位置和大小管理
+Position and size management
 
 setPosition(x, y [, relative])
 setSize(w, h [, relative])
 
-参数格式:
-  number      100        固定像素
-  "100px"     "100px"    显式像素
-  "50%"       "50%"      父元素百分比
-  "auto"      "auto"     内容自适应 (仅 w/h)
-  "1fr"       "1fr"      剩余空间比例
-  "50vw"      "50vw"     屏幕宽度百分比
-  "30vh"      "30vh"     屏幕高度百分比
-  "1.5em"     "1.5em"    自身字号倍数
-  "2rem"      "2rem"     根字号倍数
-  function    fn(...)    动态计算
-  nil         nil        保持当前值不变
+Argument formats:
+  number      100        fixed pixels
+  "100px"     "100px"    explicit pixels
+  "50%"       "50%"      percentage of parent
+  "auto"      "auto"     fit content (w/h only)
+  "1fr"       "1fr"      fraction of remaining space
+  "50vw"      "50vw"     percentage of screen width
+  "30vh"      "30vh"     percentage of screen height
+  "1.5em"     "1.5em"    multiple of own font size
+  "2rem"      "2rem"     multiple of root font size
+  function    fn(...)    dynamic computation
+  nil         nil        keep the current value
 
-  relative=true: 将 number 值 ×100 转为 % (兼容旧 API)
+  relative=true: turn a number value ×100 into % (old API compatibility)
 ================================================================================
 ]]
 
@@ -247,7 +247,7 @@ setSize(w, h [, relative])
         return self.dt.size.w, self.dt.size.h
     end,
 
-    -- 存一个坐标或尺寸，返回有没有变
+    -- Store a position or size; return whether it changed
     _store = function(self, box, key, rawKey, value, relative)
         if type(value) == "number" then
             local old = box[key]
@@ -267,9 +267,9 @@ setSize(w, h [, relative])
         return true
     end,
 
-    -- ==================== 随时可问的像素值（不用等下一次布局） ====================
+    -- ==================== Pixel values you can query anytime (without waiting for the next layout) ====================
 
-    -- 子元素的百分比按这个算。带标题栏、标签头的容器自己改写
+    -- Children's percentages are computed against this. Containers with a title bar or tab header override it
     getInnerSize = function(self) return self:getPixelSize() end,
     getParentSize = function(self)
         if self.parent and self.parent.getInnerSize then return self.parent:getInnerSize() end
@@ -285,11 +285,11 @@ setSize(w, h [, relative])
         if type(w) == "table" and w.u == 2 or type(h) == "table" and h.u == 2 then pw, ph = self:getParentSize() end
         w, h = dgsPlainLength(w, pw), dgsPlainLength(h, ph)
         if w and h then return w, h end
-        dgsUpdateDirtyElements()                    -- auto、fr 这些要真正排过版才知道
+        dgsUpdateDirtyElements()                    -- auto, fr and the like are only known after the real layout pass
         return self.dt.cache.exactW or 0, self.dt.cache.exactH or 0
     end,
 
-    -- 相对父元素的位置，和设置进来的一样（没算对齐方式）
+    -- Position relative to the parent, as set in (alignment not applied)
     getLocalPosition = function(self)
         local place = self:getPlace()
         if place then return place[1], place[2] end
@@ -304,16 +304,16 @@ setSize(w, h [, relative])
         return cache.exactX - (parent and parent.exactX or 0), cache.exactY - (parent and parent.exactY or 0)
     end,
 
-    -- 布局容器（dgsLayout）给它安排的 { x, y, 宽, 高 }，相对父元素。没有放在布局里就是 nil
+    -- The { x, y, width, height } assigned by a layout container (dgsLayout), relative to the parent. nil when not in a layout
     getPlace = function(self)
         local parent = self.parent
         if not (parent and parent.placeItems) then return end
-        dgsUpdateDirtyElements()                    -- 刚放进去的还没排
+        dgsUpdateDirtyElements()                    -- Just added and not laid out yet
         return self.dt.place
     end,
 
-    -- setPosition / setSize 加上 onDgsPositionChange / onDgsSizeChange(旧像素值, 旧比例)。
-    -- 和 DGS3 一样，设成同样的值也发；发过以后排版里不再重复发。
+    -- setPosition / setSize plus onDgsPositionChange / onDgsSizeChange(old pixel value, old ratio).
+    -- Like DGS3, setting the same value fires too; after firing, layout does not fire again.
     moveTo = function(self, x, y, relative)
         local pos = self.dt.position
         local rawX, rawY = pos._rawX, pos._rawY
@@ -335,7 +335,7 @@ setSize(w, h [, relative])
         dgsTriggerEvent(event, self, x, y, pw ~= 0 and x / pw or 0, ph ~= 0 and y / ph or 0)
     end,
 
-    -- 按屏幕坐标放（拖动用）。原来用的是百分比就还存百分比，父元素改变大小时继续跟着变
+    -- Position by screen coordinates (for dragging). If it was a percentage, keep storing a percentage so it keeps following parent resizes
     setScreenPosition = function(self, x, y)
         local dt, cache = self.dt, self.dt.cache
         local parent = self.parent
@@ -351,7 +351,7 @@ setSize(w, h [, relative])
         self:moveTo(move(dt.position.x, dx, pc and pc.exactW or screenW), move(dt.position.y, dy, pc and pc.exactH or screenH))
     end,
 
-    -- 改成这么多像素，原来是百分比就还存百分比
+    -- Resize to this many pixels; if it was a percentage, keep storing a percentage
     setSizeKeepUnit = function(self, w, h)
         local size = self.dt.size
         local pc = self.parent and self.parent.dt.cache
@@ -382,7 +382,7 @@ setSize(w, h [, relative])
 
 --[[
 ================================================================================
-旋转和变换
+Rotation and transforms
 ================================================================================
 ]]
 
@@ -408,8 +408,8 @@ setSize(w, h [, relative])
             return true
         end
         x = x or 0.5; y = y or 0.5
-        -- 统一用 {x=, y=} 形状：构造函数与 isHit 都按 .x/.y 读取。
-        -- 旧代码这里写 [1]/[2]，一旦调用就让 isHit 的旋转分支因 nil 算术而报错。
+        -- Always use the {x=, y=} shape: the constructor and isHit both read .x/.y.
+        -- The old code wrote [1]/[2] here; calling it made isHit's rotation branch error on nil arithmetic.
         local rc = self.dt.rotationCenter
         if not rc or not rc.x then
             rc = {x = 0.5, y = 0.5}
@@ -421,8 +421,8 @@ setSize(w, h [, relative])
         return true
     end,
 
-    -- 旋转中心相对元素正中间的偏移（像素），dxDrawImage 要的就是这个。
-    -- { x = 0.5, y = 0.5 } 是占宽高的比例；旧版的 { 偏移X, 偏移Y, 是否比例 } 本来就是相对正中间的
+    -- Offset of the rotation center from the element's center (pixels); this is what dxDrawImage expects.
+    -- { x = 0.5, y = 0.5 } are ratios of width/height; the old { offsetX, offsetY, isRelative } was relative to the center anyway
     getRotationOffset = function(self, w, h)
         local rc = self.dt.rotationCenter
         if not rc then return 0, 0 end
@@ -439,11 +439,11 @@ setSize(w, h [, relative])
 
 --[[
 ================================================================================
-自然尺寸 (Virtual Method) — 用于 "auto" 尺寸模式
+Natural size (Virtual Method) — used in "auto" size mode
 
-子类可覆盖此方法以报告基于内容的尺寸。
-默认检查 dt.text / dt.image 等常见字段来计算。
-若无法计算，返回最小默认值。
+Subclasses may override this method to report a content-based size.
+By default it inspects common fields like dt.text / dt.image to compute it.
+If it cannot be computed, returns the minimum default value.
 ================================================================================
 ]]
     getNaturalSize = function(self)
@@ -461,7 +461,7 @@ setSize(w, h [, relative])
         return nw or 20, nh or 20
     end,
 
-    -- 在这么大的父元素里自己有多大（已经按最小、最大尺寸限制过）
+    -- How big it is inside a parent of this size (already clamped by min/max size)
     wantedSize = function(self, parentW, parentH)
         local dt = self.dt
         return self:clampSize(self:resolveValue(dt.size.w, parentW, "w"), self:resolveValue(dt.size.h, parentH, "h"))
@@ -475,16 +475,16 @@ setSize(w, h [, relative])
 
 --[[
 ================================================================================
-更新逻辑：计算绝对坐标和大小
+Update logic: compute absolute position and size
 ================================================================================
 ]]
     --[[
-    只算自己，不管子元素。返回"影响子元素的东西有没有变"。
+    Only computes itself, not children. Returns "whether something affecting children changed".
 
-    缓存里的字段：
-      position / size      画图和命中测试用，已取整（取整由 dt.PixelInt 控制）
-      exactX / exactY / exactW / exactH   没取整的值，子元素从这里往下算，误差不会累积
-      alpha / enabled / visible           已经和所有父元素合并过
+    Fields in the cache:
+      position / size      used for drawing and hit testing, rounded (rounding controlled by dt.PixelInt)
+      exactX / exactY / exactW / exactH   unrounded values; children compute from these so error does not accumulate
+      alpha / enabled / visible           already merged with all parent elements
     ]]
     layout = function(self)
         local dt = self.dt
@@ -492,40 +492,40 @@ setSize(w, h [, relative])
         local parent = self.parent
         local pc = parent and parent.dt.cache
 
-        -- 上一次排版时的"自己的"位置（相对父元素内容区）和父元素内容区大小。
-        -- 父元素变大小时，相对大小/相对位置/锚点的子元素会在这里算出不一样的值。
+        -- Own position at the last layout (relative to the parent's content area) and the parent's content area size.
+        -- When the parent's size changes, relative-size/relative-position/anchored children compute different values here.
         local oldLocalX, oldLocalY = cache.localX, cache.localY
         local oldParentW, oldParentH = cache.parentW, cache.parentH
         local oldW, oldH = cache.exactW, cache.exactH
-        -- moveTo/resizeTo 已经同步发过事件的，这一次排版不要再发一遍
+        -- Events already fired synchronously by moveTo/resizeTo must not be fired again in this layout
         local explicitPos, explicitSize = dt._explicitPos, dt._explicitSize
         dt._explicitPos, dt._explicitSize = nil, nil
 
         local baseX, baseY, parentW, parentH = 0, 0, screenW, screenH
         local alpha, enabled, visible = dt.transparent, dt.enabled, dt.visible
-        if pc and pc.inner and not dt.ignoreContentOffset then pc = pc.inner end       -- 父元素自带画布：从画布左上角算起
+        if pc and pc.inner and not dt.ignoreContentOffset then pc = pc.inner end       -- The parent has its own canvas: compute from the canvas top-left
         if pc then
             baseX, baseY = pc.exactX or 0, pc.exactY or 0
             parentW, parentH = pc.exactW, pc.exactH
             alpha, enabled, visible = alpha * pc.alpha, enabled and pc.enabled, visible and pc.visible
-            -- 容器给内容加的偏移（滚动、窗口标题栏）；滚动条这类部件不跟着动
+            -- Offset the container adds to content (scrolling, window title bar); parts like scrollbars do not move
             if not (dt.ignoreContentOffset or dt.ignoreParentTitle and parent.dt.titleHeight) then
                 baseX, baseY = baseX + (pc.contentX or 0), baseY + (pc.contentY or 0)
             end
-            -- 父元素给它安排的格子（表格）
+            -- The cell the parent assigned to it (table)
             local slot = dt.slot
             if slot then baseX, baseY, visible = baseX + slot[1], baseY + slot[2], visible and not slot.hidden end
         end
 
         local x, y, w, h
         local place = dt.place
-        if place then                       -- 位置和大小都由布局容器决定
+        if place then                       -- Both position and size are decided by the layout container
             x, y, w, h = place[1], place[2], place[3], place[4]
         else
             w, h = self:wantedSize(parentW, parentH)
             x = self:resolveValue(dt.position.x, parentW, "x")
             y = self:resolveValue(dt.position.y, parentH, "y")
-            -- 对齐到父元素的右边、下边或中间；自己没写就用父元素给子元素定的
+            -- Align to the parent's right, bottom, or center; if not set, use the parent's child alignment
             local align, parentAlign = dt.positionAlignment, parent and parent.dt.contentPositionAlignment
             local alignX = align and align[1] or parentAlign and parentAlign[1]
             local alignY = align and align[2] or parentAlign and parentAlign[2]
@@ -533,7 +533,7 @@ setSize(w, h [, relative])
             if alignY == "bottom" then y = (parentH or 0) - y - h elseif alignY == "center" then y = y + ((parentH or 0) - h) / 2 end
         end
         x, y = x + baseX, y + baseY
-        -- 自己的位置（不算父元素位置、滚动偏移和父元素安排的槽位）；父元素移动/滚动不算变化
+        -- Own position (not counting parent position, scroll offset, or parent-assigned slot); parent moves/scrolling do not count as a change
         local localX, localY = x - baseX, y - baseY
 
         local moved = cache.exactX ~= x or cache.exactY ~= y
@@ -552,14 +552,14 @@ setSize(w, h [, relative])
 
         if moved or sized then gLayoutChanged = true end
         if shown then gTreeChanged = true end
-        -- 只是移动：指令还能用（回放时加偏移），除非里面有不能平移的内容
+        -- Move only: commands can still be used (replay adds an offset), unless there is non-translatable content inside
         if sized or faded or shown or moved and (not self.ops or self.ops.fixed) then dgsMarkElementPaint(self) end
         if (moved or sized) and parent and parent.onChildLayout and not dt.internalPart then parent:onChildLayout(self) end
 
-        -- 只有父元素内容区真的变大或变小，才检查"父元素变化导致子元素自己变化"。
-        -- 父元素移动、滚动，或子元素自己的 setPosition 引起的排版都不走这里；
-        -- 第一次排版只是建立缓存，不算变化。这里只记下来，全部排完再触发：
-        -- 处理函数里可能删元素、读位置，在排版中途做会把还没排的弄乱。
+        -- Only when the parent's content area really grows or shrinks do we check "parent change causes child change".
+        -- Parent moves, scrolling, or layout caused by the child's own setPosition do not come here;
+        -- the first layout only establishes the cache and does not count as a change. Recorded here and fired after all layout:
+        -- handlers may delete elements or read positions, which mid-layout would corrupt elements not laid out yet.
         local parentResized = oldParentW ~= nil and (oldParentW ~= parentW or oldParentH ~= parentH)
         if parentResized and oldLocalX ~= nil then
             if not explicitPos and (oldLocalX ~= localX or oldLocalY ~= localY) then
@@ -576,7 +576,7 @@ setSize(w, h [, relative])
         return moved or sized or faded or shown, moved and not (sized or faded or shown)
     end,
 
-    -- 把里面的东西整体平移，不重新计算布局。滚动和拖动走这里
+    -- Translate everything inside as a whole without recomputing layout. Scrolling and dragging go here
     moveChildren = function(self, dx, dy, onlyContent, onlyParts)
         local children = self.children
         if not children then return end
@@ -607,13 +607,13 @@ setSize(w, h [, relative])
             local child = children[i]
             if changed or child.dt.isDirty then
                 child:update()
-                gDirtyList[child] = nil      -- 已更新，不用再处理一次
+                gDirtyList[child] = nil      -- Already updated; no need to process again
             end
         end
     end,
 
     update = function(self)
-        dgsMarkElementPaint(self)            -- markDirty 可能是因为外观变了
+        dgsMarkElementPaint(self)            -- markDirty may be because appearance changed
         local cache = self.dt.cache
         local x, y = cache.exactX, cache.exactY
         local changed, onlyMoved = self:layout()
@@ -625,33 +625,33 @@ setSize(w, h [, relative])
     end,
 
 --[[
-解析值 — 热路径优化版本
+Resolve a value — hot-path optimized version
 
-值在 setPosition/setSize 时已通过 _parseUnit 预解析为结构化格式:
-  number           → 直接返回 (raw px)
-  function         → 调用后返回
+Values were already pre-parsed by _parseUnit in setPosition/setSize into a structured format:
+  number           → returned directly (raw px)
+  function         → call and return
   {u=1}            → auto
-  {u=2, v=N}       → 父元素百分比 N%
-  {u=3, v=N}       → 显式像素 Npx
-  {u=4, v=N}       → 剩余空间比例 Nfr
-  {u=5, v=N}       → 屏幕宽度百分比 Nvw
-  {u=6, v=N}       → 屏幕高度百分比 Nvh
-  {u=7, v=N}       → 自身字号倍数 Nem
-  {u=8, v=N}       → 根字号倍数 Nrem
+  {u=2, v=N}       → parent percentage N%
+  {u=3, v=N}       → explicit pixels Npx
+  {u=4, v=N}       → fraction of remaining space Nfr
+  {u=5, v=N}       → percentage of screen width Nvw
+  {u=6, v=N}       → percentage of screen height Nvh
+  {u=7, v=N}       → multiple of own font size Nem
+  {u=8, v=N}       → multiple of root font size Nrem
 
-无任何正则匹配或字符串操作 — 纯整数比较 + 简单算术。
-每帧可安全调用数千次。
+No regex or string operations — pure integer comparisons + simple arithmetic.
+Safe to call thousands of times per frame.
 ]]
     resolveValue = function(self, value, parentValue, axis, remainingSpace)
-        -- 数字: 直接返回 (raw px, 最热路径)
+        -- Number: returned directly (raw px, hottest path)
         if type(value) == "number" then return value end
 
-        -- 函数: 调用
+        -- Function: call
         if type(value) == "function" then
             return value(self, parentValue, axis, remainingSpace) or 0
         end
 
-        -- 结构化缓存: {u = unitCode, v = numericValue}
+        -- Structured cache: {u = unitCode, v = numericValue}
         if type(value) == "table" then
             local unit = value.u
 
@@ -698,14 +698,14 @@ setSize(w, h [, relative])
 
 --[[
 ================================================================================
-命中测试
+Hit testing
 ================================================================================
 ]]
-    -- 屏幕坐标 → 元素本地坐标。
-    -- 约定：本地坐标以元素【左上角】为原点，旋转已被还原（即回到未旋转的框内）。
-    -- 返回 nil, nil 表示缓存还没算出来（元素尚未 update 过）。
-    -- 注意：这个函数不判断是否命中，只做坐标变换 —— onDgsMouseMove 需要即时的
-    --       本地坐标，即使指针已经移出元素也应有值。
+    -- Screen coordinates → element-local coordinates.
+    -- Convention: local coordinates have the element's [top-left] as origin, with rotation already undone (back inside the unrotated box).
+    -- Returning nil, nil means the cache has not been computed yet (the element has not been update'd).
+    -- Note: this function does not decide hit or miss, only transforms coordinates — onDgsMouseMove needs immediate
+    --        local coordinates, which must have a value even if the pointer has already left the element.
     screenToLocal = function(self, mouseX, mouseY)
         local cache = self.dt.cache
         local pos, size = cache.position, cache.size
@@ -737,7 +737,7 @@ setSize(w, h [, relative])
         local lx, ly = self:screenToLocal(mouseX, mouseY)
         if not lx then return false end
 
-        -- 自定义命中形状：由元素自行判断本地坐标是否落在形状内
+        -- Custom hit shape: the element decides whether local coordinates fall inside the shape
         if type(self.dt.hitFunction) == "function" then
             return self.dt.hitFunction(self, lx, ly)
         end
@@ -748,7 +748,7 @@ setSize(w, h [, relative])
 
 --[[
 ================================================================================
-基础渲染（矩形）
+Basic rendering (rectangle)
 ================================================================================
 ]]
     render = function(self)
@@ -764,8 +764,8 @@ setSize(w, h [, relative])
         local rot = self.dt.rotation or 0
 
         if rot ~= 0 then
-            -- Rotated path: dxDrawImage + solid shader = GPU primitive 渲染
-            -- dxDrawImage 内部使用三角形 strip + 顶点变换，支持旋转
+            -- Rotated path: dxDrawImage + solid shader = GPU primitive rendering
+            -- dxDrawImage internally uses a triangle strip + vertex transforms, supporting rotation
             local shader = _getSolidRectShader()
             if shader then
                 local rcX, rcY = self:getRotationOffset(w, h)
@@ -773,11 +773,11 @@ setSize(w, h [, relative])
                 dxDrawImage(x, y, w, h, shader, rot, rcX, rcY,
                     tocolor(255, 255, 255, 255), self.dt.postGUI)
             else
-                -- Shader 不可用时的回退
+                -- Fallback when the Shader is unavailable
                 dxDrawRectangle(x, y, w, h, tocolor(r, g, b, a), self.dt.postGUI)
             end
         else
-            -- Fast path: 无旋转 → dxDrawRectangle (1 draw call, 零 shader 开销)
+            -- Fast path: no rotation → dxDrawRectangle (1 draw call, zero shader cost)
             dxDrawRectangle(x, y, w, h, tocolor(r, g, b, a), self.dt.postGUI)
         end
 
@@ -786,15 +786,15 @@ setSize(w, h [, relative])
 
 --[[
 ================================================================================
-类型 schema：dgs-element2d
+Type schema: dgs-element2d
 
-position / size 的 onGet 把内部结构投影成对外形态 —— 这是"消灭组件内联回退"
-的关键：dt.position 实际是 {_rawX, x = {u=, v=}, …}（预解析过的单位结构），
-对外的语义却是"用户设的那两个值"。以前每个组件各自处理这个差异，
-现在由 schema 统一声明一次。
+position / size onGet project the internal structure into its external shape — this is the key to "eliminating inline fallbacks in components":
+dt.position is actually {_rawX, x = {u=, v=}, …} (pre-parsed unit structure),
+but its external meaning is "the two values the user set". Previously each component handled this difference itself;
+now the schema declares it once.
 
-注意 dgsGetProperty 是 `return entry.onGet(...)`，Lua 会转发全部返回值，
-所以 `local x, y = dgsGetProperty(el, "position")` 能同时拿到两个。
+Note that dgsGetProperty is `return entry.onGet(...)`; Lua forwards all return values,
+so `local x, y = dgsGetProperty(el, "position")` gets both at once.
 ================================================================================
 ]]
 local function geometry(getter, setter, relative)
@@ -832,7 +832,7 @@ dgsRegisterProperties("dgs-element2d", {
         end,
     },
 
-    -- 和 DGS 3 一样：{ X, Y }，相对父元素；rlt 开头的是占父元素的比例
+    -- Like DGS 3: { X, Y }, relative to the parent; keys starting with rlt are ratios of the parent
     absPos = geometry("getLocalPosition", "moveTo", false),
     absSize = geometry("getPixelSize", "resizeTo", false),
     rltPos = geometry("getLocalPosition", "moveTo", true),
@@ -842,8 +842,8 @@ dgsRegisterProperties("dgs-element2d", {
             local x, w = instance.dt.position.x, instance.dt.size.w
             return { type(x) == "table" and x.u == 2, type(w) == "table" and w.u == 2 }
         end,
-        -- DGS3 里 relative = { 位置是否按父元素比例, 大小是否按父元素比例 }。DGS4 把
-        -- 比例存在 position/size 的单位里，这里按当前像素值换算，保持画面位置/大小不变。
+        -- In DGS3, relative = { whether position is a parent ratio, whether size is a parent ratio }. DGS4 puts
+        -- ratios in the position/size units; here they are converted from the current pixel values to keep screen position/size unchanged.
         onSet = function(instance, value)
             local rx = type(value) == "table" and value[1] and true or false
             local rs = type(value) == "table" and value[2] and true or false
@@ -879,26 +879,26 @@ dgsRegisterProperties("dgs-element2d", {
         onSet = function(instance, value) instance:setEnabled(value) end,
         onGet = function(instance) return instance.dt.enabled end,
     },
-    -- DGS3 的 dgsApplyGeneralProperties 把所有元素的 PixelInt 默认设成 true
+    -- DGS3's dgsApplyGeneralProperties defaults PixelInt to true for all elements
     PixelInt = { plain = "layout", default = true },
     minSize = { plain = "layout" }, maxSize = { plain = "layout" },
-    ignoreParentTitle = { plain = "layout" },       -- 放在窗口里时不让开标题栏
-    -- DGS3 默认是空表（{nil,nil}）；DGS4 内部用 nil 表示没设，读的时候补空表
+    ignoreParentTitle = { plain = "layout" },       -- When placed in a window, do not leave room for the title bar
+    -- DGS3 defaults to an empty table ({nil,nil}); DGS4 uses nil internally for unset and substitutes an empty table when reading
     positionAlignment = { plain = "layout", default = function() return {} end },
     contentPositionAlignment = { plain = "layout", default = function() return {} end },
     disabledColor = { plain = "paint", default = true }, disabledColorPercent = { plain = "paint", default = 0.8 },
     childOutsideHit = { plain = "none" }, changeOrder = { plain = "none", default = true }, mouseButtons = { plain = "none" },
     clickCoolDown = { plain = "none" }, clickingSound = { plain = "none" }, clickingSoundVolume = { plain = "none" },
-    attachedToGridList = { readOnly = true, onGet = function(instance)      -- { 表格, 行, 列 }
+    attachedToGridList = { readOnly = true, onGet = function(instance)      -- { table, row, column }
         if not instance.dt.cell then return false end
         return { instance.parent.dt.element, instance.parent:getAttachedCell(instance) }
     end },
     moveHandlerData = { plain = "none" }, sizeHandlerData = { plain = "none" }, dragHandler = { plain = "none" },
     dgsCollider = { plain = "paint", changed = function() gHoverStale = true end }, passDrag = { plain = "none" },
     posPivot = { plain = "none" }, sizePivot = { plain = "none" },
-    -- 每帧画完它以后触发 onDgsElementRender（见 renderer.lua 的第 6 种项）
+    -- After drawing it each frame, fire onDgsElementRender (see item kind 6 in renderer.lua)
     renderEventCall = { plain = "none", changed = function() gTreeChanged = true end },
-    -- 只有打开它的元素才跟踪 onDgsElementEnter/Leave（和 DGS3 一样）
+    -- Only elements that turn it on track onDgsElementEnter/Leave (like DGS3)
     enableFullEnterLeaveCheck = { plain = "none", default = false, changed = function(self, value)
         if dgsTrackFullEnterLeave then dgsTrackFullEnterLeave(self, value) end
     end },
@@ -913,7 +913,7 @@ dgsRegisterProperties("dgs-element2d", {
         onGet = function(instance) return instance.dt.rotationCenter end,
     },
 
-    -- setColor 同时接受 (color) 和 (r,g,b,a) 两种形式，onSet 原样转发即可
+    -- setColor accepts both (color) and (r,g,b,a); onSet can forward as is
     color = {
         type = "color",
         default = 0xFFFFFFFF, dirty = false,
@@ -938,17 +938,21 @@ dgsRegisterProperties("dgs-element2d", {
 
     focusable = { type = "boolean", default = false },
 
-    -- CSS 风格圆角。绘制端由各元素自行使用（阴影会用到它）。
-    borderRadius = {
-        type = "number", default = 0,
-        onSet = function(instance, value)
-            instance.dt.borderRadius = tonumber(value) or 0
-            instance:markDirty()
-        end,
-        onGet = function(instance) return instance.dt.borderRadius end,
-    },
+    -- Style sheets, see core/functions/styleSheet.lua
+    class = { dirty = false, onSet = function(self, names) dgsRemoveClass(self, dgsGetClass(self)) if names then dgsAddClass(self, names) end end,
+        onGet = function(self) return dgsGetClass(self) end },
+    css = { dirty = false, onSet = function(self, css) dgsSetCSS(self, css) end },
 
-    -- box-shadow：{x, y, blur, color, spread} 或 {x=,…}；nil 关闭
+    -- Rounded corners, border and background, see core/functions/boxStyle.lua
+    borderRadius = { onSet = function(self, value) dgsBoxStyle.setRadius(self, value) end, onGet = function(self) return self.dt.borderRadius end, dirty = false },
+    borderWidth = { onSet = function(self, value) dgsBoxStyle.setBorderWidth(self, value) end, onGet = function(self) return self.dt.borderWidth or 0 end, dirty = false },
+    borderColor = { onSet = function(self, value) dgsBoxStyle.setBorderColor(self, value) end, onGet = function(self) return self.dt.borderColor end, dirty = false },
+    border = { onSet = function(self, value) dgsBoxStyle.setBorder(self, value) end, dirty = false,
+        onGet = function(self) return self.dt.borderWidth and self.dt.borderWidth > 0 and { self.dt.borderWidth, self.dt.borderColor } or "none" end },
+    backgroundColor = { onSet = function(self, value) dgsBoxStyle.setBackgroundColor(self, value) end, onGet = function(self) return dgsBoxStyle.getBackgroundColor(self) end, dirty = false },
+    backgroundImage = { onSet = function(self, value) dgsBoxStyle.setBackgroundImage(self, value) end, onGet = function(self) return self.dt.backgroundImage end, dirty = false },
+
+    -- box-shadow: {x, y, blur, color, spread} or {x=,…}; nil disables
     boxShadow = {
         type = "any",
         onSet = function(instance, value)
@@ -958,15 +962,15 @@ dgsRegisterProperties("dgs-element2d", {
         onGet = function(instance) return instance.dt.boxShadow end,
     },
 
-    -- 自定义命中形状。值为 nil（dgsSetProperty(el,"hitFunction",nil)）表示清除，
-    -- 回到默认的矩形命中 —— 这条路径不走校验，见 dgsSetProperty 里的 nil 分支。
+    -- Custom hit shape. Value nil (dgsSetProperty(el,"hitFunction",nil)) means clear,
+    -- returning to the default rectangular hit test — this path bypasses validation, see the nil branch in dgsSetProperty.
     hitFunction = { type = "function" },
 
-    dragHandler = { plain = "none" },           -- 拖放，见 dragDrop.lua
+    dragHandler = { plain = "none" },           -- Drag and drop, see dragDrop.lua
 })
 
--- 全局 postGUI 改变：没单独设过的元素跟着变；所有元素重画（标签页标签头
--- 这类部件会读父元素的 postGUI，光标记跟着变的元素不够）。
+-- Global postGUI changes: elements that never set it follow; all elements repaint (tab headers
+-- and similar parts read the parent's postGUI, so merely marking affected elements is not enough).
 function dgsApplyGlobalPostGUI(value)
     for _, element in pairs(gElements) do
         local dt = element.dt

@@ -1,14 +1,14 @@
 --[[
 ================================================================================
-DGS4 缩放面板：里面的东西可以整体放大缩小，再滚动、拖着看（地图、大图、关系图）
+DGS4 scale pane: contents can be zoomed as a whole, scrolled and dragged (maps, large images, relationship graphs)
 ================================================================================
 
-  local pane = dgsScalePane(父元素, x, y, 宽, 高, 画布宽, 画布高)      画布多大不写就和面板一样大
-  pane:setScale(2)                                                 放大到 2 倍
+  local pane = dgsScalePane(parent, x, y, width, height, canvasWidth, canvasHeight)      canvas defaults to the pane's size
+  pane:setScale(2)                                                 zoom to 2x
 
-操作：滚轮上下滚，按住左 Alt 滚轮缩放（鼠标指着的地方不动），按住中键拖着看。
-里面的元素画在自己的画布上，坐标是画布上的像素；写成比例的按面板在屏幕上的大小算，和 dgs3 一样。
-滚动和缩放只是换一块贴图，画布不重画；里面的内容变了才重画。
+Controls: wheel scrolls up/down, Left Alt + wheel zooms (the point under the mouse stays put), middle button drags.
+Children are drawn on its own canvas in canvas pixels; ratios are computed against the pane's on-screen size, as in dgs3.
+Scrolling and zooming only swap one texture; the canvas is not redrawn, only when its content changes.
 ]]
 dgsNeed("dgsScrollPane")
 dgsNeed("dgsEffectView")
@@ -31,9 +31,9 @@ class "dgsScalePane" { extends = { dgsEffectView, dgsScrollPane },
 
     destroy = dgsEffectView.destroy,
 
-    -- ==================== 布局 ====================
+    -- ==================== Layout ====================
 
-    onChildLayout = function() end,         -- 能滚多远只看画布大小，里面的东西怎么动都不影响
+    onChildLayout = function() end,         -- How far it can scroll depends only on the canvas size; what happens inside does not affect it
 
     getResolution = function(self)
         local resolution = self.dt.resolution
@@ -72,7 +72,7 @@ class "dgsScalePane" { extends = { dgsEffectView, dgsScrollPane },
         self:updateChildren(changed)
     end,
 
-    -- 看得见的那一块左上角在画布上的位置。horizontal/verticalMoveOffset 是屏幕上的像素
+    -- Where the visible area's top-left is on the canvas. horizontal/verticalMoveOffset are screen pixels
     applyOffset = function(self)
         local dt = self.dt
         self.viewX, self.viewY = -dt.horizontalMoveOffset / dt.scale[1], -dt.verticalMoveOffset / dt.scale[2]
@@ -80,7 +80,7 @@ class "dgsScalePane" { extends = { dgsEffectView, dgsScrollPane },
         self:markPaint()
     end,
 
-    -- 里面的内容从面板的哪里开始画（滚动条可以放在左边、上边）
+    -- Where content starts being drawn in the pane (scrollbars can be on the left/top)
     getViewOrigin = function(self)
         local dt = self.dt
         local position, thick = dt.cache.position, dt.scrollBarThick
@@ -89,9 +89,9 @@ class "dgsScalePane" { extends = { dgsEffectView, dgsScrollPane },
         return position.x + left, position.y + top
     end,
 
-    -- ==================== 坐标 ====================
+    -- ==================== Coordinates ====================
 
-    -- 面板外面的坐标 → 画布坐标。看不见的地方返回 nil，anywhere 时照样换算（拖动会拖出去）
+    -- Pane coordinates → canvas coordinates. Returns nil for invisible areas; with anywhere it converts anyway (dragging can go outside)
     canvasPoint = function(self, x, y, anywhere)
         local dt = self.dt
         if not dt.viewW then return end
@@ -109,9 +109,9 @@ class "dgsScalePane" { extends = { dgsEffectView, dgsScrollPane },
         return left + (x - (self.viewX or 0)) * scale[1], top + (y - (self.viewY or 0)) * scale[2]
     end,
 
-    -- ==================== 缩放和拖动 ====================
+    -- ==================== Zoom and dragging ====================
 
-    -- anchorX、anchorY：面板外面的坐标，缩放后这一点还对着原来的内容；不写就保持滚动的比例
+    -- anchorX, anchorY: pane coordinates; after zooming this point still maps to the same content; if omitted keep the scroll ratio
     setScale = function(self, sx, sy, anchorX, anchorY)
         local dt = self.dt
         local low, high = dt.minScale, dt.maxScale
@@ -137,14 +137,14 @@ class "dgsScalePane" { extends = { dgsEffectView, dgsScrollPane },
     end,
     getScale = function(self) return self.dt.scale[1], self.dt.scale[2] end,
 
-    -- 滚到这里，单位是屏幕上的像素
+    -- Scroll to here, in on-screen pixels
     showAt = function(self, x, y)
         local dt = self.dt
         dt.scrollbars[2]:_moveTo((dt.maxX or 0) > 0 and x / dt.maxX * 100 or 0, "fast")
         dt.scrollbars[1]:_moveTo((dt.maxY or 0) > 0 and y / dt.maxY * 100 or 0, "fast")
     end,
 
-    -- 看得见的那一块左上角在画布上的哪里
+    -- Where the visible area's top-left is on the canvas
     getViewOffset = function(self)
         dgsUpdateDirtyElements()
         local x, y = self:targetOffset()
@@ -162,7 +162,7 @@ class "dgsScalePane" { extends = { dgsEffectView, dgsScrollPane },
         if not (dt.scalable and getKeyState("lalt")) then return dgsScrollPane.onScroll(self, down) end
         local sx, sy, step = dt.scale[1], dt.scale[2], dt.scaleMultipler
         local k = down and 1 - step or 1 + step
-        -- 正好经过 1 倍时停一下；到头了两个方向一起停，比例不变
+        -- Pause briefly when passing exactly 1x; at the ends stop in both directions, keeping the ratio
         if sx > 1 and sx * k < 1 or sx < 1 and sx * k > 1 then k = 1 / sx elseif sy > 1 and sy * k < 1 or sy < 1 and sy * k > 1 then k = 1 / sy end
         k = max(dt.minScale[1] / sx, dt.minScale[2] / sy, min(dt.maxScale[1] / sx, dt.maxScale[2] / sy, k))
         local x, y = self:mousePoint()
@@ -170,7 +170,7 @@ class "dgsScalePane" { extends = { dgsEffectView, dgsScrollPane },
         return true
     end,
 
-    -- 鼠标现在的位置，换算到面板所在的那一层
+    -- Current mouse position converted to the pane's layer
     mousePoint = function(self)
         local mouse = gInputState.mousePos
         local outer = dgsFindSurface(self)
@@ -203,7 +203,7 @@ class "dgsScalePane" { extends = { dgsEffectView, dgsScrollPane },
         if self.pan then dgsRequestFrame(self) end
     end,
 
-    -- ==================== 画布 ====================
+    -- ==================== Canvas ====================
 
     drawBackground = function(self, w, h)
         local dt = self.dt
@@ -213,10 +213,10 @@ class "dgsScalePane" { extends = { dgsEffectView, dgsScrollPane },
 
     render = function(self)
         local dt, canvas = self.dt, self.canvas
-        if not isElement(canvas) or not dt.viewW then return end        -- 第一帧还没建好，建好会再画
+        if not isElement(canvas) or not dt.viewW then return end        -- The first frame is not built yet; it will draw again when built
         local x, y = self:getViewOrigin()
         local a = floor(255 * dt.cache.alpha + 0.5)
-        dxSetBlendMode("add")           -- 画布里的颜色已经乘过透明度
+        dxSetBlendMode("add")           -- Colors in the canvas already have alpha multiplied in
         dxDrawImageSection(x, y, dt.viewW, dt.viewH, self.viewX, self.viewY, dt.viewW / dt.scale[1], dt.viewH / dt.scale[2],
             self:getShader() or canvas, 0, 0, 0, tocolor(a, a, a, a), dt.postGUI)
         dxSetBlendMode("blend")

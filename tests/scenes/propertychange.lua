@@ -1,4 +1,4 @@
--- dgsAddPropertyListener：值真的变了才通知；旧值是 false 时也要原样给出来
+-- dgsAddPropertyListener: notify only when the value really changed; the old value false must also be reported as is
 local got = {}
 addEventHandler("onDgsPropertyChange", root, function(name, new, old) got[#got + 1] = name .. " " .. tostring(old) .. "→" .. tostring(new) end)
 local button = dgsCreateButton(10, 10, 100, 30, "a", false)

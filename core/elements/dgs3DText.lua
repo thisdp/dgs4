@@ -1,13 +1,13 @@
 --[[
 ================================================================================
-DGS4 3D 文字：世界里某个点上的文字，越远越小
+DGS4 3D text: text at a point in the world, smaller when farther
 ================================================================================
 
-离镜头 50 米时是 textSize 写的大小；fixTextSize 为 true 时远近一样大。
+At 50 meters from the camera it is the size written in textSize; when fixTextSize is true it is the same size regardless of distance.
 ]]
 dgsNeed("dgsElement3D")
 
-local shadow = {}           -- 按距离缩小过的阴影，每次画都重新填
+local shadow = {}           -- Shadow scaled by distance, refilled on every draw
 
 class "dgs3DText" { extends = { dgsElement3D },
     dgs3DText = function(self, x, y, z, text, color, font, scaleX, scaleY, maxDistance, colorCoded)
@@ -32,7 +32,7 @@ class "dgs3DText" { extends = { dgsElement3D },
         if dt.text == "" then return end
         local near = 50 / (dt.fixTextSize and 50 or distance)
         local size, offset, align = dt.textSize, dt.textOffset, dt.alignment
-        local sx, sy = size[1] * size[1] * near, size[2] * size[2] * near       -- 旧版就是平方
+        local sx, sy = size[1] * size[1] * near, size[2] * size[2] * near       -- The old version just squares it
         local font = dgsGetElementFont(self)
         x, y = x + offset[1], y + offset[2]
         local own = dt.shadow

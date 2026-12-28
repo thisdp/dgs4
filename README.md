@@ -13,6 +13,7 @@ A dxGUI library for [Multi Theft Auto: San Andreas](https://multitheftauto.com/)
 - **Controls**: window, button, label, image, edit, memo, grid list, combo box, tab panel, menu, scroll pane, scale pane, check box, radio button, switch, progress bar, selector, browser, and images, lines, text and whole interfaces in the 3D world.
 - **Only changes are redrawn**: an element records its draw calls and repeats them until something about it changes.
 - **CSS-like values**: positions and sizes in `%`, `vw`, `vh`, `em`, `rem` and `fr`; colors as `"#73E2C9"`, `"rgba(...)"` or `"gold"`; `text-shadow` and `box-shadow` syntax; flex and grid layouts.
+- **Style sheets**: CSS rules with classes, `:hover`, variables and transitions; rounded corners, borders and gradients on every control.
 - **Rich text**: color, font, size, background, shadow and images inside one text.
 - **Arabic and bidirectional text**: letters are joined and ordered by DGS. Pass the text in its normal order.
 - **Loaded when needed**: a component's code runs the first time a script uses it.
@@ -75,6 +76,37 @@ end
 ```
 
 `"row"` and `"column"` follow CSS flex, `"grid"` follows CSS grid. `"horizontal"` and `"vertical"` behave as in DGS 3.
+
+### Style sheets
+
+```lua
+dgsAddStyleSheet([[
+    :root             { --accent: #73E2C9; --panel: #1B2030; color: #D8DEE9 }
+    .card             { background-color: var(--panel); border: 1px solid #3A4152; border-radius: 14px;
+                        padding: 14px; gap: 10px; box-shadow: 0 8px 22px rgba(0, 0, 0, .6) }
+    .card label       { font-size: 1.4em; height: 28px }
+    .card button      { height: 36px; border-radius: 8px; background-color: #2B303D;
+                        transition: background-color 150ms }
+    .card button:hover    { background-color: #3A4152 }
+    .card button.primary  { background: linear-gradient(90deg, #73E2C9, #3BA7FF); color: #10131A }
+    button:disabled   { opacity: .4 }
+]])
+
+local card = dgsCreateLayout(40, 40, 260, 200, "column", false)
+dgsAddClass(card, "card")
+dgsCreateLabel(0, 0, 0, 0, "Join the race?", false, card)
+local join = dgsCreateButton(0, 0, 0, 0, "Join", false, card)
+dgsAddClass(join, "primary")
+dgsCreateButton(0, 0, 0, 0, "Spectate", false, card)
+dgsSetEnabled(dgsCreateButton(0, 0, 0, 0, "Leave", false, card), false)
+dgsSetCSS(dgsCreateButton(340, 60, 200, 40, "one element", false), "border: 2px solid gold; border-radius: 20px 4px")
+```
+
+![Card styled with CSS](docs/css.png)
+
+Selectors can use types, `.class`, `#id` (the `id` property), `[name=value]`, `>`, `+`, `~`, `:hover`, `:active`, `:focus`, `:checked`, `:disabled`, `:nth-child()` and `:not()`. A declaration sets the DGS property of the same name in camelCase, so `row-height` is `rowHeight`; when it no longer applies, the property gets its earlier value back.
+
+`dgsAddStyleSheet` also takes the path of a `.css` file. It covers the controls your resource creates, and those of all resources when the second argument is `true`. `borderRadius`, `border`, `backgroundColor` and `backgroundImage` work with `dgsSetProperty` too.
 
 ## Coming from DGS 3
 

@@ -1,4 +1,4 @@
--- 多行框整段换文字：光标留在原位，画面不跳；新文字短了就停在最后。dgs3 是放到最后（thisdp 12-28 定的）
+-- Replacing the whole text of a multiline box: the caret stays in place and the view does not jump; if the new text is shorter it stops at the end. dgs3 puts it at the end (decided by thisdp on 12-28)
 showCursor(true)
 local function lines(n) local t = {} for i = 1, n do t[i] = "line " .. i end return table.concat(t, "\n") end
 local function where(name, memo) note(name, dgsMemoGetCaretPosition(memo)) note("  画面", math.floor(dgsMemoGetVerticalScrollPosition(memo) + 0.5)) end

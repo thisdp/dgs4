@@ -1,4 +1,4 @@
--- 屏幕截图：整屏、指定区域、相对/绝对换算；没给区域时按图片所在位置截
+-- Screenshot: full screen, specified region, relative/absolute conversion; when no region is given, capture at the image's position
 local bg = dgsCreateImage(0, 0, 1, 1, nil, true, nil, tocolor(28, 64, 128, 255))
 dgsCreateImage(80, 60, 560, 240, nil, false, nil, tocolor(220, 70, 50, 255))
 dgsCreateImage(80, 300, 560, 240, nil, false, nil, tocolor(60, 200, 90, 255))
@@ -44,7 +44,7 @@ note("cleared pos", dgsScreenSourceGetUVPosition(area, false))
 note("cleared size", dgsScreenSourceGetUVSize(area, true))
 Sim.step(3) shot("cleared")
 
--- 没设截取区域时，位置要跟着窗口移动、滚动面板滚动
+-- When no capture region is set, the position must follow window movement and scroll pane scrolling
 local function drawnUV(name, width, height)
     local list = {}
     for _, o in ipairs(Sim.ops) do

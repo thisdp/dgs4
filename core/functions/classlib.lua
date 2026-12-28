@@ -1,13 +1,13 @@
 --[[
 ================================================================================
-DGS4 Class Library - 面向对象编程支持
+DGS4 Class Library - object-oriented programming support
 ================================================================================
 
-设计理念：
-  - 支持单继承和多继承
-  - 自动处理初始化函数
-  - 支持方法覆盖和调用父类方法
-  - 性能优化：避免不必要的table查询
+Design ideas:
+  - support single and multiple inheritance
+  - handle initialization functions automatically
+  - support method override and calling parent methods
+  - performance: avoid unnecessary table lookups
 ]]
 
 local getmetatable = getmetatable
@@ -18,29 +18,29 @@ local setfenv = setfenv
 local rawget = rawget
 local rawset = rawset
 
--- ==================== 类定义系统 ====================
+-- ==================== Class definition system ====================
 
 --[[
-继承图的自动采集。
+Automatic collection of the inheritance graph.
 
-class() 本来就知道每个类的父类是谁 —— 把这些信息记下来，属性/类型系统
-（core/functions/property.lua）就能直接读，不再要求"OOP 层声明一次父类、
-类型系统再声明一次"两份人工同步。老版 DGS 正是栽在这上面：classlib 的
-dgsRoot→dgsBasic→dgs2D→具体类 与底层 tag 系统是两套独立层级，靠人肉对齐。
+class() already knows each class's parent — record this information, and the property/type system
+(core/functions/property.lua) can read it directly; no more "declare the parent once in the OOP layer,
+again in the type system" manual sync. The old DGS failed exactly here: classlib's
+dgsRoot→dgsBasic→dgs2D→concrete class and the underlying tag system were two independent hierarchies kept aligned by hand.
 
-  gDGSClassNames   类表 → 类名        （把 extends 里的"类表引用"还原成名字）
-  gDGSClassParents 类名 → {父类名,…}  （没有父类的根类记为空表）
+  gDGSClassNames   class table → class name        (turns the "class table reference" in extends back into a name)
+  gDGSClassParents class name → {parent names,…}  (root classes with no parent record an empty table)
 ]]
 gDGSClassNames = gDGSClassNames or {}
 gDGSClassParents = gDGSClassParents or {}
 
--- 创建类
+-- Create a class
 function class(name)
     return function(definition)
         local newClassTable = {}
 
-        -- 记录继承图。必须在这里做 —— 下面的第三步会把 definition.extends 置 nil，
-        -- 那之后就再也拿不到父类信息了。
+        -- Record the inheritance graph. This must happen here — the third step below sets definition.extends to nil,
+        -- after which the parent information is no longer available.
         gDGSClassNames[newClassTable] = name
         local parentNames = {}
         if type(definition.extends) == "table" then
@@ -51,11 +51,11 @@ function class(name)
         end
         gDGSClassParents[name] = parentNames
 
-        -- 第一步：继承父类方法
+        -- First step: inherit parent class methods
         if definition.extends then
             local extends = definition.extends
             if type(extends) == "table" then
-                -- 支持多继承：{parentClass1, parentClass2, ...}
+                -- Multiple inheritance supported: {parentClass1, parentClass2, ...}
                 if extends[1] then
                     for i, parentClass in ipairs(extends) do
                         if type(parentClass) == "table" then
@@ -65,7 +65,7 @@ function class(name)
                         end
                     end
                 else
-                    -- 单个父类 {parentClass}
+                    -- Single parent {parentClass}
                     for methodName, method in pairs(extends) do
                         newClassTable[methodName] = method
                     end
@@ -73,56 +73,56 @@ function class(name)
             end
         end
         
-        -- 第二步：添加本类定义，覆盖继承的方法
+        -- Second step: add this class's definition, overriding inherited methods
         definition.extends = nil
         for methodName, method in pairs(definition) do
             newClassTable[methodName] = method
         end
         
-        -- 第三步：创建类的元表，使其可被调用来创建实例
+        -- Third step: create the class metatable so it can be called to create instances
         --
-        -- 实例的元表【每个类只建一次】并复用。
-        -- 旧写法是 setmetatable(newInstance, {__index = newClassTable}) ——
-        -- 每个实例都新建一张 {__index=…} 表。对 1000 个元素就是 1000 张
-        -- 多余的哈希表（每张 ~40B 表头 + 1 个槽），纯内存浪费；LuaJIT 也
-        -- 没法把"元表形状"当成常量来优化。
+        -- The instance metatable is built [only once per class] and reused.
+        -- The old way was setmetatable(newInstance, {__index = newClassTable}) —
+        -- every instance created a new {__index=…} table. For 1000 elements that is 1000
+        -- extra hash tables (each ~40B header + 1 slot), pure memory waste; LuaJIT also
+        -- cannot treat the "metatable shape" as a constant and optimize it.
         local instanceMetatable = { __index = newClassTable }
 
         _G[name] = setmetatable(newClassTable, {
             __call = function(self, ...)
                 local newInstance = setmetatable({}, instanceMetatable)
-                -- 调用初始化函数（同名：class的名字）
+                -- Call the initializer (same name as the class)
                 if self[name] then
                     self[name](newInstance, ...)
                 end
-                -- 插件运行时钩子：构造完成后若类型是插件则登记。
-                -- 延迟查找全局（classlib 在引导层最先执行，dgsRegisterPlugin 要等 L1 才加载）
+                -- Plugin runtime hook: register after construction if the type is a plugin.
+                -- Look up globals lazily (classlib runs first in the bootstrap layer; dgsRegisterPlugin loads only in L1)
                 if newInstance.dt and newInstance.dt.type and dgsIsPluginType and dgsRegisterPlugin and dgsIsPluginType(newInstance.dt.type) then
                     dgsRegisterPlugin(newInstance)
                 end
-                -- onDgsCreate 在构造完成后发（内部子元素也会发，和 DGS3 的 onDGSElementCreate 一样）
+                -- onDgsCreate fires after construction (internal child elements also fire it, like DGS3's onDGSElementCreate)
                 if dgsElementConstructed then dgsElementConstructed(newInstance) end
                 return newInstance
             end,
             __index = {
-                -- 添加静态方法（类方法）
+                -- Add a static method (class method)
                 new = function(self, ...)
                     local newInstance = setmetatable({}, instanceMetatable)
                     if self[name] then
                         self[name](newInstance, ...)
                     end
-                    -- 插件运行时钩子：与 __call 保持一致
+                    -- Plugin runtime hook: consistent with __call
                     if newInstance.dt and newInstance.dt.type and dgsIsPluginType and dgsRegisterPlugin and dgsIsPluginType(newInstance.dt.type) then
                         dgsRegisterPlugin(newInstance)
                     end
                     if dgsElementConstructed then dgsElementConstructed(newInstance) end
                     return newInstance
                 end,
-                -- 获取类名
+                -- Get the class name
                 getClassName = function(self)
                     return name
                 end,
-                -- 检查是否是某个类的实例
+                -- Check whether it is an instance of some class
                 isInstance = function(self, value)
                     return getmetatable(value) and getmetatable(value).__index == newClassTable
                 end
@@ -131,11 +131,11 @@ function class(name)
     end
 end
 
--- ==================== 工具函数 ====================
+-- ==================== Utility functions ====================
 
--- 获取对象所属的类（类表, 类名）
--- 实例的元表是每个类共享的，__index 直接指向类表 —— 一次查表即可，
--- 不需要遍历 _G 去反查（旧实现的比较对象是静态方法表，永远不相等）。
+-- Get the object's class (class table, class name)
+-- An instance's metatable is shared per class, and __index points directly to the class table — one lookup,
+-- no need to walk _G to find it (the old implementation compared against the static method table, which never matched).
 function getClass(instance)
     if not instance then return nil end
     local mt = getmetatable(instance)
@@ -145,7 +145,7 @@ function getClass(instance)
     return klass, gDGSClassNames[klass]
 end
 
--- 检查对象是否为某个类的实例
+-- Check whether an object is an instance of some class
 function instanceof(instance, className)
     if not instance or not className then return false end
     local klass = _G[className]
@@ -154,7 +154,7 @@ function instanceof(instance, className)
     return mt ~= nil and mt.__index == klass
 end
 
--- 调用父类方法（支持方法链）
+-- Call a parent method (supports method chaining)
 function super(instance, parentName, methodName, ...)
     if not instance or not parentName or not methodName then return nil end
     local parent = _G[parentName]
@@ -164,9 +164,9 @@ function super(instance, parentName, methodName, ...)
     return nil
 end
 
--- ==================== 实用工具 ====================
+-- ==================== Practical utilities ====================
 
--- 复制表（浅拷贝）
+-- Copy a table (shallow copy)
 function tableCopy(t)
     local copy = {}
     for k, v in pairs(t) do
@@ -175,7 +175,7 @@ function tableCopy(t)
     return copy
 end
 
--- 合并表
+-- Merge tables
 function tableMerge(target, source)
     for k, v in pairs(source) do
         if target[k] == nil then

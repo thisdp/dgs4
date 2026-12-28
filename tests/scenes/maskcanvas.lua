@@ -1,4 +1,4 @@
--- 画布（RenderTarget）作为 dgsCreateMask 的源材质：wiki DgsCreateCanvas 的示例。
+-- Canvas (RenderTarget) as the source material for dgsCreateMask: the wiki DgsCreateCanvas example.
 local source = dxCreateTexture(16, 16)
 local circle = dgsCreateMask(source, "circle")
 local canvas = dgsCreateCanvas(circle, 64, 64)

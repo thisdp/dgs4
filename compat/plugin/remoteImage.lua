@@ -1,12 +1,12 @@
 --[[
 ================================================================================
-兼容 DGS 3：网络图片（当图片用：先显示占位图，下载完换成下载的图）
+DGS 3 compatibility: remote image (used as an image: show a placeholder first, swap in the downloaded image when done)
 ================================================================================
 
-dgsGetProperty(图, "loadState")：0 没有载入，1 正在下载，2 好了，3 失败。
-占位图用 dgsSetProperty(图, "defaultImages", { unloadedTex = , loadingTex = , failedTex = }) 换。
+dgsGetProperty(image, "loadState"): 0 not loaded, 1 downloading, 2 done, 3 failed.
+Placeholders are changed with dgsSetProperty(image, "defaultImages", { unloadedTex = , loadingTex = , failedTex = }).
 
-和旧版不同：下载失败、下载来的不是图片时是 3 并显示 failedTex（旧版写成 0，或者报错）；下载途中显示 loadingTex。
+Unlike the old version: a failed download or a non-image download gives 3 and shows failedTex (the old version wrote 0 or errored); while downloading it shows loadingTex.
 ]]
 dgsRegisterPluginType("dgs-dxremoteimage")
 
@@ -23,7 +23,7 @@ local function check(image, name)
     return dgsElementData[image]
 end
 
--- 换状态。texture 是下载好的贴图；没有就显示这个状态的占位图，已经有图时（重新下载）留着旧的
+-- Change state. texture is the downloaded texture; if absent show the placeholder for this state, and keep the old image if one is already present (redownload)
 local function setState(image, state, texture)
     dgsSetData(image, "loadState", state)
     local data = dgsElementData[image]
@@ -66,7 +66,7 @@ function dgsRemoteImageRequest(image, website, forceReload)
         dgsRemoteImageAbort(image)
     end
     setState(image, 1)
-    -- 客户端只能从玩家允许过的网站下载
+    -- The client can only download from websites the player has allowed
     local host = website:match("^%s*%a[%w+.-]*://([^/\\?#]+)") or website:match("^%s*([^/\\?#]+)") or ""
     host = host:gsub("^.*@", ""):gsub(":%d+$", "")
     if not isBrowserDomainBlocked(host) then return dgsRemoteImageDoRequest(image, website) end
@@ -109,7 +109,7 @@ function dgsOnRemoteImageReceive(image, content, response)
     if data.keepTexture then data.downloaded = nil else dropTexture(data) end
     if texture then
         data.downloaded = texture
-        addEventHandler("onClientElementDestroy", texture, function()       -- 别的脚本把贴图删了
+        addEventHandler("onClientElementDestroy", texture, function()       -- Another script deleted the texture
             local now = isElement(image) and dgsElementData[image]
             if now and now.downloaded == source then now.downloaded = nil; setState(image, 0) end
         end, false)

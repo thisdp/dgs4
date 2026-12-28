@@ -1,14 +1,14 @@
 --[[
 ================================================================================
-DGS4 进度条
+DGS4 progress bar
 ================================================================================
 
-progress 一直是 0~100；map 决定对外的数。
-  style            "normal-horizontal" 从左往右，"normal-vertical" 从下往上，
-                   "ring-round" 圆头圆环，"ring-plain" 平头圆环
-  indicatorImage / indicatorColor   给两个值时，第二个画在没走到的那一段
-  indicatorMode    true 时图片按进度切开，不压扁
-圆环的参数：radius 半径，thickness 粗细，rotation 起始角度，isClockwise 顺时针，bg… 是底环自己的。
+progress is always 0~100; map decides the external number.
+  style            "normal-horizontal" left to right, "normal-vertical" bottom to top,
+                   "ring-round" rounded-cap ring, "ring-plain" flat-cap ring
+  indicatorImage / indicatorColor   when two values are given, the second draws the unfilled part
+  indicatorMode    when true the image is cut by progress and not squashed
+Ring parameters: radius, thickness, rotation start angle, isClockwise; bg… belongs to the background ring.
 ]]
 
 local RING_COMMON = [[
@@ -29,7 +29,7 @@ technique ring { pass p0 {
 } }
 ]]
 
--- 圆环上从 progress.x 到 progress.y 的一段。圆头时两端各补半个圆，平头时按离切线的距离抗锯齿。
+-- A segment from progress.x to progress.y on the ring. Rounded caps add half a circle at each end; flat caps anti-alias by distance from the tangent.
 local RING = RING_COMMON .. [[
 float2 progress = float2(0,0.1);
 bool roundCap = true;
@@ -88,7 +88,7 @@ class "dgsProgressBar" { extends = { dgsElement2D },
         dt.ring, dt.ringBg = nil, nil
     end,
 
-    -- 直接给 0~100 的位置
+    -- Set the position 0~100 directly
     _setRaw = function(self, progress)
         progress = math.clamp(progress, 0, 100)
         local old = self.dt.progress
@@ -155,7 +155,7 @@ class "dgsProgressBar" { extends = { dgsElement2D },
         local c = dt.cache
         local x, y, w, h, alpha, postGUI = c.position.x, c.position.y, c.size.w, c.size.h, c.alpha, dt.postGUI
         local progress = dt.progress / 100
-        if dt.progressReverse then progress = 1 - progress end      -- 和 DGS3 一样反转填充比例
+        if dt.progressReverse then progress = 1 - progress end      -- Like DGS3, reverses the fill ratio
         if dt.style:sub(1, 4) == "ring" then return self:renderRing(x, y, w, h, progress, alpha) end
 
         if dt.bgColor then dgsDrawFill(dt.bgImage, x, y, w, h, applyColorAlpha(dt.bgColor, alpha), postGUI) end
@@ -166,7 +166,7 @@ class "dgsProgressBar" { extends = { dgsElement2D },
         if type(images) == "table" and not images.dt then image1, image2 = images[1], images[2] end
         if type(colors) == "table" then color1, color2 = colors[1], colors[2] end
 
-        -- from ~ to 是这一段占整条的比例（竖着的从下往上算）
+        -- from ~ to is the fraction of the whole bar for this segment (vertical counts from bottom to top)
         local function part(image, color, from, to)
             if not color or to <= from then return end
             color = applyColorAlpha(color, alpha)
@@ -204,7 +204,7 @@ dgsRegisterProperties("dgs-progressbar", dgsMergeProperties(
             onGet = function(instance) return instance.dt.progress end, dirty = false },
         style = { onSet = function(instance, value) instance:setStyle(value) end,
             onGet = function(instance) return instance.dt.style end, dirty = false },
-        -- 圆环的起始角度（普通进度条就是整个元素的旋转）
+        -- Start angle of the ring (for a normal progress bar it is the whole element's rotation)
         rotation = { type = "number", onSet = function(instance, value)
             instance.dt.ringRotation = value
             instance:markPaint()

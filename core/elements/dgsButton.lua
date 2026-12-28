@@ -1,12 +1,12 @@
 --[[
 ================================================================================
-DGS4 按钮
+DGS4 button
 ================================================================================
 
-color、image、textColor、textOffset 都可以给一个值，也可以给 { 平常, 悬停, 按下 }。
-  colorTransitionPeriod   状态变化时颜色渐变多久（毫秒）
-  clickOffset             按下时文字挪多少
-  iconImage 等            文字旁边（iconRelative = true）或按钮里（false）的小图标
+color, image, textColor, textOffset can each be one value or { normal, hover, pressed }.
+  colorTransitionPeriod   how long the color fades on state change (milliseconds)
+  clickOffset             how much the text moves when pressed
+  iconImage etc           small icon next to the text (iconRelative = true) or inside the button (false)
 ]]
 
 local function place(align, near, inner, far, before, size)

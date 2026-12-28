@@ -99,7 +99,7 @@ float4 BlurFunction(float2 tex : TEXCOORD0) : COLOR0
     alpha += 0.00510204 * tex2D(Sampler0, uv - dir * 13.00000000 * tapStep).a;
 #endif
 
-    // 软膝补偿：保留梯度，避免硬截断出现矩形色块
+    // soft-knee compensation: preserve the gradient so a hard clamp does not produce rectangular color blocks
     alpha = 1.0 - exp(-alpha * alphaGain);
     return float4(1.0, 1.0, 1.0, alpha);
 }

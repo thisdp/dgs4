@@ -8,8 +8,8 @@ tests = ["بسم", "بسم الله", "الرحيم", "ال"]
 print("PF 反转策略验证")
 print("=" * 70)
 for text in tests:
-    reshaped = arabic_reshaper.reshape(text)  # PF 转换
-    reversed_ = reshaped[::-1]                 # 反转
+    reshaped = arabic_reshaper.reshape(text)  # PF conversion
+    reversed_ = reshaped[::-1]                 # reverse
 
     print(f"\n原文:        {text}")
     print(f"  CPs:       {' '.join(f'U+{ord(c):04X}' for c in text)}")
@@ -19,8 +19,8 @@ for text in tests:
     print(f"  CPs:       {' '.join(f'U+{ord(c):04X}' for c in reversed_)}")
     print(f"  → GDI LTR 渲染 reversed_ 后, 视觉上 = 正确 RTL: {reversed_}")
 
-# 关键检查: reversed 字符串在命令行显示时是什么样子?
-# 终端也是 LTR, 所以 reversed PF 在终端中应该看起来是正确的 RTL
+# key check: how does the reversed string look on the command line?
+# the terminal is LTR too, so the reversed PF should look like correct RTL in the terminal
 print("\n" + "=" * 70)
 full = "بسم الله الرحمن الرحيم"
 pf = arabic_reshaper.reshape(full)

@@ -1,4 +1,4 @@
--- 提示框：停住才出现，靠近屏幕边会挪开，移走就消失；一个提示框给几个元素用
+-- Tooltip: appears only after staying still, moves away near the screen edge, disappears when leaving; one tooltip used by several elements
 showCursor(true)
 local tip = dgsCreateToolTip() note("type", dgsGetPluginType(tip))
 local a = dgsCreateButton(200, 200, 120, 40, "A") local b = dgsCreateButton(1860, 1040, 50, 30, "B") local c = dgsCreateButton(500, 200, 120, 40, "C")

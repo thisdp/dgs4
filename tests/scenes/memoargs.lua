@@ -1,5 +1,5 @@
--- memo 可选参数：dgsMemoMoveCaret / dgsMemoSetCaretPosition 的第 5 个 noChangeLine，
--- dgsMemoSeekPosition 的第 4 个 transformLine（wiki 的可选参数）。
+-- Memo optional arguments: the 5th noChangeLine of dgsMemoMoveCaret / dgsMemoSetCaretPosition,
+-- the 4th transformLine of dgsMemoSeekPosition (the wiki's optional arguments).
 local memo = dgsCreateMemo(100, 100, 200, 100, "abc\ndef", false)
 
 local function caret(tag)
@@ -21,7 +21,7 @@ caret("move noChangeLine")
 
 local function seek(index, line, transformLine)
 	if version == "dgs3" then
-		-- DGS3 的 dgsMemoSeekPosition 第一参是内部 text table，第四参 noMoveLine 和 wiki 的 transformLine 相反
+		-- DGS3's dgsMemoSeekPosition first argument is an internal text table; the fourth argument noMoveLine is opposite to the wiki's transformLine
 		return dgsMemoSeekPosition(dgsGetProperty(memo, "text"), index, line, not transformLine)
 	end
 	return dgsMemoSeekPosition(memo, index, line, transformLine)

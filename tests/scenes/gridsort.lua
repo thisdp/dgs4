@@ -1,5 +1,5 @@
--- 旧版允许在加列前先设置排序列（wiki DgsGridListSetSortColumn 的示例）。
--- 写入的列号应能读回，加列、加行后按该列排序，不能因为当时还没有列就报错。
+-- The old version allows setting the sort column before adding columns (the wiki DgsGridListSetSortColumn example).
+-- The written column index should read back, sorting by that column after adding columns/rows, and it must not error just because there were no columns at the time.
 local grid = dgsCreateGridList(100, 100, 300, 200, false)
 local sortfnc = [[
 	local arg = {...}

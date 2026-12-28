@@ -1,4 +1,4 @@
--- Effect3D：滚动面板的 filter 跟着鼠标、窗口移动和滚动变化
+-- Effect3D: the scroll pane's filter follows the mouse, window moves and scrolling
 showCursor(true)
 Sim.move(100, 100)
 
@@ -8,7 +8,7 @@ local function filterState(pane, label)
     note(label, dgsGetPluginType(f[1]), ("%.3f"):format(f[2] or 0), ("%.3f"):format(f[3] or 0))
 end
 
--- 压在滚动面板上的着色器，最后一段 transform 就是 filter[2] 之后的值
+-- The shader on the scroll pane: the last transform segment is the value after filter[2]
 local function shaderState(label)
     local last
     for _, o in ipairs(Sim.ops) do
@@ -73,7 +73,7 @@ Sim.step(3)
 filterState(pane, "filter removed")
 shaderState("shader removed")
 
--- 放进窗口，移动窗口后算出来的位置要跟着变
+-- Put it in a window; after moving the window, the computed position must follow
 local window = dgsCreateWindow(600, 300, 360, 300, "", false)
 local pane2 = dgsCreateScrollPane(10, 10, 300, 200, false, window)
 dgsCreateImage(0, 0, 281, 603, nil, false, pane2, tocolor(80, 160, 220, 255))

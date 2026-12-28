@@ -11,14 +11,14 @@ local rows = {
 
 local y = 20
 for i, text in ipairs(rows) do
-	-- 上：整串直接画；下：自己排的
+	-- Top: whole string drawn directly; bottom: laid out here
 	dxt = dxt or {} dxt[#dxt+1]={text,20,y}
 	local e = dgsCreateEdit(20,y+18,330,26,text,false)
 	local m = dgsCreateMemo(370,y,300,44,text.."\nabc "..text,false)
 	y = y + 56
 end
 addEventHandler("onClientRender",root,function() for _,t in ipairs(dxt) do dxDrawText(t[1],t[2],t[3],t[2]+330,t[3]+16,0xFFFFFFFF,1,1,"default-bold","left","top") end end)
--- 光标和点击在阿拉伯文里的来回换算
+-- Round-trip conversion of cursor and click positions in Arabic
 local e = dgsCreateEdit(20,y,330,26,"",false)
 Sim.click(100,y+10)
 Sim.type("سلام") eq("打字",dgsGetText(e),"سلام") Sim.type(" abc") Sim.press("home") Sim.type("X") eq("行首",dgsGetText(e),"Xسلام abc")
@@ -31,10 +31,10 @@ local xs = {}
 for i=0,12 do xs[#xs+1]=dgsLineCaretX(p,line,i,base) end note("光标横坐标",table.concat(xs," "))
 local fail=0
 for i=0,12 do local hit=dgsLineHit(p,line,dgsLineCaretX(p,line,i,base),base) if hit~=i then fail=fail+1 note("点击换算",i,hit) end end
--- 按方向键走一遍，光标应当一直往右
+-- Walk with the arrow key; the cursor should always move right
 dgsEditSetCaretPosition(e,0) local trail={} for i=1,12 do Sim.press("arrow_r") trail[i]=dgsEditGetCaretPosition(e) end note("一直按右",table.concat(trail," "))
 Sim.press("home") Sim.press("shift+end") Sim.step(1)
--- 表情和颜色
+-- Emoji and colors
 local m = dgsCreateMemo(700,20,300,150,"",false) inst = dgsNeedElement(m,"t")
 dgsMemoSetWordWrapState(m,2)
 inst:setText({ {text="Hi "}, {image=img,width=20,height=20,alt=":smile:"}, {text=" red",color=0xFFFF4040}, {text=" and then a long sentence that wraps around "}, {image=img,width=48,height=48,alt=":big:"}, {text=" مرحبا بالعالم"} })

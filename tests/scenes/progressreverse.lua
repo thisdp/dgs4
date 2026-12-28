@@ -1,4 +1,4 @@
--- 进度条 progressReverse：DGS3 的填充方向反转，横/竖两种样式
+-- Progress bar progressReverse: DGS3's fill direction reversed, in both horizontal and vertical styles
 showCursor(true)
 local pb = dgsCreateProgressBar(100, 100, 300, 40, false)
 dgsSetProperty(pb, "progress", 30)

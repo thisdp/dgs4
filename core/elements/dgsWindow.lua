@@ -1,22 +1,22 @@
 --[[
 ================================================================================
-DGS4 窗口
+DGS4 window
 ================================================================================
 
-标题栏可以拖动，四边可以拉大小，右上角有关闭按钮。里面的东西从标题栏下面开始摆。
+The title bar can be dragged, edges can be resized, and there is a close button at the top-right. Contents start below the title bar.
 
-  titleColor / titleColorBlur   得到焦点时和失去焦点时标题栏的颜色
-  titleHeight                   标题栏多高
-  borderSize                    离边多近可以拉大小
-  movable / sizable             能不能拖动、改大小
-  moveType                      true 时按住窗口任何地方都能拖动，不只是标题栏
-  ignoreTitle                   里面的东西从窗口最上面开始摆，不让开标题栏
-                                （单个元素不想让开，设它自己的 ignoreParentTitle）
+  titleColor / titleColorBlur   title bar color when focused and unfocused
+  titleHeight                   title bar height
+  borderSize                    how close to an edge resizing starts
+  movable / sizable             whether it can be dragged / resized
+  moveType                      when true, dragging the window anywhere works, not just the title bar
+  ignoreTitle                   contents start at the window's very top, not below the title bar
+                                (for one element, set its own ignoreParentTitle)
 
-点关闭按钮时先触发 onDgsWindowClose，取消事件就不关。
+Clicking the close button fires onDgsWindowClose first; cancelling the event prevents closing.
 ]]
 
--- @dgsLazy 首次调用才加载本文件（tools/scan_lazy.py 扫描生成 wake）
+-- @dgsLazy this file is loaded only on first call (tools/scan_lazy.py scans to generate wake)
 class "dgsWindow" { extends = { dgsElement2D },
     dgsWindow = function(self, parent, x, y, w, h, title, closable)
         dgsElement2D.dgsElement2D(self, "dgs-window")
@@ -32,7 +32,7 @@ class "dgsWindow" { extends = { dgsElement2D },
         dt.alignment = { align[1] or "center", align[2] or "center" }
         dt.clip, dt.colorCoded = true, false
         dt.movable, dt.sizable, dt.ignoreTitle = true, true, false
-        dt.minSize = { 60, 60 }             -- 只限制用鼠标拉大小；代码里设多小就多小
+        dt.minSize = { 60, 60 }             -- Only limits mouse resizing; set it as small as you like in code
         dt.focusable = true
         dt.closeButtonSize = { 40, 24, false }
         dt.text = ""
@@ -55,7 +55,7 @@ class "dgsWindow" { extends = { dgsElement2D },
         return dgsElement2D.layout(self)
     end,
 
-    -- ==================== 关闭 ====================
+    -- ==================== Close ====================
 
     close = function(self)
         local dt = self.dt
@@ -87,6 +87,7 @@ class "dgsWindow" { extends = { dgsElement2D },
         local size = dt.closeButtonSize
         button = dgsButton(self, 0, 0, 1, 1, "")
         button:setSize(size[1], size[2], size[3])
+        button.cssType = "closebutton"          -- "button { ... }" in a style sheet does not mean this one
         local b = button.dt
         b.color = { style.closeButtonColor[1], style.closeButtonColor[2], style.closeButtonColor[3] }
         b.font = "default-bold"
@@ -122,7 +123,7 @@ class "dgsWindow" { extends = { dgsElement2D },
         return w / pw, h / ph
     end,
 
-    -- ==================== 拖动 ====================
+    -- ==================== Dragging ====================
 
     canMoveAt = function(self, _, y) return self.dt.movable and (self.dt.moveType or y <= self.dt.titleHeight) end,
     getSizeBorder = function(self) return self.dt.sizable and self.dt.borderSize or false end,

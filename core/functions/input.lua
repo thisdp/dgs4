@@ -1,25 +1,25 @@
 --[[
 ================================================================================
-DGS4 输入：鼠标、键盘、焦点、拖动
+DGS4 input: mouse, keyboard, focus, dragging
 ================================================================================
 
-元素收到输入有两条路，先后顺序固定：
+Elements receive input through two paths, always in this order:
 
-  1. 方法   元素类里定义了就直接调用，不经过 MTA 事件，开销小。组件自己的行为写在这里：
-       onMouseDown(button, x, y)   onMouseUp(button, x, y)   按下和松开。松开一定发给当初按下的元素
-       onMouseMove(x, y)           鼠标在元素上移动
-       onDrag(x, y, button)        按住移动（鼠标离开元素也继续收到）
-       onHold(button)              按住不放：500 毫秒后每 25 毫秒一次；onMouseDown 之后也立刻调用一次
-       onScroll(down)              滚轮。返回 true 表示处理了，否则交给父元素
-       onKey(button, press)        键盘。返回 true 表示用掉了这个键
+  1. Methods   if defined in the element class they are called directly, without going through MTA events, so they are cheap. Component behavior goes here:
+       onMouseDown(button, x, y)   onMouseUp(button, x, y)   press and release. Release always goes to the element that was pressed
+       onMouseMove(x, y)           mouse moves over the element
+       onDrag(x, y, button)        move while held (still received when the mouse leaves the element)
+       onHold(button)              hold: every 25 ms after 500 ms; also called once immediately after onMouseDown
+       onScroll(down)              wheel. Returning true means handled, otherwise pass to the parent
+       onKey(button, press)        keyboard. Returning true means the key was consumed
        onFocusChange(focused)
-  2. 事件   onDgs*，给使用者用。参数和旧版一致：
+  2. Events   onDgs*, for users. Arguments match the old version:
        onDgsMouseClick / ClickDown / ClickUp / PreClick   button, state, x, y
        onDgsMouseDown / Up                                button, x, y
-       onDgsMouseEnter / Leave                            x, y, 另一个元素
-       onDgsMouseWheel                                    向上 1，向下 -1
+       onDgsMouseEnter / Leave                            x, y, the other element
+       onDgsMouseWheel                                    up 1, down -1
 
-谁在鼠标下面，每帧最多算一次，而且只在鼠标动了或界面布局变了的时候才算。
+Which element is under the mouse is computed at most once per frame, and only when the mouse moved or the UI layout changed.
 ================================================================================
 ]]
 
@@ -29,15 +29,15 @@ local getTickCount, isCursorShowing = getTickCount, isCursorShowing
 local floor, max, min = math.floor, math.max, math.min
 local guiGetScreenSize, getCursorPosition = guiGetScreenSize, getCursorPosition
 
-state.captured = {}         -- 按钮 -> 按下时的元素，松开前一直是它
-state.chain = {}            -- 焦点元素和它的所有上级（从里到外）
--- 打开了 enableFullEnterLeaveCheck 的元素。弱键：元素不再被引用时自动消失。
+state.captured = {}         -- button -> element pressed on; it stays that element until release
+state.chain = {}            -- focused element and all its ancestors (inside to outside)
+-- Elements with enableFullEnterLeaveCheck on. Weak keys: they disappear automatically when no longer referenced.
 local fullEnterLeave = setmetatable({}, { __mode = "k" })
 function dgsTrackFullEnterLeave(element, enabled)
     fullEnterLeave[element] = enabled and true or nil
 end
--- 鼠标在元素或它的下级上都算在里面（DGS 3 画上级时，鼠标还没算到下级头上）。
--- 只查跟踪表里的元素；没有一个打开的就不花时间。main.lua 每帧调用。
+-- The mouse counts as inside an element or any of its descendants (when DGS 3 draws a parent, the mouse has not been counted on the child yet).
+-- Only checks elements in the tracking table; if none has it on, no time is spent. Called every frame by main.lua.
 function dgsUpdateFullEnterLeave()
     if not next(fullEnterLeave) then return end
     local over, changed = {}, nil
@@ -54,7 +54,7 @@ function dgsUpdateFullEnterLeave()
         end
     end
     if not changed then return end
-    for i = 1, #changed do                  -- 遍历完再触发：处理函数里可能又给别的元素打开这个开关
+    for i = 1, #changed do                  -- Trigger after the walk is finished: handlers may turn the switch on for other elements
         local element = changed[i]
         if element.dt.valid then
             dgsTriggerEvent(element.dt.mouseInside and "onDgsElementEnter" or "onDgsElementLeave", element, mouse.screenX, mouse.screenY)
@@ -62,28 +62,28 @@ function dgsUpdateFullEnterLeave()
     end
 end
 gCursorShowing = false
-gHoverStale = true          -- 界面布局变了，鼠标没动也要重新找
+gHoverStale = true          -- The UI layout changed, so re-find even if the mouse did not move
 
-local moved = false         -- 鼠标位置变了，这一帧要重新找元素
-local cursorTypeDirty = true   -- 光标类型只在鼠标下元素/位置/拖动状态变化时重算
+local moved = false         -- The mouse position changed, so re-find the element this frame
+local cursorTypeDirty = true   -- Cursor type is recomputed only when the element under the mouse, mouse position, or drag state changes
 local hoverTick, stayTick, stayed = 0, 0, false
-gMouseStayDelay = 1000      -- 停在一个元素上多久触发 onDgsMouseStay
-gMultiClickInterval = 250   -- 两次点击间隔多久以内算连击
+gMouseStayDelay = 1000      -- How long staying on an element before firing onDgsMouseStay
+gMultiClickInterval = 250   -- Within how much time between two clicks it counts as a multi-click
 local HOLD_FIRST, HOLD_NEXT = 500, 25
-local hold = nil            -- { element, button, 下一次触发的时间 }
+local hold = nil            -- { element, button, next trigger time }
 
 local function valid(element) return element and element.dt.valid end
 
--- ==================== 命中 ====================
+-- ==================== Hit testing ====================
 
--- 找鼠标下面最上层的元素。停用的元素连同里面的内容都跳过；
--- 鼠标不在父元素里时，子元素默认也不算（dt.childOutsideHit 可以放开）。
-local plane, planeX, planeY         -- 找到的元素画在谁的画布上（最里面的那个），和画布上的坐标
-gHitDisabled = false                -- 调试时停用的元素也能选中
+-- Find the topmost element under the mouse. Disabled elements and everything inside them are skipped;
+-- when the mouse is not inside the parent, child elements are by default not counted either (dt.childOutsideHit can relax this).
+local plane, planeX, planeY         -- The canvas the found element is drawn on (the innermost one), and its coordinates on that canvas
+gHitDisabled = false                -- When debugging, disabled elements can be selected too
 function dgsHitTest(element, x, y)
     local dt = element.dt
     if not dt.valid or not dt.visible or not (dt.enabled or gHitDisabled) or dt.cache.visible == false then return nil end
-    local shape = dt.dgsCollider and dgsResolveInstanceStrict(dt.dgsCollider)      -- 用点击区域当形状
+    local shape = dt.dgsCollider and dgsResolveInstanceStrict(dt.dgsCollider)      -- Use the click area as the shape
     local inside
     if shape and shape.contains then
         inside = shape:contains(x, y, dt.cache.position.x, dt.cache.position.y, dt.cache.size.w, dt.cache.size.h)
@@ -95,7 +95,7 @@ function dgsHitTest(element, x, y)
     if children and not dt.ownsChildren then
         local clip = dt.cache.clip
         local clipped = clip and not (x >= clip[1] and y >= clip[2] and x < clip[3] and y < clip[4])
-        -- 裁剪区域外的部件（滚动条）画在内容上面，先查它们
+        -- Parts outside the clipped area (scrollbars) are drawn above the content; check them first
         if clip then
             for i = #children, 1, -1 do
                 if children[i].dt.outsideClip then
@@ -113,7 +113,7 @@ function dgsHitTest(element, x, y)
             end
         end
     end
-    if children and element.canvasPoint then        -- 缩放面板：先查滚动条，再换算成画布坐标查里面的
+    if children and element.canvasPoint then        -- Scale pane: check the scrollbar first, then convert to canvas coordinates and check inside
         for i = #children, 1, -1 do
             local hit = children[i].dt.outsideClip and dgsHitTest(children[i], x, y)
             if hit then return hit end
@@ -128,7 +128,7 @@ function dgsHitTest(element, x, y)
         end
     end
     if not inside then return nil end
-    local target = dt.eventTarget           -- 内部的部件替别的元素接收鼠标（标签头替标签页）
+    local target = dt.eventTarget           -- Internal parts receive the mouse on behalf of other elements (tab headers for the tab panel)
     if not target then return element end
     return (target.dt.enabled or gHitDisabled) and target or nil
 end
@@ -144,8 +144,8 @@ local function findOnScreen(x, y)
     end
 end
 
--- 屏幕上这一点最上面的元素。2D 界面后面还有 3D 面板时接着找。
--- 元素画在 3D 面板或缩放面板的画布上时，多返回画布上的 x, y 和那个面板
+-- The topmost element at this screen point. If there is a 3D panel behind the 2D UI, keep looking.
+-- When an element is drawn on a 3D panel or scale pane canvas, also return the canvas x, y and that panel
 function dgsFindElementAt(x, y)
     plane = nil
     local hit = findOnScreen(x, y)
@@ -161,9 +161,9 @@ function dgsFindElementAt(x, y)
 end
 
 --[[
-鼠标现在指着哪个元素。mouse.x、mouse.y 是那个元素所在平面上的坐标：2D 界面就是屏幕坐标，
-3D 面板和缩放面板里是画布坐标（state.surface 是那个面板）；mouse.screenX、screenY 一直是屏幕坐标。
-按住不放时一直留在按下时的平面上。
+Which element the mouse currently points at. mouse.x, mouse.y are coordinates on the plane of that element: for the 2D UI they are screen coordinates,
+in a 3D panel or scale pane they are canvas coordinates (state.surface is that panel); mouse.screenX, screenY are always screen coordinates.
+While a button is held, it stays on the plane where the press happened.
 ]]
 local function locate(sx, sy)
     mouse.screenX, mouse.screenY = sx, sy
@@ -181,7 +181,7 @@ local function locate(sx, sy)
     return findOnScreen(sx, sy), sx, sy
 end
 
--- 事件里给外面的坐标：缩放面板、特效面板里的也给屏幕坐标，和 dgs3 一样；3D 面板里的是它画布上的坐标
+-- Coordinates given outside events: for scale panes and effect panels they are also screen coordinates, as in dgs3; for 3D panels they are coordinates on its canvas
 local function outside(x, y)
     local surface = state.surface
     while surface and surface.fromCanvas and surface.dt.valid do
@@ -191,7 +191,7 @@ local function outside(x, y)
     return x, y
 end
 
--- 外观可能随鼠标变的元素重新画一次（按钮的悬停颜色、滚动条的分段高亮……）
+-- Repaint elements whose appearance may change with the mouse (button hover color, scrollbar segment highlight, ...)
 local function repaint(element)
     if valid(element) then element:markPaint() end
 end
@@ -202,6 +202,7 @@ function dgsSetHoveredElement(target)
     cursorTypeDirty = true
     local x, y = mouse.x, mouse.y
     state.hovered, state.lastHovered = target, old
+    if gStyleHook then gStyleHook("hover", target, old) end
     stayTick, stayed, hoverTick = getTickCount(), false, getTickCount()
     if valid(old) then
         repaint(old)
@@ -222,11 +223,11 @@ function dgsSetHoveredElement(target)
     end
 end
 
--- ==================== 焦点 ====================
+-- ==================== Focus ====================
 
 local function blurFrom(keep)
     local chain = state.chain
-    for i = #chain, 1, -1 do            -- 和 DGS3 一样从外到里
+    for i = #chain, 1, -1 do            -- Like DGS3: from outside to inside
         local element = chain[i]
         if not (keep and keep[element]) and valid(element) then
             if element.onFocusChange then element:onFocusChange(false) end
@@ -236,7 +237,7 @@ local function blurFrom(keep)
     end
 end
 
--- 让一个元素得到键盘输入。它的上级也算在焦点里，都会收到 onDgsFocus。
+-- Give an element keyboard input. Its ancestors are also part of the focus and receive onDgsFocus.
 function dgsSetFocusedElement(element)
     if state.focused == element then return true end
     local old = {}
@@ -250,7 +251,9 @@ function dgsSetFocusedElement(element)
     end
     blurFrom(keep)
     if element and not element.dt.valid then return false end
+    local before = state.focused
     state.focused, state.chain = element, chain
+    if gStyleHook then gStyleHook("focus", element, valid(before) and before or nil) end
     for i = #chain, 1, -1 do
         local item = chain[i]
         if not old[item] and valid(item) then
@@ -264,22 +267,22 @@ end
 
 function dgsClearFocus() return dgsSetFocusedElement(nil) end
 
--- 藏起来的元素不能再占着键盘：焦点在它或它里面时，交给它的上级
+-- Hidden elements cannot keep the keyboard: if focus is on them or inside them, hand it to their parent
 function dgsBlurInside(element)
-    local current = state.focused       -- 得到焦点以后可能换过上级，所以现找，不看 state.chain
+    local current = state.focused       -- After gaining focus, the parent may have changed, so find it now instead of looking at state.chain
     while current do
         if current == element then return dgsSetFocusedElement(element.parent) end
         current = current.parent
     end
 end
 
--- ==================== 拖动和改变大小 ====================
+-- ==================== Dragging and resizing ====================
 
-local dragging = nil        -- { element, 抓住的点, sides = 正在拉的边 }
+local dragging = nil        -- { element, grabbed point, sides = the edges being dragged }
 
 local function part(value, relative, whole) return relative and value * whole or value end
 
--- 光标类型：和 DGS3 一样的分类。只有鼠标下的元素、鼠标位置或拖动状态变化时才调用。
+-- Cursor type: same categories as DGS3. Only called when the element under the mouse, mouse position, or drag state changes.
 local function updateCursorType()
     local cursor = CursorData
     if not cursor then return end
@@ -336,7 +339,7 @@ local function updateCursorType()
     end
 end
 
--- 按在"可以拖动的区域"里（dgsAddMoveHandler、窗口标题栏）
+-- Pressed inside the "draggable area" (dgsAddMoveHandler, window title bar)
 local function startMove(element, x, y)
     local cache = element.dt.cache
     local lx, ly, w, h = x - cache.position.x, y - cache.position.y, cache.size.w, cache.size.h
@@ -352,7 +355,7 @@ local function startMove(element, x, y)
     return true
 end
 
--- 按在边上：sizeHandlerData = { 左, 右, 上, 下 的宽度, 再加各自是不是比例 }
+-- Pressed on an edge: sizeHandlerData = { width of left, right, top, bottom, plus whether each is relative }
 local function startSize(element, x, y)
     local cache = element.dt.cache
     local lx, ly, w, h = x - cache.position.x, y - cache.position.y, cache.size.w, cache.size.h
@@ -391,9 +394,9 @@ local function drag(x, y)
     end
     local w = limit(dragging.w + dx * dragging.sx, 1)
     local h = limit(dragging.h + dy * dragging.sy, 2)
-    -- DGS3 的 calculateGuiPositionSize 位置和大小一起设：先发 PositionChange（即使位置没变），
-    -- 再发 SizeChange。拉左边/上边时 setScreenPosition 会带出 PositionChange，保持这个顺序。
-    if dragging.sx < 0 or dragging.sy < 0 then      -- 拉左边或上边时，对面那条边不动
+    -- DGS3's calculateGuiPositionSize sets position and size together: first fires PositionChange (even if the position did not change),
+    -- then SizeChange. When dragging the left/top edge, setScreenPosition produces PositionChange, keeping that order.
+    if dragging.sx < 0 or dragging.sy < 0 then      -- When dragging the left or top edge, the opposite edge does not move
         element:setScreenPosition(dragging[4] + (dragging.sx < 0 and dragging.w - w or 0),
             dragging[5] + (dragging.sy < 0 and dragging.h - h or 0))
         element:setSizeKeepUnit(w, h)
@@ -404,9 +407,9 @@ local function drag(x, y)
     end
 end
 
--- ==================== 鼠标按键 ====================
+-- ==================== Mouse buttons ====================
 
-local clicks = {}       -- 连击计数，键是 按钮..状态
+local clicks = {}       -- Multi-click count, keyed by button..state
 
 local function buttonAllowed(element, button)
     local allowed = element.dt.mouseButtons
@@ -464,12 +467,12 @@ function dgsHandleClick(element, button, press, x, y)
     local allowed = buttonAllowed(element, button)
     if press == "down" then
         if allowed then
-            -- 和 DGS3 一样：先开始拖动/拉伸（也就是先发 ElementMove / SizeChange），
-            -- 再切焦点、提到最前
+            -- Like DGS3: start dragging/resizing first (i.e. fire ElementMove / SizeChange first),
+            -- then switch focus and raise to the front
             if button == "left" then
                 local grip = element
                 while grip and not (startSize(grip, x, y) or startMove(grip, x, y)) do
-                    -- 标签这类不处理点击的子元素上按下时，也能拖动外面的面板
+                    -- Pressing on a child that does not handle clicks (like a label) can still drag the outer panel
                     grip = grip.dt.passDrag and grip.parent
                 end
             end
@@ -478,10 +481,11 @@ function dgsHandleClick(element, button, press, x, y)
         end
         state.captured[button] = element
         state.clickCandidates[button] = element
+        if gStyleHook then gStyleHook("active", element) end
         repaint(element)
         if element.onMouseDown then element:onMouseDown(button, x, y) end
         local parent = element
-        while parent do             -- 缩放面板：在里面任何地方按住中键都能拖着看
+        while parent do             -- Scale pane: holding the middle button anywhere inside drags the view
             if parent.onInnerMouseDown then parent:onInnerMouseDown(button) end
             parent = parent.parent
         end
@@ -514,6 +518,7 @@ local function release(button, x, y)
     if hold and hold[2] == button then hold = nil end
     if button == "left" then dragging = nil end
     if valid(captured) then
+        if gStyleHook then gStyleHook("active", captured) end
         repaint(captured)
         if captured.onMouseUp then captured:onMouseUp(button, x, y) end
     end
@@ -539,14 +544,14 @@ local function onClick(button, press, x, y)
     end
 end
 
--- ==================== 键盘和滚轮 ====================
+-- ==================== Keyboard and wheel ====================
 
 --[[
-按住键不放时，系统会一直重发这个键，但 MTA 只在第一下触发 onClientKey（重发的只给 GUI 输入框），所以自己数时间。
-哪些键长按要重复由元素的 repeatsKey(按键) 决定。后按下的键会取代前一个，和键盘本身一样。
+While a key is held, the system keeps resending it, but MTA only fires onClientKey on the first press (repeats only go to GUI input fields), so time is counted here.
+Which keys repeat on hold is decided by the element's repeatsKey(key). A newly pressed key replaces the previous one, as with a real keyboard.
 ]]
-local REPEAT_DELAY, REPEAT_INTERVAL = 500, 33       -- Windows 的默认值
-local repeating                                     -- { 元素, 按键, 下一次的时间 }
+local REPEAT_DELAY, REPEAT_INTERVAL = 500, 33       -- Windows' default values
+local repeating                                     -- { element, key, next time }
 
 gBeforeRender[#gBeforeRender + 1] = function()
     local held = repeating
@@ -554,7 +559,7 @@ gBeforeRender[#gBeforeRender + 1] = function()
     local element, button, now = held[1], held[2], getTickCount()
     if state.focused ~= element or not valid(element) or not getKeyState(button) then repeating = nil return end
     if now < held[3] then return end
-    local count = min(floor((now - held[3]) / REPEAT_INTERVAL) + 1, 5)      -- 卡住很久时不要一下子补很多次
+    local count = min(floor((now - held[3]) / REPEAT_INTERVAL) + 1, 5)      -- When stuck for a long time, do not catch up with many repeats at once
     held[3] = max(held[3] + count * REPEAT_INTERVAL, now)
     for _ = 1, count do
         if repeating ~= held or not valid(element) then return end
@@ -564,16 +569,16 @@ end
 
 local function onKey(button, press)
     if button == "mouse_wheel_up" or button == "mouse_wheel_down" then
-        -- 界面刚变过（比如鼠标下的元素被藏起来了），先重新看指着谁
+        -- The UI just changed (e.g. the element under the mouse was hidden); first re-check what is pointed at
         if gHoverStale then dgsSetHoveredElement((locate(mouse.screenX, mouse.screenY))) end
         local element = state.hovered
         local down = button == "mouse_wheel_down"
         if valid(element) then dgsTriggerEvent("onDgsMouseWheel", element, down and -1 or 1) end
-        while valid(element) do         -- 自己不能滚就交给外面的容器
+        while valid(element) do         -- If it cannot scroll itself, pass to the outer container
             if element.onScroll and element:onScroll(down) then break end
             element = element.parent
         end
-        -- 滚轮也是按键：先处理鼠标下的元素，再给焦点发兼容事件。
+        -- The wheel is also a key: first handle the element under the mouse, then send a compatibility event to the focus.
         local focused = state.focused
         if valid(focused) then dgsTriggerEvent("onDgsKey", focused, button, press) end
         return
@@ -581,8 +586,8 @@ local function onKey(button, press)
     local element = state.focused
     if not valid(element) then return end
     if press then repeating = nil end
-    -- DGS3 里输入框的回车是 MTA 的 GUI accepted，在 onDgsKey 之后才到；这里 inside onKey
-    -- 会同步触发 Accepted，所以先补发 onDgsKey，让顺序和 DGS3 一样
+    -- In DGS3, enter in an input field is MTA's GUI accepted, which arrives after onDgsKey; here inside onKey
+    -- synchronously triggers Accepted, so fire onDgsKey first to keep the same order as DGS3
     local keyFirst = press and element.dt.type == "dgs-edit" and (button == "enter" or button == "num_enter")
     if keyFirst then
         dgsTriggerEvent("onDgsKey", element, button, press)
@@ -595,7 +600,7 @@ local function onKey(button, press)
     if valid(element) then dgsTriggerEvent(press and "onDgsKeyDown" or "onDgsKeyUp", element, button) end
 end
 
--- ==================== 每帧一次 ====================
+-- ==================== Once per frame ====================
 
 function dgsUpdateInput()
     local showing = isCursorShowing()
@@ -619,7 +624,7 @@ function dgsUpdateInput()
         x, y = rx * w, ry * h
         x, y = x + 0.5 - (x + 0.5) % 1, y + 0.5 - (y + 0.5) % 1
     end
-    -- 只有 2D 界面时，鼠标没动、布局没变就不用找；3D 面板会随镜头移动，每帧都要找
+    -- With only 2D UI, if the mouse did not move and layout did not change there is no need to search; 3D panels move with the camera and must be searched every frame
     local rawMoved = x ~= mouse.screenX or y ~= mouse.screenY
     if moved or gHoverStale or rawMoved then cursorTypeDirty = true end
     local target, found = nil, false
@@ -640,21 +645,21 @@ function dgsUpdateInput()
     local previousHover = state.hovered
     if found then
         moved, gHoverStale = false, false
-        if not valid(target) then target = locate(mouse.screenX, mouse.screenY) end     -- 拖动时被销毁了
+        if not valid(target) then target = locate(mouse.screenX, mouse.screenY) end     -- Destroyed while dragging
         dgsSetHoveredElement(target)
     end
     local element = state.hovered
     local now = getTickCount()
     local hoverChanged = previousHover ~= element
     if valid(element) then
-        -- DGS3 的顺序：先 Hover，再 Move/Stay；刚进入元素的那一帧不发 Hover
+        -- DGS3 order: Hover first, then Move/Stay; the frame a new element is entered does not fire Hover
         if not hoverChanged then
             dgsTriggerEvent("onDgsMouseHover", element, now - hoverTick, outside(x, y))
         end
         if movedNow then
             stayTick, stayed = now, false
             if element.onMouseMove then element:onMouseMove(x, y) end
-            local parent = element.parent       -- 表格要知道鼠标在哪一行，哪怕停在格子里的按钮上
+            local parent = element.parent       -- Tables need to know which row the mouse is on, even when hovering a button inside a cell
             while parent do
                 if parent.onInnerMouseMove then parent:onInnerMouseMove(x, y) end
                 parent = parent.parent
@@ -666,7 +671,7 @@ function dgsUpdateInput()
         end
     end
 
-    -- DGS3 的顺序：Move 之后才触发 MouseDrag 和拖放
+    -- DGS3 order: MouseDrag and drag-drop are triggered only after Move
     for button, captured in pairs(state.captured) do
         if valid(captured) and movedNow then
             if captured.onDrag then captured:onDrag(x, y, button) end
@@ -685,7 +690,7 @@ function dgsUpdateInput()
         end
     end
 
-    -- 按住鼠标时和 DGS3 一样不换光标；松开后的下一帧再算
+    -- Like DGS3, do not change the cursor while the mouse button is held; compute it on the next frame after release
     if cursorTypeDirty and showing and not next(state.captured) then
         cursorTypeDirty = false
         updateCursorType()

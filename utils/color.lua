@@ -1,10 +1,10 @@
 --[[
 ================================================================================
-DGS4 颜色工具库 - 颜色操作和色彩空间转换
+DGS4 color utility library - color operations and color space conversions
 ================================================================================
 ]]
 
--- ==================== 颜色常数 ====================
+-- ==================== Color constants ====================
 white = 0xFFFFFFFF
 black = 0xFF000000
 green = 0xFF00FF00
@@ -12,13 +12,13 @@ red = 0xFFFF0000
 blue = 0xFF0000FF
 yellow = 0xFFFFFF00
 
--- ==================== 颜色解析 ====================
+-- ==================== Color parsing ====================
 
 --[[
-将 ARGB 颜色转换为 RGBA 分量
-color: 32位整数颜色值
-relative: 若为true，返回[0,1]范围的相对值；若为false，返回[0,255]范围的绝对值
-返回：r, g, b, a
+Convert an ARGB color to RGBA components
+color: 32-bit integer color value
+relative: if true, return relative values in [0,1]; if false, return absolute values in [0,255]
+Returns: r, g, b, a
 ]]
 function fromcolor(color, relative)
     local b = color % 256
@@ -34,10 +34,10 @@ function fromcolor(color, relative)
     return r, g, b, a
 end
 
--- ==================== Alpha 通道管理 ====================
+-- ==================== Alpha channel management ====================
 
 --[[
-获取颜色的 Alpha 值
+Get the alpha value of a color
 ]]
 function getColorAlpha(color)
     color = color % 0x100000000
@@ -46,7 +46,7 @@ function getColorAlpha(color)
 end
 
 --[[
-设置颜色的 Alpha 值
+Set the alpha value of a color
 ]]
 function setColorAlpha(color, alpha)
     color = color % 0x100000000
@@ -55,9 +55,9 @@ function setColorAlpha(color, alpha)
 end
 
 --[[
-应用 Alpha 透明度到颜色
-color: 原颜色值
-alpha: 透明度积数 [0, 1]
+Apply an alpha factor to a color
+color: original color value
+alpha: alpha multiplier [0, 1]
 ]]
 function applyColorAlpha(color, alpha)
     color = color % 0x100000000
@@ -67,14 +67,14 @@ function applyColorAlpha(color, alpha)
     return rgb + a * 0x1000000
 end
 
--- ==================== 颜色插值 ====================
+-- ==================== Color interpolation ====================
 
 --[[
-在两个颜色之间进行线性插值
-colorA: 起始颜色
-colorB: 目标颜色
-s: 插值参数 [0, 1]，0表示colorA，1表示colorB
-返回：插值后的颜色
+Linearly interpolate between two colors
+colorA: start color
+colorB: target color
+s: interpolation parameter [0, 1], 0 means colorA, 1 means colorB
+Returns: the interpolated color
 ]]
 function interpolateColor(colorA, colorB, s)
     local cAr, cAg, cAb, cAa
@@ -110,14 +110,14 @@ function interpolateColor(colorA, colorB, s)
     return a * 0x1000000 + r * 0x10000 + g * 0x100 + b
 end
 
--- ==================== 色彩空间转换：HSL <-> RGB ====================
+-- ==================== Color space conversion: HSL <-> RGB ====================
 
 --[[
-将 HSL 转换为 RGB
-H: 色调 [0, 360]
-S: 饱和度 [0, 100]
-L: 亮度 [0, 100]
-返回：r, g, b [0, 255]
+Convert HSL to RGB
+H: hue [0, 360]
+S: saturation [0, 100]
+L: lightness [0, 100]
+Returns: r, g, b [0, 255]
 ]]
 function HSL2RGB(H, S, L)
     H, S, L = H / 360, S / 100, L / 100
@@ -135,7 +135,7 @@ function HSL2RGB(H, S, L)
 end
 
 --[[
-辅助函数：色调转RGB
+Helper: hue to RGB
 ]]
 function HUE2RGB(v1, v2, vH)
     if vH < 0 then
@@ -154,9 +154,9 @@ function HUE2RGB(v1, v2, vH)
 end
 
 --[[
-将 RGB 转换为 HSL
+Convert RGB to HSL
 R, G, B: [0, 255]
-返回：H [0, 360], S [0, 100], L [0, 100]
+Returns: H [0, 360], S [0, 100], L [0, 100]
 ]]
 function RGB2HSL(R, G, B)
     R, G, B = R / 255, G / 255, B / 255
@@ -182,12 +182,12 @@ function RGB2HSL(R, G, B)
     return H * 360, S * 100, L * 100
 end
 
--- ==================== 色彩空间转换：HSV <-> RGB ====================
+-- ==================== Color space conversion: HSV <-> RGB ====================
 
 --[[
-将 RGB 转换为 HSV
+Convert RGB to HSV
 R, G, B: [0, 255]
-返回：H [0, 360], S [0, 100], V [0, 100]
+Returns: H [0, 360], S [0, 100], V [0, 100]
 ]]
 function RGB2HSV(R, G, B)
     R, G, B = R / 255, G / 255, B / 255
@@ -214,11 +214,11 @@ function RGB2HSV(R, G, B)
 end
 
 --[[
-将 HSV 转换为 RGB
-H: 色调 [0, 360]
-S: 饱和度 [0, 100]
-V: 值/亮度 [0, 100]
-返回：r, g, b [0, 255]
+Convert HSV to RGB
+H: hue [0, 360]
+S: saturation [0, 100]
+V: value/brightness [0, 100]
+Returns: r, g, b [0, 255]
 ]]
 function HSV2RGB(H, S, V)
     H, S, V = H / 360, S / 100, V / 100
@@ -243,10 +243,10 @@ function HSV2RGB(H, S, V)
     return r * 255, g * 255, b * 255
 end
 
--- ==================== 色彩空间转换：HSV <-> HSL ====================
+-- ==================== Color space conversion: HSV <-> HSL ====================
 
 --[[
-将 HSV 转换为 HSL
+Convert HSV to HSL
 ]]
 function HSV2HSL(H, S, V)
     H, S, V = H / 360, S / 100, V / 100
@@ -256,7 +256,7 @@ function HSV2HSL(H, S, V)
 end
 
 --[[
-将 HSL 转换为 HSV
+Convert HSL to HSV
 ]]
 function HSL2HSV(H, S, L)
     H, S, L = H / 360, S / 100, L / 100
@@ -267,7 +267,7 @@ function HSL2HSV(H, S, L)
 end
 
 
--- ==================== 标准颜色解析（CSS + MTA） ====================
+-- ==================== Standard color parsing (CSS + MTA) ====================
 
 
 
@@ -277,25 +277,25 @@ local function clamp255(v)
     return v
 end
 
--- 0xAARRGGBB（与 MTA 的 tocolor 一致）
+-- 0xAARRGGBB (same as MTA's tocolor)
 function dgsColorFromARGB(r, g, b, a)
     a = a or 255
     return clamp255(b) + clamp255(g) * 0x100 + clamp255(r) * 0x10000 + clamp255(a) * 0x1000000
 end
 
 --[[
-标准颜色解析。支持：
-  #RGB / #RRGGBB / #RRGGBBAA（alpha 0~255）
-  rgb()/rgba()：CSS 规则，通道 0~255 或百分比，alpha 0~1 或百分比
-  tocolor(r,g,b[,a])：MTA 规则，全部 0~255
-  命名色（black/white/red/green/blue/yellow/gray/grey/orange/transparent）
-  数字：原样返回
-解析失败返回 nil。
+Standard color parsing. Supports:
+  #RGB / #RRGGBB / #RRGGBBAA (alpha 0~255)
+  rgb()/rgba(): CSS rules, channels 0~255 or percentages, alpha 0~1 or percentages
+  tocolor(r,g,b[,a]): MTA rules, all 0~255
+  named colors (black/white/red/green/blue/yellow/gray/grey/orange/transparent)
+  numbers: returned as is
+Returns nil if parsing fails.
 ]]
 
 
 
--- ==================== 输出 / 转换 ====================
+-- ==================== Output / conversion ====================
 
 local HEX2 = {}
 do

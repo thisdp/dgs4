@@ -1,5 +1,5 @@
--- 遮罩：四种内置遮罩、纹理遮罩、复用已有 Shader；参数读写、换源纹理；图片移动时位置跟着变
--- 模拟器没实现 MTA 的 isMaterial，旧版 mask.lua 用它检查 texture1，这里只给 DGS 3 补等价实现
+-- Masks: four built-in masks, texture mask, reusing an existing Shader; parameter read/write, changing source texture; position follows when the image moves
+-- The simulator does not implement MTA's isMaterial; the old mask.lua uses it to check texture1, so an equivalent implementation is added for DGS 3 only
 if version == "dgs3" and type(Sim.resources.dgs.env.isMaterial) ~= "function" then
     Sim.resources.dgs.env.isMaterial = function(e)
         if type(e) ~= "userdata" then return false end
@@ -60,7 +60,7 @@ dgsMaskSetSetting(circle, "radius", 0.25)
 dgsMaskSetTexture(circle, source)
 Sim.step(3) shot("mask-changed")
 
--- 放进窗口，移动窗口后画的位置要跟着变
+-- Put it in a window; after moving the window, the draw position must follow
 local function maskOps(mask, width, height)
     local id = Sim.info[mask].serial
     local list = {}

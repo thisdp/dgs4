@@ -1,37 +1,37 @@
 --[[
 ================================================================================
-兼容 DGS 3：Media 媒体插件
+DGS 3 compatibility: Media plugin
 ================================================================================
 
-旧版 media 插件把一个 CEF 浏览器（createBrowser）当媒体元素用：媒体本身不是
-DGS 组件，而是通过 dgsMedia* 函数控制，再交给 dgsImage 当材质画。DGS 4 的
-dgsImage 能直接画浏览器元素，所以这里保留那套浏览器元素 API。
+The old media plugin used a CEF browser (createBrowser) as the media element: the media itself is not a
+DGS component but is controlled through dgsMedia* functions, then handed to dgsImage to draw as a material. DGS 4's
+dgsImage can draw browser elements directly, so that browser-element API is kept here.
 
-旧代码里的问题顺手修了：
-  1. dgsMediaGetMediaPath 原来是 return dgsSetData(media,"sourcePath",path)
-     （path 未定义），等于清掉路径还返回 true；现在返回已保存的 sourcePath。
-  2. dgsMediaGetLooped 原来读 loop，现在读 looped。
-  3. 音频/视频分支的 ppathOrDataath 拼错，导致这两类文件根本加载不了。
-  4. 事件里的 dgsElementType[source] 在 DGS 4 不存在，改成 dgsGetPluginType。
-  5. 类型判断从 dgsGetType 改成 dgsGetPluginType（浏览器元素靠 asPlugin 标记）。
-  6. 旧 meta 导出、旧源码却没实现的 dgsMediaIsStreamMedia 补上（见该函数注释）。
-  7. 旧版依赖的 dgsGetPixelsFormat / dgsIsBrowserSupportedImage / dgsToDataUrl
-     在 DGS 4 里不全，这里在本文件内补一份旧实现，不改全局函数。
+Problems in the old code fixed along the way:
+  1. dgsMediaGetMediaPath used to be return dgsSetData(media,"sourcePath",path)
+     (path was undefined), which cleared the path and returned true; it now returns the saved sourcePath.
+  2. dgsMediaGetLooped used to read loop; it now reads looped.
+  3. The audio/video branches misspelled ppathOrDataath, so those two file types could never load.
+  4. dgsElementType[source] in the event does not exist in DGS 4; changed to dgsGetPluginType.
+  5. Type checks changed from dgsGetType to dgsGetPluginType (browser elements rely on the asPlugin marker).
+  6. dgsMediaIsStreamMedia, exported in the old meta but never implemented in the old source, is added here (see that function's comment).
+  7. The old version's dgsGetPixelsFormat / dgsIsBrowserSupportedImage / dgsToDataUrl
+     are incomplete in DGS 4; an old implementation is added inside this file without changing global functions.
 
-测试注意：模拟器不跑 CEF 的媒体播放，tests/scenes/media.lua 只比传给浏览器的
-JS 调用和参数。
+Test note: the simulator does not run CEF media playback; tests/scenes/media.lua only compares the JS calls and arguments
+passed to the browser.
 ================================================================================
 ]]
 
 dgsRegisterPluginType("dgs-dxmedia")
 dgsRegisterType("dgs-dxmedia", { plugin = true })
 
--- 旧版把媒体元素登记为可画材质。DGS 4 的 isMaterial 按 dgsTypeOf 取类型，
--- 浏览器元素得到 webbrowser，所以两种名字都登记。
+-- The old version registered media elements as drawable materials. DGS 4's isMaterial gets the type via dgsTypeOf,
+-- browser elements yield webbrowser, so both names are registered.
 DGSI_RegisterMaterialType("dgs-dxmedia", "texture")
 DGSI_RegisterMaterialType("webbrowser", "texture")
 
--- ==================== 旧版像素格式 / data URL 工具（仅本文件使用） ====================
+-- ==================== Old pixel format / data URL helpers (used only in this file) ====================
 
 local function isPixelPNG(pixel)
 	local pngHeader = string.char(0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)
@@ -164,7 +164,7 @@ local function checkMedia(media, name)
 	end
 end
 
--- ==================== 创建 ====================
+-- ==================== Creation ====================
 
 function dgsCreateMediaBrowser(w, h, transparent)
 	if type(w) ~= "number" then error(dgsGenAsrt(w, "dgsCreateMediaBrowser", 1, "number")) end
@@ -197,7 +197,7 @@ function dgsCreateMediaBrowser(w, h, transparent)
 	return media
 end
 
--- ==================== 加载 / 清理 ====================
+-- ==================== Load / cleanup ====================
 
 function dgsMediaLoadMedia(media, pathOrData, theType, sourceRes)
 	checkMedia(media, "dgsMediaLoadMedia")
@@ -305,17 +305,17 @@ function dgsMediaClearMedia(media)
 end
 
 --[[
-旧版 meta.xml 导出了这个函数，但旧 plugin/media.lua 里没有实现，上游后来
-（cd42ae3）把这个导出删了。这里按旧 wiki 的说明实现：已经加载了媒体源就
-返回 true。用 loaded 标记而不是 sourcePath，因为 IMAGEDATA 没有路径也算
-加载了媒体源。
+The old meta.xml exported this function, but the old plugin/media.lua never implemented it; upstream later
+(cd42ae3) removed that export. Implemented here according to the old wiki: it returns true once the media source has loaded.
+The loaded flag is used rather than sourcePath, because IMAGEDATA with no path also counts as
+having loaded a media source.
 ]]
 function dgsMediaIsStreamMedia(media)
 	checkMedia(media, "dgsMediaIsStreamMedia")
 	return dgsGetData(media, "loaded") == true
 end
 
--- ==================== 播放控制 ====================
+-- ==================== Playback control ====================
 
 function dgsMediaPlay(media)
 	checkMedia(media, "dgsMediaPlay")

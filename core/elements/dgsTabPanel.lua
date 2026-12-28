@@ -1,28 +1,28 @@
 --[[
 ================================================================================
-DGS4 标签页
+DGS4 tab panel
 ================================================================================
 
-  local panel = dgsTabPanel(父元素, x, y, w, h)
-  local tab = panel:addTab("第一页")
-  dgsButton(tab, 10, 10, 100, 30, "…")          里面的东西放进标签页，坐标从标签头下面算起
+  local panel = dgsTabPanel(parent, x, y, w, h)
+  local tab = panel:addTab("First page")
+  dgsButton(tab, 10, 10, 100, 30, "…")          put things inside the tab; coordinates start below the tab header
 
-三种元素：
-  dgsTabPanel   整个面板。标签头的高矮、间距、对齐方式、滚动位置都归它管
-  dgsTab        一页。没选中时连同里面的东西都不显示、不布局、不绘制
-  标签头        内部部件，画在一条可裁剪的长条里。点它就是点那一页：事件里的元素是 dgsTab
+Three kinds of elements:
+  dgsTabPanel   the whole panel. It manages header height, spacing, alignment and scroll position
+  dgsTab        one page. When not selected it and its contents are hidden, not laid out, not drawn
+  tab header    internal part drawn in a clip strip. Clicking it clicks that page: the event's element is the dgsTab
 
-  tabHeight / tabMinWidth / tabMaxWidth / tabPadding / tabGapSize / tabOffset   { 数值, 是否占面板的比例 }
-  tabAlignment   标签头靠 "left"、"center" 还是 "right"
-  showPos        标签头太多放不下时滚到哪里，0 到 1。鼠标停在标签头上滚滚轮就会变
-  tabColor / tabImage / textColor   { 平常, 悬停, 选中 }，标签页自己的优先，没写就用面板的
+  tabHeight / tabMinWidth / tabMaxWidth / tabPadding / tabGapSize / tabOffset   { value, is ratio of panel }
+  tabAlignment   headers align "left", "center" or "right"
+  showPos        where headers scroll to when too many fit, 0 to 1. Changes when the wheel scrolls over headers
+  tabColor / tabImage / textColor   { normal, hover, selected }; the tab's own wins, otherwise the panel's
 
-换页时触发 onDgsTabPanelTabSelect（面板）和 onDgsTabSelect（新的一页），参数都是 新序号, 旧序号, 新页, 旧页。
+Switching pages fires onDgsTabPanelTabSelect (panel) and onDgsTabSelect (new page), both with arguments new index, old index, new page, old page.
 ]]
 
 local max, min, floor = math.max, math.min, math.floor
 
--- 标签页自己的 → 面板的，按状态取
+-- The tab's own → the panel's, selected by state
 local function pick(own, inherited, state)
     if type(own) == "table" then own = own[state] end
     if own ~= nil and own ~= false then return own end
@@ -34,11 +34,11 @@ local function inherit(own, inherited)
     return inherited
 end
 
--- ==================== 标签头 ====================
+-- ==================== Tab headers ====================
 
--- 装标签头的长条，超出面板的部分裁掉
+-- The strip holding headers; clipped to the panel
 class "dgsTabStrip" { extends = { dgsElement2D },
-    noLifeEvents = true,       -- DGS 3 没有这个零件，不触发 onDgsCreate、onDgsDestroy
+    noLifeEvents = true,       -- DGS 3 did not have this part; it does not fire onDgsCreate/onDgsDestroy
     dgsTabStrip = function(self, panel)
         dgsElement2D.dgsElement2D(self, "dgs-tabstrip")
         self.dt.internalPart = true
@@ -54,7 +54,7 @@ class "dgsTabStrip" { extends = { dgsElement2D },
         clip[3], clip[4] = clip[1] + c.size.w, clip[2] + c.size.h
         return changed, onlyMoved
     end,
-    isHit = function(self, x, y)            -- 空着的地方算面板的，标签头才算标签页的
+    isHit = function(self, x, y)            -- Empty space counts as the panel; only headers count as the tab page
         local clip = self.dt.cache.clip
         return clip and x >= clip[1] and y >= clip[2] and x < clip[3] and y < clip[4]
     end,
@@ -80,7 +80,7 @@ class "dgsTabHeader" { extends = { dgsElement2D },
         local state = panel:getActiveTab() == tab and 3 or gElementState.hovered == tab and 2 or 1
         local color = dgsDisabledColor(panel, pick(t.tabColor, p.tabColor, state) or 0)
         dgsDrawFill(pick(t.tabImage, p.tabImage, state), x, y, w, h, applyColorAlpha(color, alpha), p.postGUI)
-        -- 文字借用公共的绘制函数，没写的设置跟着面板
+        -- Text borrows the shared draw function; unset settings follow the panel
         dt.text, dt.textSize, dt.font = t.text, t.textSize, tab:getFont()
         dt.colorCoded, dt.shadow = inherit(t.colorCoded, p.colorCoded), inherit(t.shadow, p.shadow)
         dt.clip, dt.wordBreak, dt.postGUI = inherit(t.clip, p.clip), inherit(t.wordBreak, p.wordBreak), p.postGUI
@@ -101,7 +101,7 @@ class "dgsTabHeader" { extends = { dgsElement2D },
     end,
 }
 
--- ==================== 一页 ====================
+-- ==================== One page ====================
 
 class "dgsTab" { extends = { dgsElement2D },
     dgsTab = function(self, panel, text)
@@ -143,7 +143,7 @@ class "dgsTab" { extends = { dgsElement2D },
         return dgsStyleOf(self.dt.styleOwner).tab.font or dgsGetElementFont(self.parent)
     end,
 
-    -- 标签头多宽（没算两边的空）。自己定过就用定的，改了文字再重新算
+    -- How wide the header is (without the padding on both sides). Uses the explicit width if set; recomputed when the text changes
     getWidth = function(self)
         local dt, panel = self.dt, self.parent
         if dt.fixedWidth then return dt.fixedWidth end
@@ -158,7 +158,7 @@ class "dgsTab" { extends = { dgsElement2D },
         return min(max(w, dgsResolveLength(panel.dt.tabMinWidth, whole)), dgsResolveLength(panel.dt.tabMaxWidth, whole))
     end,
 
-    -- 标签头要跟着变
+    -- The header needs updating
     markDirty = function(self)
         dgsElement2D.markDirty(self)
         if self.parent then self.parent:markDirty() end
@@ -168,7 +168,7 @@ class "dgsTab" { extends = { dgsElement2D },
         if self.dt.header then self.dt.header:markPaint() end
     end,
 
-    isHit = function() return false end,        -- 空白处算面板的
+    isHit = function() return false end,        -- Empty space counts as the panel
     getIndex = function(self) return self.parent:getTabIndex(self) end,
     select = function(self) return self.parent:setActiveTab(self) end,
 
@@ -204,9 +204,9 @@ do
     relayout("setTextSize")
 end
 
--- ==================== 面板 ====================
+-- ==================== Panel ====================
 
--- @dgsLazy 首次调用才加载本文件（tools/scan_lazy.py 扫描生成 wake）
+-- @dgsLazy this file is loaded only on first call (tools/scan_lazy.py scans to generate wake)
 class "dgsTabPanel" { extends = { dgsElement2D },
     dgsTabPanel = function(self, parent, x, y, w, h)
         dgsElement2D.dgsElement2D(self, "dgs-tabpanel")
@@ -229,7 +229,7 @@ class "dgsTabPanel" { extends = { dgsElement2D },
         return self
     end,
 
-    -- ==================== 标签页的增减和选择 ====================
+    -- ==================== Adding/removing and selecting tabs ====================
 
     addTab = function(self, text)
         local tab = dgsTab(self, text)
@@ -253,7 +253,7 @@ class "dgsTabPanel" { extends = { dgsElement2D },
         return tab and tab:destroy() or false
     end,
 
-    -- 标签页没了：后面的往前移；选中的那页没了就换到前一页
+    -- A tab is gone: later ones shift forward; if the selected one is gone, switch to the previous page
     forget = function(self, tab)
         local dt = self.dt
         local index = self:getTabIndex(tab)
@@ -281,7 +281,7 @@ class "dgsTabPanel" { extends = { dgsElement2D },
     end,
 
     getActiveTab = function(self) return self.dt.tabs[self.dt.selected] or false end,
-    setActiveTab = function(self, tab)          -- 序号或标签页
+    setActiveTab = function(self, tab)          -- Index or tab
         local index = type(tab) == "number" and tab or self:getTabIndex(tab)
         if not index or not self.dt.tabs[index] then return false end
         if index ~= self.dt.selected then self:announce(index, self.dt.selected, self:getActiveTab()) end
@@ -298,7 +298,7 @@ class "dgsTabPanel" { extends = { dgsElement2D },
         if tab and tab.dt.valid then dgsTriggerEvent("onDgsTabSelect", tab, new, old, a, b) end
     end,
 
-    -- ==================== 布局 ====================
+    -- ==================== Layout ====================
 
     getTabHeight = function(self)
         local _, h = self:getPixelSize()
@@ -306,7 +306,7 @@ class "dgsTabPanel" { extends = { dgsElement2D },
         return self.dt.PixelInt ~= false and height - height % 1 or height
     end,
 
-    -- 所有标签头加起来多宽
+    -- Total width of all headers
     getHeadersWidth = function(self, includeInvisible)
         local dt = self.dt
         local whole = self:getPixelSize()
@@ -372,7 +372,7 @@ class "dgsTabPanel" { extends = { dgsElement2D },
     end,
 
     render = function(self)
-        if self:getActiveTab() then return end          -- 背景由选中的那一页画
+        if self:getActiveTab() then return end          -- Background is drawn by the selected page
         local dt, c = self.dt, self.dt.cache
         local height = self:getTabHeight()
         dgsDrawFill(dt.bgImage, c.position.x, c.position.y + height, c.size.w, c.size.h - height, applyColorAlpha(dt.bgColor, c.alpha), dt.postGUI)

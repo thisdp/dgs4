@@ -1,5 +1,5 @@
--- Object Preview 桥接：第三方资源不在模拟器里，只比导出、配置注入代码、运行中资源定位
--- 和查询这些无副作用的分支。创建/绑定需要真实 Object Preview 资源。
+-- Object Preview bridge: the third-party resource is not in the simulator; only compare exports, config injection code, and runtime resource lookup
+-- and queries, the side-effect-free branches. Creation/binding needs the real Object Preview resource.
 local function checksum(s)
     local h = 0
     for i = 1, #s do h = (h * 31 + s:byte(i)) % 1000000007 end

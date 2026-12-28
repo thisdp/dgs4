@@ -1,4 +1,4 @@
--- 输入框的行为测试（dgs4）
+-- Edit field behavior tests (dgs4)
 local bad = 0
 local function eq(name, got, want)
 	if type(got)=="table" then got=table.concat(got,",") end
@@ -25,20 +25,20 @@ Sim.press("ctrl+v") eq("粘贴", T(), "aaaa") eq("光标5", C(), 4)
 Sim.press("ctrl+z") eq("撤销粘贴", T(), "") Sim.press("ctrl+y") eq("重做", T(), "aaaa")
 dgsSetText(e,"") Sim.type("one two") Sim.press("ctrl+backspace") eq("删词", T(), "one ")
 Sim.press("ctrl+z") eq("撤销删词", T(), "one two")
--- 日语输入法
+-- Japanese IME
 dgsSetText(e,"")
 Sim.compose({"k","か","かn","かん","かんj","かんじ"}, "漢字") eq("日语组字", T(), "漢字") eq("光标6", C(), 2)
 Sim.step(70) Sim.compose({"n","に","にh","にほ","にほn","にほんご"}, "日本語", 0) Sim.step(1) eq("同一帧里组字", T(), "漢字日本語")
 Sim.press("home") Sim.press("arrow_r") Sim.compose({"g","ご"}, "語") eq("中间组字", T(), "漢語字日本語") eq("光标7", C(), 2)
 Sim.press("ctrl+z") eq("撤销一次组字", T(), "漢字日本語")
--- 回车
+-- Enter
 Sim.press("enter") eq("回车", accepted, 1) eq("回车不改文字", T(), "漢字日本語")
 local clear = function() dgsSetText(e, "") end
 addEventHandler("onDgsEditAccepted", e, clear)
 Sim.press("enter") eq("回车时清空", T(), "") Sim.type("ok") eq("清空后再打", T(), "ok")
 Sim.press("enter") Sim.compose({"a","あ"},"亜") eq("清空后组字", T(), "亜")
 removeEventHandler("onDgsEditAccepted", e, clear)
--- 过滤和长度
+-- Filtering and length
 dgsSetText(e,"") dgsEditSetTextFilter(e,"[^%d]")
 Sim.type("1a2b3") eq("只要数字", T(), "123") eq("光标8", C(), 3)
 Sim.press("arrow_l") Sim.type("x9") eq("过滤后中间插入", T(), "1293")
@@ -49,24 +49,24 @@ Sim.type("abcdefg") eq("最大长度", T(), "abcde") Sim.press("home") Sim.type(
 Sim.press("ctrl+a") Sim.paste("一二三四五六七") eq("粘贴截断", T(), "一二三四五")
 Sim.press("ctrl+a") Sim.compose({"n","にほんごにほんご"},"日本") eq("超长组字", T(), "日本")
 dgsEditSetMaxLength(e,1000)
--- 密码框
+-- Password field
 dgsSetText(e,"secret") dgsEditSetMasked(e,true) Sim.clipboard="old" Sim.press("ctrl+a") Sim.press("ctrl+c") eq("密码不能复制", Sim.clipboard, "old")
 Sim.press("ctrl+x") eq("密码不能剪切", T(), "secret") eq("密码剪切板", Sim.clipboard, "old")
 Sim.press("end") Sim.type("1") eq("密码打字", T(), "secret1") dgsEditSetMasked(e,false)
--- 只读
+-- Read-only
 dgsEditSetReadOnly(e,true) Sim.type("zz") Sim.press("backspace") eq("只读", T(), "secret1") Sim.press("ctrl+a") Sim.press("ctrl+c") eq("只读能复制", Sim.clipboard, "secret1") dgsEditSetReadOnly(e,false)
 -- Tab
 local e2 = dgsCreateEdit(100,140,200,30,"second",false)
 Sim.press("tab") eq("Tab", dgsGetFocusedGUI and tostring(dgsGetFocusedGUI()==e2) or "true", "true") Sim.type("N") eq("Tab 后替换全部", dgsGetText(e2), "N")
 Sim.press("shift+tab") Sim.type("Q") eq("Shift+Tab", T(), "Q")
--- 部分文字
+-- Partial text
 dgsSetText(e,"abcdef") eq("取一部分", dgsEditGetPartOfText(e,1,3), "bc") dgsEditDeleteText(e,1,3) eq("删一部分", T(), "adef") dgsEditInsertText(e,1,"BC") eq("插一部分", T(), "aBCdef") dgsEditReplaceText(e,1,3,"__") eq("换一部分", T(), "a__def")
 dgsEditSetCaretPosition(e,2) dgsEditMoveCaret(e,1) eq("移动光标", C(), 3)
--- 失去焦点
+-- Lose focus
 Sim.click(600,600) eq("失去焦点", tostring(Sim.focused), "nil") Sim.type("no") eq("没有焦点不进字", T(), "a__def")
 note("changes", changes > 20 and "ok" or changes)
 
--- 多行
+-- Multiline
 local m = dgsCreateMemo(100,200,200,100,"",false)
 local function M() return dgsGetText(m) end
 local function P() return dgsMemoGetCaretPosition(m) end

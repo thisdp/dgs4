@@ -1,15 +1,15 @@
 --[[
 ================================================================================
-DGS4 特效面板：里面的东西先画到一张画布上，再整体加一个着色器
+DGS4 effect view: contents are drawn onto a canvas first, then a shader is applied to the whole
 ================================================================================
 
-  local view = dgsEffectView(父元素, x, y, 宽, 高)
-  view:setEffect(着色器)            画布会放进着色器的 sourceTexture；着色器写法见 dgs3 的 EffectView
+  local view = dgsEffectView(parent, x, y, width, height)
+  view:setEffect(shader)            the canvas is placed in the shader's sourceTexture; see EffectView in dgs3 for shader usage
 
-不设着色器时就是一个整体：调透明度时里面重叠的东西不会互相透出来。
-里面的内容没变就不重画画布；着色器自己的参数（时间、强度）随时可以改，不影响画布。
+Without a shader it is one whole: when changing opacity, overlapping parts inside do not show through each other.
+The canvas is not redrawn when its content is unchanged; the shader's own parameters (time, intensity) can change anytime without affecting the canvas.
 
-缩放面板也是从这里继承的，共用画布和坐标换算这部分。
+The scale pane also inherits from here, sharing the canvas and coordinate conversion parts.
 ]]
 
 local max, floor = math.max, math.floor
@@ -27,7 +27,7 @@ class "dgsEffectView" { extends = { dgsElement2D },
     initCanvas = function(self)
         local dt = self.dt
         dt.ownsChildren = true
-        dt.cache.inner = { exactX = 0, exactY = 0, alpha = 1 }      -- 里面的元素从这里往下算
+        dt.cache.inner = { exactX = 0, exactY = 0, alpha = 1 }      -- Children compute from here downward
         self.stale, self.redraw, self.lastShown = true, true, 0
         gCanvases[#gCanvases + 1] = self
     end,
@@ -39,14 +39,14 @@ class "dgsEffectView" { extends = { dgsElement2D },
         return dgsElement2D.destroy(self)
     end,
 
-    -- ==================== 布局 ====================
+    -- ==================== Layout ====================
 
     getResolution = function(self)
         local cache = self.dt.cache
         return max(1, floor(cache.exactW or 1)), max(1, floor(cache.exactH or 1))
     end,
 
-    -- 排好自己之后调用。返回里面的元素要不要跟着重新算
+    -- Called after laying itself out. Returns whether the contents need to be recomputed
     updateInner = function(self, innerAlpha)
         local cache = self.dt.cache
         local inner = cache.inner
@@ -63,21 +63,21 @@ class "dgsEffectView" { extends = { dgsElement2D },
     update = function(self)
         dgsMarkElementPaint(self)
         local changed, onlyMoved = self:layout()
-        -- 别人写的着色器不一定理会绘制颜色：有着色器时把透明度算进里面的内容
+        -- Other people's shaders may not honor the draw color: with a shader, alpha is applied to the content inside
         local faded = self:updateInner(self:getShader() and self.dt.cache.alpha or 1)
         self:updateChildren(changed and not onlyMoved or faded)
     end,
 
-    -- ==================== 坐标 ====================
+    -- ==================== Coordinates ====================
 
-    -- 面板外面的坐标 → 画布坐标。看不见的地方返回 nil，anywhere 时照样换算（拖动会拖出去）
+    -- Pane coordinates → canvas coordinates. Returns nil for invisible areas; with anywhere it converts anyway (dragging can go outside)
     canvasPoint = function(self, x, y, anywhere)
         local cache = self.dt.cache
         x, y = x - cache.position.x, y - cache.position.y
         if not anywhere and (x < 0 or y < 0 or x >= cache.size.w or y >= cache.size.h) then return end
         return x, y
     end,
-    -- 屏幕坐标 → 画布坐标
+    -- Screen coordinates → canvas coordinates
     toCanvas = function(self, x, y)
         local outer = dgsFindSurface(self)
         if outer then
@@ -91,9 +91,9 @@ class "dgsEffectView" { extends = { dgsElement2D },
         return position.x + x, position.y + y
     end,
 
-    -- ==================== 着色器 ====================
+    -- ==================== Shader ====================
 
-    -- 着色器，或 { 着色器, 转角 X, Y, Z, … }（后面是 dxSetShaderTransform 的参数）；不写就去掉
+    -- shader, or { shader, rotation X, Y, Z, … } (followed by dxSetShaderTransform arguments); omit to remove
     setEffect = function(self, effect)
         if effect then
             local shader = type(effect) == "table" and effect[1] or effect
@@ -121,7 +121,7 @@ class "dgsEffectView" { extends = { dgsElement2D },
         if type(self.dt.filter) == "table" then dxSetShaderTransform(shader, unpack(self.dt.filter, 2, 11)) end
     end,
 
-    -- ==================== 画布 ====================
+    -- ==================== Canvas ====================
 
     prepare = function(self) dgsPrepareCanvas(self, self:getResolution()) end,
     refresh = function(self)
@@ -133,12 +133,12 @@ class "dgsEffectView" { extends = { dgsElement2D },
 
     render = function(self)
         local dt, canvas = self.dt, self.canvas
-        if not isElement(canvas) then return end        -- 第一帧还没建好，建好会再画
+        if not isElement(canvas) then return end        -- The first frame is not built yet; it will draw again when built
         local position = dt.cache.position
         local w, h = self:getResolution()
         local shader = self:getShader()
         local a = shader and 255 or floor(255 * dt.cache.alpha + 0.5)
-        dxSetBlendMode("add")           -- 画布里的颜色已经乘过透明度
+        dxSetBlendMode("add")           -- Colors in the canvas already have alpha multiplied in
         dxDrawImage(position.x, position.y, w, h, shader or canvas, 0, 0, 0, tocolor(a, a, a, a), dt.postGUI)
         dxSetBlendMode("blend")
     end,

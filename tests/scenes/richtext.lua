@@ -1,4 +1,4 @@
--- 富文本：图片和动图、阴影、底色、旋转、折行对齐、裁剪
+-- Rich text: images and animated images, shadows, background, rotation, wrapping/alignment, clipping
 if version ~= "dgs4" then return end
 local function row(x, y, w, h, value, props) local l = dgsCreateLabel(x, y, w, h, "", false) for k, v in pairs(props or {}) do dgsSetProperty(l, k, v) end dgsSetText(l, value) return l end
 local icon = dxCreateTexture(16, 16) dxSetTexturePixels(icon, string.rep(string.char(80, 200, 255, 255), 256) .. string.char(16, 0, 16, 0))
@@ -20,7 +20,7 @@ row(340, 480, 300, 20, "بسم الله الرحمن الرحيم") row(340, 500
 Sim.step(3) shot("richtext")
 local l = row(700, 20, 200, 30, { { text = "a" } }) dgsSetText(l, { { text = "changed", color = RED } }) destroyElement(l)
 collectgarbage() note("textures", #getElementsByType("texture", resourceRoot))
--- Codex 复核时找到的几处：旧式阴影不写 Y、阴影另用字体；模糊阴影也要裁剪；带颜色码的文字量出来和画出来一样宽；只写 scaleY；换成普通文字后放掉阴影贴图
+-- A few things found in Codex's review: legacy shadow without Y, shadow uses another font; blurred shadows must also be clipped; color-coded text measures the same width as drawn; only scaleY; release the shadow texture after switching to plain text
 if version == "dgs4" then
 	local function rich(y, w, h, text) local l = dgsCreateLabel(1000, y, w, h, text, false) dgsSetProperty(l, "textSize", {1.6, 1.6}) return l end
 	local a = rich(600, 300, 30, {{text = "旧式阴影 legacy", color = "#FFD050"}}) dgsSetProperty(a, "shadow", {3})

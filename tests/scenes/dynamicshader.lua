@@ -1,5 +1,5 @@
--- dynamicShader：旧版的全局构建接口（DGS 3 的 meta 没有导出它们，从它的环境里取）、
--- 生成 HLSL 源码、修改 API、渲染，以及窗口移动/滚动后的绘制位置
+-- dynamicShader: old global builder interface (the DGS 3 meta does not export them; take them from its environment),
+-- HLSL source generation, modification APIs, rendering, and drawing position after window move/scroll
 if version == "dgs3" then
     local env = Sim.resources.dgs.env
     for _, name in ipairs({

@@ -1,9 +1,9 @@
-// DGS4 可分离高斯近似：一 pass 一个方向，调用方做横+纵两次。
-// 参数（dxSetShaderValue）：
-//   tex0       源纹理
-//   texelSize  1/宽, 1/高
-//   direction  1,0（横向） 或 0,1（纵向）
-//   radius     模糊半径（像素）
+// DGS4 separable Gaussian approximation: one direction per pass, the caller runs it twice, horizontal + vertical.
+// parameters (dxSetShaderValue):
+//   tex0       source texture
+//   texelSize  1/width, 1/height
+//   direction  1,0 (horizontal) or 0,1 (vertical)
+//   radius     blur radius (pixels)
 
 texture tex0;
 
@@ -25,7 +25,7 @@ float4 BlurPS(float2 uv : TEXCOORD0) : COLOR0
     float4 sum = float4(0.0, 0.0, 0.0, 0.0);
     float wsum = 0.0;
 
-    // 9-tap，按与中心距离加权；ps_2_a 下 9 次采样是安全的
+    // 9-tap, weighted by distance from the center; 9 samples is safe under ps_2_a
     for (int i = -6; i <= 6; i++)
     {
         float fi = float(i);

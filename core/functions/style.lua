@@ -1,15 +1,15 @@
 --[[
 ================================================================================
-DGS4 样式：组件的默认颜色、字体、图片
+DGS4 styles: default colors, fonts and images for components
 ================================================================================
 
-样式文件的格式和旧版一样（styleManager/Default/styleSettings.txt），旧版做的样式可以直接用。
-每个资源可以有自己的样式，没有就用全局的。
+The style file format is the same as the old version (styleManager/Default/styleSettings.txt); styles made for the old version work directly.
+Each resource can have its own style; without one, the global style is used.
 
-  gStyles[资源 或 "global"] = { mapper = 样式名 -> 路径, loaded = 样式名 -> 内容, using = 样式名 }
+  gStyles[resource or "global"] = { mapper = style name -> path, loaded = style name -> contents, using = style name }
 
-元素创建时记下自己属于哪个资源（dt.styleOwner）。字体每次画的时候再查，所以换系统字体马上生效；
-其余默认值在创建时抄到元素上，之后改样式不影响已经建好的元素。
+When an element is created it records which resource it belongs to (dt.styleOwner). Fonts are looked up on every draw, so changing the system font takes effect immediately;
+other defaults are copied to the element at creation, so later style changes do not affect already-created elements.
 ]]
 
 local loadstring, setfenv = loadstring, setfenv
@@ -24,7 +24,7 @@ local function callerOf(res)
     return caller and caller ~= resource and caller or "global"
 end
 
--- 某个资源现在用的样式。默认样式读不出来时返回一份空的，界面至少能画出来
+-- The style currently used by a resource. If the default style cannot be read, return an empty one so the UI can at least be drawn
 local EMPTY = setmetatable({ systemFontElement = "default" }, { __index = function(self, key)
     local section = { textSize = { 1, 1 } }
     rawset(self, key, section)
@@ -35,7 +35,7 @@ function dgsStyleOf(res)
     return styles.loaded[styles.using] or gStyles.global.loaded.Default or EMPTY
 end
 
--- ==================== 读取 ====================
+-- ==================== Reading ====================
 
 local env = {
     tocolor = tocolor, dxCreateFont = dxCreateFont, dxCreateScreenSource = dxCreateScreenSource,
@@ -63,7 +63,7 @@ local function copy(value)
     return out
 end
 
--- 样式里写的图片路径是相对样式目录的，换成能直接读的
+-- Image paths in styles are relative to the style directory; convert to something directly readable
 local function fixPaths(value, folder)
     if type(value) ~= "table" then return end
     if type(value[1]) == "string" and fileExists(folder .. "/" .. value[1]) then value[1] = folder .. "/" .. value[1] end
@@ -103,7 +103,7 @@ function dgsLoadStyle(name, res)
     end
     fixPaths(loaded, folder)
     local style = loaded
-    if name ~= "Default" and gStyles.global.loaded.Default then     -- 没写的项目用默认样式的
+    if name ~= "Default" and gStyles.global.loaded.Default then     -- Items not specified use the default style's
         style = copy(gStyles.global.loaded.Default)
         for section, settings in pairs(loaded) do
             if type(settings) == "table" and type(style[section]) == "table" then
@@ -169,9 +169,9 @@ end
 function dgsGetLoadedStyleList(_, res) return names("loaded", res) end
 function dgsGetAddedStyleList(_, res) return names("mapper", res) end
 
--- ==================== 样式里的图片和字体 ====================
+-- ==================== Images and fonts in styles ====================
 
--- item = { 路径, "image" | "shader" | "svg", 着色器参数或 svg 的宽高 }；空表表示没有图片
+-- item = { path, "image" | "shader" | "svg", shader parameters or svg width/height }; an empty table means no image
 function dgsCreateTextureFromStyle(name, res, item)
     if type(item) ~= "table" or not item[1] then return nil end
     local style = record(res).loaded[name or record(res).using] or dgsStyleOf(res)
@@ -224,7 +224,7 @@ end
 
 function dgsGetSystemFont(res) return dgsStyleOf(callerOf(res)).systemFontElement end
 
--- ==================== 启动 ====================
+-- ==================== Startup ====================
 
 function dgsScanGlobalStyle()
     dgsAddStyle("Default", "styleManager/Default", "global")
@@ -236,7 +236,7 @@ function dgsScanGlobalStyle()
     return using
 end
 
--- 文件偶尔会被杀毒软件占住读不出来。那时用空样式先顶着，不要让整个资源停在这里
+-- Files are occasionally locked by antivirus and cannot be read. Use an empty style in that case; do not stop the whole resource here
 local ok, using = pcall(dgsScanGlobalStyle)
 if ok then
     dgsLoadStyle("Default", "global")

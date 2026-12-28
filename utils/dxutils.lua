@@ -1,15 +1,15 @@
 --[[
 ================================================================================
-DXUtils - 绘图工具库
+DXUtils - drawing utility library
 ================================================================================
 
-包含 DirectX 绘图相关的包装函数和工具
+Wrapper functions and utilities for DirectX drawing
 ]]
 
--- ==================== 图片 ====================
+-- ==================== Images ====================
 
--- 贴图、画布、着色器、svg 直接画；插件（圆角矩形、动图、模糊框……）用它自己注册的画法。
--- image 也可以是 { 贴图, u, v, 宽, 高 } 这样的一块，或者 nil / false（画纯色）。
+-- Textures, canvases, shaders and svg are drawn directly; plugins (rounded rectangles, animated images, blur boxes, ...) use their own registered draw method.
+-- image can also be a region like { texture, u, v, width, height }, or nil / false (draw a solid color).
 function dgsDrawImage(posX, posY, width, height, image, rotation, rotationX, rotationY, color, postGUI)
 	if not image then return dxDrawRectangle(posX, posY, width, height, color, postGUI) end
 	if type(image) == "table" and not image.dt then
@@ -22,7 +22,7 @@ function dgsDrawImage(posX, posY, width, height, image, rotation, rotationX, rot
 	return dxDrawImage(posX, posY, width, height, image, rotation or 0, rotationX or 0, rotationY or 0, color, postGUI)
 end
 
--- 只画图片的一块。着色器没有像素大小，按画出来的宽高算，靠它的 UV 参数切
+-- Draw only a region of the image. Shaders have no pixel size, so use the drawn width/height and cut via their UV parameters
 function dgsDrawImageSection(posX, posY, width, height, u, v, usize, vsize, image, rotation, rotationX, rotationY, color, postGUI)
 	local drawer = dgsFindDrawer(image)
 	if drawer then
@@ -36,29 +36,29 @@ function dgsDrawImageSection(posX, posY, width, height, u, v, usize, vsize, imag
 end
 function dgsSetShaderUV(shader, uv) dxSetShaderValue(shader, "UV", uv) end
 
--- ==================== 文字 ====================
+-- ==================== Text ====================
 
 function dgsDrawText(text,leftX,topY,rightX,bottomY,color,scaleX,scaleY,font,alignX,alignY,clip,wordBreak,postGUI,colorCoded,subPixelPositioning,fRot,fRotCenterX,fRotCenterY,flineSpacing,shadowOffsetX,shadowOffsetY,shadowColor,shadowIsOutline,shadowFont)
-	-- 处理不同类型的 text 参数
+	-- Handle different kinds of text arguments
 	if type(text) == "table" then
-		-- 检查是否是 textRenderer 对象或其他自定义渲染器
+		-- Check whether it is a textRenderer object or another custom renderer
 		local pluginType = dgsGetPluginType(text)
 		local drawer = dgsGetCustomTextureDrawer(pluginType)
 		if drawer and not dgsIsCustomTextureDisabled(text) then
 			dgsDrawType = "text"
 			return drawer(text,leftX,topY,rightX,bottomY,color,scaleX,scaleY,font,alignX,alignY,clip,wordBreak,postGUI,colorCoded,subPixelPositioning,fRot,fRotCenterX,fRotCenterY,flineSpacing)
 		else
-			-- 如果是其他表类型，尝试调用其绘制方法
-			-- 比如 textRenderer 有特定的绘制接口
+			-- For other table types, try calling their draw method
+			-- e.g. textRenderer has a specific draw interface
 			if text.render and type(text.render) == "function" then
 				return text:render(leftX, topY, rightX, bottomY, color, scaleX or 1, scaleY or 1, font or "default", alignX or "left", alignY or "top")
 			end
-			-- 否则，尝试转换为字符串
+			-- Otherwise, try converting to a string
 			text = tostring(text)
 		end
 	end
 	
-	-- 确保 text 是字符串
+	-- Make sure text is a string
 	if type(text) ~= "string" then
 		text = tostring(text) or ""
 	end
@@ -93,7 +93,7 @@ function dgsDrawText(text,leftX,topY,rightX,bottomY,color,scaleX,scaleY,font,ali
 	return true
 end
 
--- ==================== 像素格式检测 ====================
+-- ==================== Pixel format detection ====================
 
 function dgsIsPixelPNG(pixel)
 	local pngHeader = string.char(0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)

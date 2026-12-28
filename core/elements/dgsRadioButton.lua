@@ -1,10 +1,10 @@
 --[[
 ================================================================================
-DGS4 单选按钮：同一个父元素里的只能选中一个
+DGS4 radio button: only one can be selected per parent element
 ================================================================================
 ]]
 
--- 没有父元素的单选按钮算一组
+-- Radio buttons with no parent count as one group
 local rootGroup = {}
 
 local function groupOf(self) return self.parent and self.parent.dt or rootGroup end
@@ -28,8 +28,10 @@ class "dgsRadioButton" { extends = { dgsNeed("dgsCheckBox") },
         if selected and old == self then return true end
         group.selectedRadio = selected and self or nil
         self:markPaint()
+        if gStyleHook then gStyleHook("checked", self) end
         if selected and old and old.dt.valid then
             old:markPaint()
+            if gStyleHook then gStyleHook("checked", old) end
             dgsTriggerEvent("onDgsRadioButtonChange", old, false)
         end
         if self.dt.valid then dgsTriggerEvent("onDgsRadioButtonChange", self, selected and true or false) end
@@ -50,7 +52,7 @@ class "dgsRadioButton" { extends = { dgsNeed("dgsCheckBox") },
 }
 
 dgsRegisterProperties("dgs-radiobutton", {
-    -- DGS3 的 radio 数据里 shadow 默认是空表（不画阴影）；和 checkbox 共用文字属性，这里补回
+    -- DGS3's radio data defaults shadow to an empty table (no shadow); it shares text properties with checkbox, filled back here
     shadow = { plain = "paint", default = function() return {} end },
     state = {
         onSet = function(instance, value) instance:setSelected(value) end,

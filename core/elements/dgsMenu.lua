@@ -1,30 +1,30 @@
 --[[
 ================================================================================
-DGS4 菜单
+DGS4 menu
 ================================================================================
 
-弹出菜单（右键菜单）：
-  local menu = dgsMenu(父元素)                 宽度按文字算；写了宽度就用写的，高度一直按内容算
-  local time = menu:addItem("时间", "time")    返回这一条的编号
-  menu:addItem("白天", "day", time)            第三个参数是放在哪一条下面，可以一层套一层
-  menu:addSeparator()   menu:addSeparator("一组的标题")
-  menu:show()                                  在鼠标旁边打开；点到别处就收起来
+Popup menu (right-click menu):
+  local menu = dgsMenu(parent)                 width is computed from text; if a width is given use it; height always follows content
+  local time = menu:addItem("Time", "time")    returns this item's id
+  menu:addItem("Day", "day", time)            the third argument is which item to put it under; can nest level by level
+  menu:addSeparator()   menu:addSeparator("Group title")
+  menu:show()                                  opens next to the mouse; clicking elsewhere collapses it
 
-菜单栏，一直显示，点一下在下面展开：
-  dgsMenu(父元素, x, y, {
-      { text = "文件", children = {
-          { text = "新建", icon = 贴图, shortcut = "Ctrl+N", callback = function(item, id) end },
+Menu bar, always shown, clicking opens below:
+  dgsMenu(parent, x, y, {
+      { text = "File", children = {
+          { text = "New", icon = tex, shortcut = "Ctrl+N", callback = function(item, id) end },
           { type = "separator" },
-          { text = "自动保存", checked = true }, { text = "导出", disabled = true },
+          { text = "Auto Save", checked = true }, { text = "Export", disabled = true },
       } },
   })
 
-整棵菜单共用一份数据，编号不重复。展开的那一层是真正的子元素，样子跟着上一层，移开就删掉。
+The whole menu tree shares one data set, with unique ids. An expanded level is a real child element; its look follows the parent level and it is deleted when the mouse leaves.
 
-事件都在最外面的菜单上触发，第一个参数是鼠标所在的那一层：
-  onDgsMenuHover(菜单, 编号, 这一条的 y)     没指着哪一条时是 -1, -1
-  onDgsMenuSelect(菜单, 编号)               松开鼠标时
-autoHide 设成 true 时，点了下面没有内容的一条就自己收起来。
+Events fire on the outermost menu; the first argument is the level the mouse is in:
+  onDgsMenuHover(menu, id, this item's y)     -1, -1 when not over any item
+  onDgsMenuSelect(menu, id)                   on mouse release
+When autoHide is true, clicking an item with no content below collapses the menu.
 ]]
 
 local floor, max, min = math.floor, math.max, math.min
@@ -33,7 +33,7 @@ local type, ipairs, pairs = type, ipairs, pairs
 local items = dgsNeed("dgsListItems")
 local EVERYWHERE = 1e6
 
--- 展开下一层时照抄的外观
+-- Appearance copied when expanding the next level
 local LOOK = { "bgColor", "bgImage", "itemHeight", "itemGap", "itemColor", "itemTextColor", "itemTextOffset", "itemImage", "itemTextSize",
     "itemIconSize", "itemIconOffset", "padding", "colorCoded", "separatorHeight", "separatorTextColor", "separatorGap", "separatorLine",
     "font", "arrowOffset", "shadow", "postGUI", "styleOwner", "styleSection" }
@@ -42,7 +42,7 @@ local function separator(item) return item.command == true end
 local function expandable(item) return item.children[1] ~= nil and not item.disabled end
 
 class "dgsMenu" { extends = { dgsElement2D },
-    -- w 可以是菜单栏的内容；above 是上一层菜单，只在内部用
+    -- w can be the menu bar's contents; above is the parent menu, internal only
     dgsMenu = function(self, parent, x, y, w, h, above)
         dgsElement2D.dgsElement2D(self, "dgs-menu")
         local dt = self.dt
@@ -77,9 +77,9 @@ class "dgsMenu" { extends = { dgsElement2D },
         return self
     end,
 
-    -- ==================== 内容 ====================
+    -- ==================== Content ====================
 
-    -- 内容或外观变了：展开着的每一层都重新排
+    -- Content or appearance changed: relayout every expanded level
     itemsChanged = function(self)
         local menu = self.dt.root
         while menu do
@@ -98,7 +98,7 @@ class "dgsMenu" { extends = { dgsElement2D },
     end,
     getItemRoom = function(self) return self.dt.itemHeight, self.dt.itemHeight end,
 
-    -- 编号对应的那一条
+    -- The item for an id
     checkItem = function(self, id)
         local item = self.dt.tree.map[id]
         if not item then error("[DGS] Menu: invalid item '" .. tostring(id) .. "'", 3) end
@@ -123,14 +123,14 @@ class "dgsMenu" { extends = { dgsElement2D },
         local shown, source = items.readText(self, text)
         return self:insertItem({ text = shown, source = source, command = command }, parentId, pos)
     end,
-    -- 没有文字时是一条线
+    -- A line when there is no text
     addSeparator = function(self, text, parentId, pos)
         local shown, source
         if text ~= nil then shown, source = items.readText(self, text) end
         return self:insertItem({ text = shown, source = source, command = true }, parentId, pos)
     end,
 
-    -- { text, command, children, icon, shortcut, checked, disabled, callback, type = "separator" } 这样的一组
+    -- A group like { text, command, children, icon, shortcut, checked, disabled, callback, type = "separator" }
     addItems = function(self, list, parentId)
         for _, data in ipairs(list) do
             local id
@@ -168,7 +168,7 @@ class "dgsMenu" { extends = { dgsElement2D },
         forget(item)
         local list = item.above and item.above.children or self.dt.tree.top
         table.remove(list, table.find(list, item))
-        -- 正展开着的那一层是它的内容，或者已经空了：收起来
+        -- The currently expanded level is for its content, or it is already empty: collapse
         local menu = self.dt.root
         while menu do
             local open = menu.dt.openItem
@@ -220,7 +220,7 @@ class "dgsMenu" { extends = { dgsElement2D },
         return true
     end,
 
-    -- 打勾：true / false，nil 是不留打勾的位置
+    -- Check mark: true / false; nil leaves no room for a check mark
     setItemChecked = function(self, id, checked)
         self:checkItem(id).checked = checked
         self:itemsChanged()
@@ -248,7 +248,7 @@ class "dgsMenu" { extends = { dgsElement2D },
         self:itemsChanged()
     end,
 
-    -- ==================== 排版 ====================
+    -- ==================== Layout ====================
 
     measureText = function(self, item, text)
         local o = self:itemStyle(item, {})
@@ -258,7 +258,7 @@ class "dgsMenu" { extends = { dgsElement2D },
         return p.lines[1] and dgsLineWidth(p, p.lines[1], o) or 0
     end,
 
-    -- 每一条的位置（菜单栏是横着排），以及整个菜单多大
+    -- Position of each item (menu bar lays out horizontally) and the size of the whole menu
     arrange = function(self)
         local dt = self.dt
         dt.stale = false
@@ -308,7 +308,7 @@ class "dgsMenu" { extends = { dgsElement2D },
         if self.dt.stale then self:arrange() end
         dgsElement2D.update(self)
         if gElementState.hovered == self then
-            self.dt.hoverStale = true       -- 鼠标没动，但下面的内容可能换了：下一帧重新看
+            self.dt.hoverStale = true       -- The mouse did not move but the content below may have changed: re-check next frame
             dgsRequestFrame(self)
         end
     end,
@@ -318,9 +318,9 @@ class "dgsMenu" { extends = { dgsElement2D },
         self:updateHover()
     end,
 
-    -- ==================== 打开和收起 ====================
+    -- ==================== Open and collapse ====================
 
-    -- 不写位置就在鼠标旁边，放不下时往左、往上翻
+    -- Without a position, open next to the mouse; flip left/up when it does not fit
     show = function(self, x, y)
         local dt = self.dt
         self:setVisible(true)
@@ -351,13 +351,13 @@ class "dgsMenu" { extends = { dgsElement2D },
         return true
     end,
 
-    -- 收起下一层
+    -- Collapse the next level
     clean = function(self)
         local dt = self.dt
         local sub = dt.subMenu
         dt.subMenu, dt.openItem = nil, nil
         if not sub or not sub.dt.valid then return true end
-        if sub:hasFocus() then dgsSetFocusedElement(self) end       -- 焦点在下一层里时先拿回来，不然整个菜单会收起来
+        if sub:hasFocus() then dgsSetFocusedElement(self) end       -- If focus is inside the next level, take it back first, otherwise the whole menu collapses
         if sub.dt.valid then sub:destroy() end
         return true
     end,
@@ -384,8 +384,8 @@ class "dgsMenu" { extends = { dgsElement2D },
         sub:setPosition(x, y)
     end,
 
-    -- 可以用的地方多大：屏幕，或者所在的 3D 面板/画布。画布按分辨率算：
-    -- 缩放面板的 dt.size 是它在屏幕上的大小，不是里面那块的画布大小。
+    -- How much room is available: the screen, or the containing 3D panel/canvas. Canvas uses its resolution:
+    -- A scale pane's dt.size is its size on screen, not the canvas size inside.
     getRoom = function(self)
         local surface = dgsFindSurface(self)
         if surface then return surface:getResolution() end
@@ -409,7 +409,7 @@ class "dgsMenu" { extends = { dgsElement2D },
         dt.preSelect = -1
     end,
 
-    -- ==================== 鼠标 ====================
+    -- ==================== Mouse ====================
 
     rowAt = function(self, x, y)
         local dt = self.dt
@@ -423,7 +423,7 @@ class "dgsMenu" { extends = { dgsElement2D },
 
     updateHover = function(self, gone)
         local dt = self.dt
-        if gone and dt.subMenu then return end          -- 鼠标到下一层去了，这一条继续亮着
+        if gone and dt.subMenu then return end          -- The mouse went to the next level; this item stays highlighted
         local row = not gone and gCursorShowing and gElementState.hovered == self and self:rowAt(gInputState.mousePos.x, gInputState.mousePos.y)
         local id = row and row.item.id or -1
         if id == dt.preSelect then return end
@@ -464,7 +464,7 @@ class "dgsMenu" { extends = { dgsElement2D },
         end
     end,
 
-    -- ==================== 绘制 ====================
+    -- ==================== Drawing ====================
 
     render = function(self)
         local dt = self.dt
@@ -525,7 +525,7 @@ class "dgsMenu" { extends = { dgsElement2D },
         dt.parsed = o.parsed
     end,
 
-    -- 两笔画一个勾，不用字体里的字
+    -- Draw a check mark with two strokes instead of a font glyph
     drawTick = function(self, x, y, size, color)
         local postGUI, thick = self.dt.postGUI, max(1, size / 10)
         dxDrawLine(x + size * 0.12, y + size * 0.52, x + size * 0.32, y + size * 0.72, color, thick, postGUI)
@@ -537,7 +537,7 @@ dgsPlainMethods(dgsMenu, nil, "itemHeight", "autoHide")
 
 dgsOnTranslationUpdate["dgs-menu"] = function(self) if self.dt.root == self then self:retranslateItems() end end
 
--- 旧版 itemData 的结构：[-7]~[0] 是颜色码、大小、颜色、能不能选、命令、文字、编号、上一层的编号，1、2……是下一层
+-- Old itemData structure: [-7]..[0] are color code, size, color, selectable, command, text, id, parent id; 1, 2, ... are the next level
 local function asLegacy(list, above)
     local out = {}
     for i, item in ipairs(list) do

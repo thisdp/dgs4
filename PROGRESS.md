@@ -302,8 +302,8 @@ E:\MTA-Server-DGS\tools\lua51\lua5.1.exe tests/test.lua bench
 
 ## 下一步
 
-按 `plan.md` 第二阶段继续：基础元素（Rectangle/Image）→ 布局引擎（flex 概念）
-→ `box-shadow`（见 `blueprint.md` §14）→ 样式选择器。
+圆角、边框、渐变（`core/functions/boxStyle.lua`）和样式表（`core/functions/styleSheet.lua`）已完成，用法见 README。
+还没做的 CSS：`@keyframes`/`animation`、`transform`、`text-overflow: ellipsis`、`background-size`/`position`/`repeat`、虚线边框。
 
 ---
 

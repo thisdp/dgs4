@@ -1,17 +1,17 @@
--- 启动中加载失败的文件：{{path = , error = }, …}。不是空的就说明这次启动不完整
+-- Files that failed to load during startup: {{path = , error = }, …}. If this is not empty, the startup was incomplete
 gDGSBootErrors = {}
 
--- 组件加载失败必须【响亮】。以前这里只有 outputDebugString(...,3)，
--- 而 level 3 默认不会出现在任何日志里 —— 一个语法错误会让整个组件
--- 静默消失，直到某天有人手动排查才发现。现在改为错误 + 聊天框 + 调试输出三重上报。
+-- Component load failures must be loud. Previously this only used outputDebugString(...,3),
+-- and level 3 does not show up in any log by default — one syntax error made the whole component
+-- silently disappear until someone went digging by hand. Now it reports three ways: error + chat box + debug output.
 function dgsBootError(scriptPath, err)
     local msg = "[DGS4 Boot] 组件加载失败: "..scriptPath.."\n  "..tostring(err)
-    outputDebugString(msg, 1)      -- level 1 = 错误级，会进日志
+    outputDebugString(msg, 1)      -- level 1 = error level, goes into the log
     outputChatBox(msg, 255, 60, 60)
     gDGSBootErrors[#gDGSBootErrors + 1] = {path = scriptPath, error = tostring(err)}
 end
 
--- 读执行清单：立即加载的文件，和 函数名 -> 第一次调用它时才加载的文件
+-- Read the execution manifest: eagerly loaded files, and function name -> files loaded on first call of that function
 function dgsListScriptFiles()
     local eager, lazy = {}, {}
     local list = xmlLoadFile("dgsComponents.xml", true)
@@ -38,8 +38,8 @@ function dgsLoadScript(scriptPath)
     local fileContent = fileGetContents(file)
     fileClose(file)
 
-    -- 宏展开失败（如宏参数个数不匹配）会让 macroReplace 直接 error，
-    -- 这里兜住它，避免一个坏文件中断整个 bootloader。
+    -- A macro-expansion failure (e.g. wrong macro argument count) makes macroReplace throw,
+    -- so catch it here and avoid one bad file interrupting the whole bootloader.
     local mt0 = os.clock()
     local ok, replaced = pcall(macroReplace, fileContent)
     gMacroMs = gMacroMs + (os.clock() - mt0) * 1000
@@ -49,7 +49,7 @@ function dgsLoadScript(scriptPath)
     end
     fileContent = replaced
 
-    -- 想看宏展开后的样子时打开：每个文件旁边多写一份 .processed
+    -- Turn this on to inspect macro expansion: an extra .processed is written next to each file
     if gDGSKeepProcessed then
         if fileExists(scriptPath..".processed") then fileDelete(scriptPath..".processed") end
         local nFile = fileCreate(scriptPath..".processed")
@@ -67,7 +67,7 @@ function dgsLoadScript(scriptPath)
     return scriptBlock
 end
 
--- 组件文件第一次用到时才加载：直接调用类名会触发，只想要类本身（继承、调用父类方法）时用 dgsNeed(类名)
+-- Component files load on first use: calling the class name directly triggers it; use dgsNeed(class name) when only the class itself is needed (inheritance, calling parent methods)
 local wakers = {}
 function dgsGenWakeUp(scriptList)
     for wakeupFncName, files in pairs(scriptList) do
@@ -93,10 +93,10 @@ function dgsNeed(name)
 end
 
 function dgsImmediateLoad(scriptList)
-    -- 单个组件在【运行时】抛错不应该让后面的组件全部不加载。
-    -- 以前这里直接 fn()：一个文件运行时报错 → 后续所有组件消失，
-    -- 而且错误只进控制台，表现为"某个功能莫名其妙没有"。
-    -- 现在 pcall 住并记进 gDGSBootErrors（调试层里会写出来）。
+    -- A single component throwing at runtime should not stop all later components from loading.
+    -- Previously this called fn() directly: one file throwing at runtime → every later component vanished,
+    -- and the error only went to the console, looking like "some feature mysteriously does not exist".
+    -- Now pcall catches it and records it in gDGSBootErrors (the debug layer writes it out).
     for index,src in ipairs(scriptList) do
         local fn = dgsLoadScript(src)
         if fn then

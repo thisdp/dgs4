@@ -1,4 +1,4 @@
--- SVG：节点增删改、属性转换、文档导出；节点改了以后重画要变；窗口移动/滚动时画的位置跟着变
+-- SVG: add/remove/modify nodes, property conversion, document export; after a node changes the redraw must change; drawing position follows window movement/scrolling
 local svg = dgsCreateSVG(96, 96)
 local doc = dgsSVGGetDocument(svg)
 note("doc", xmlNodeGetName(doc), dgsSVGGetDocument(svg) == doc, #xmlNodeGetChildren(doc))
@@ -33,7 +33,7 @@ Sim.step(2) shot("svg-changed")
 local versionAfter = Sim.info[svg].version or 0
 note("applied after step", versionAfter > versionBefore, Sim.info[svg].svg:find('fill="#00ff00"', 1, true) ~= nil)
 
--- 放进窗口，移动窗口后画的位置要跟着变
+-- Put it in a window; after moving the window, the draw position must follow
 local function svgOps(target, width, height)
     local id = Sim.info[target].serial
     local list = {}

@@ -1,5 +1,5 @@
--- 事件处理函数里销毁自己/父元素，框架继续处理或再改同一个属性，都不能报错。
--- 每个用例只比较这一小段前后的 Sim.errors；DGS3 有几处旧代码会报错，DGS4 应全部为 0。
+-- Destroying self/parent inside an event handler, or the framework continuing to handle it or modify the same property again, must not error.
+-- Each case only compares Sim.errors before and after this short section; DGS3 has a few old-code errors, DGS4 should be all 0.
 showCursor(true)
 local base = 0
 local function check(name, fn)
@@ -15,7 +15,7 @@ local function nuke(...)
     end
 end
 
--- 1) 文字变化：销毁自己；销毁自己后改父元素的同一个属性；销毁父元素后改别的元素
+-- 1) Text change: destroy self; after destroying self modify the same property on the parent; after destroying the parent modify another element
 check("TextChange destroy self", function()
     local l = dgsCreateLabel(0, 0, 100, 20, "a", false)
     addEventHandler("onDgsTextChange", l, function() destroyElement(source) end)
@@ -51,7 +51,7 @@ do
     nuke(other)
 end
 
--- 2) 组件事件：销毁自己后框架继续写状态
+-- 2) Component events: the framework continues writing state after self is destroyed
 check("CheckBoxChange destroy self", function()
     local cb = dgsCreateCheckBox(0, 60, 100, 20, "c", false)
     addEventHandler("onDgsCheckBoxChange", cb, function() destroyElement(source) end)
@@ -106,7 +106,7 @@ check("GridListSelect destroy self", function()
     dgsGridListSetSelectedItem(g, 2, 1)
 end)
 
--- 3) 输入、键盘、窗口、渲染事件
+-- 3) Input, keyboard, window, render events
 do
     local e = dgsCreateEdit(550, 180, 150, 28, "abc", false)
     Sim.step(2)

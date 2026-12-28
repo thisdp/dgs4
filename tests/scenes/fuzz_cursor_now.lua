@@ -1,4 +1,4 @@
--- 随机对比 seed 11：move 后尚未渲染下一帧，读取的应是当前光标坐标。
+-- Random comparison seed 11: after move, before the next frame is rendered, the reading should be the current cursor coordinates.
 showCursor(true)
 local label = dgsCreateLabel(100, 50, 100, 50, "cursor", false)
 Sim.move(10, 10)

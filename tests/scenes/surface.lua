@@ -1,4 +1,4 @@
--- 3D 元素：两块面板（一块正对镜头、一块斜着放）、3D 文字、3D 图片、3D 线条，再用鼠标点面板里的按钮
+-- 3D elements: two panels (one facing the camera, one angled), 3D text, 3D image, 3D lines, then click a button inside a panel with the mouse
 local dgs = exports.dgs
 local log = {}
 local function listen(name, element)
@@ -46,7 +46,7 @@ showCursor(true)
 Sim.step(5)
 shot("surface")
 
--- 世界里的点在屏幕上的位置（镜头在 0,0,5，朝 +y）
+-- Screen position of a world point (camera at 0,0,5, looking toward +y)
 local function onBoard(px, py) return getScreenFromWorldPosition(-1.5 - 2 + px / 512 * 4, 10, 5.5 + 1 - py / 256 * 2) end
 local x, y = onBoard(100, 45)
 Sim.move(x, y) Sim.step(3) flush("hover")

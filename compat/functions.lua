@@ -1,16 +1,16 @@
 --[[
 ================================================================================
-兼容 DGS 3：通用函数
+DGS 3 compatibility: common functions
 ================================================================================
 
-改东西的函数，第一个参数都可以是一个元素，也可以是一组元素。
+For functions that modify things, the first argument can be a single element or a group of elements.
 ]]
 
 local screenW, screenH = guiGetScreenSize()
 
 local function elementOf(instance) return instance and instance.dt.element or false end
 
--- 取实例，不是 DGS 元素就报错（和 DGS 3 的报错一样指出函数名和第几个参数）
+-- Get the instance; error if it is not a DGS element (like DGS 3's error, naming the function and the argument position)
 function dgsNeedElement(handle, functionName, argument, typeName)
     local instance = dgsResolveInstanceStrict(handle)
     if not instance or typeName and dgsLegacyTypeName(instance.dt.type) ~= typeName then
@@ -20,7 +20,7 @@ function dgsNeedElement(handle, functionName, argument, typeName)
 end
 local need = dgsNeedElement
 
--- 定义一个"改"的函数。action(实例, 参数…)，不返回值就算成功
+-- Define a "set" function. action(instance, args...): no return value counts as success
 local function setter(name, action)
     _G[name] = function(handle, ...)
         if type(handle) == "table" and not handle.dt then
@@ -32,7 +32,7 @@ local function setter(name, action)
     end
 end
 
--- ==================== 位置和大小 ====================
+-- ==================== Position and size ====================
 
 function dgsGetPosition(handle, relative, relativeTo)
     local instance = need(handle, "dgsGetPosition")
@@ -115,7 +115,7 @@ function dgsGetPositionAlignment(handle)
     return align[1] or "left", align[2] or "top"
 end
 
--- ==================== 贴在别的元素上 ====================
+-- ==================== Attach to another element ====================
 
 function dgsAttachElements(handle, target, x, y, w, h, relativePosition, relativeSize)
     local instance, other = need(handle, "dgsAttachElements"), need(target, "dgsAttachElements", 2)
@@ -132,7 +132,7 @@ function dgsAttachElements(handle, target, x, y, w, h, relativePosition, relativ
     return true
 end
 
--- 跟着目标走：目标的屏幕位置或大小变了以后调用（布局时）
+-- Follow the target: called when the target's screen position or size changes (during layout)
 function dgsFollowAttached(target)
     local cache = target.dt.cache
     if not cache.exactX then
@@ -184,14 +184,14 @@ function dgsDetachFromAutoDestroy(element, handle)
     return true
 end
 
--- ==================== 显示、启用、透明度 ====================
+-- ==================== Visibility, enabled, opacity ====================
 
 setter("dgsSetVisible", function(instance, visible) instance:setVisible(visible and true or false) end)
 function dgsGetVisible(handle, selfOnly)
     local instance = need(handle, "dgsGetVisible")
     if selfOnly then return instance.dt.visible end
-    -- 页签的可见标志也用于页眉，不能随选中项覆盖。这里只算内容的有效可见性，
-    -- 直接看已选页而不是下一帧才更新的 slot.hidden。页眉本身仍可见。
+    -- A tab's visible flag is also used for its header, so it must not be overridden by the selected item. Only the content's effective visibility is computed here,
+    -- looking directly at the selected tab instead of slot.hidden, which updates on the next frame. The header itself stays visible.
     local target = instance
     while instance do
         if not instance.dt.visible then return false end
@@ -231,11 +231,11 @@ end
 setter("dgsSetPostGUI", function(instance, state) instance:setPostGUI(state) end)
 function dgsGetPostGUI(handle) return need(handle, "dgsGetPostGUI").dt.postGUI end
 
--- ==================== 文字和字体 ====================
+-- ==================== Text and fonts ====================
 
 setter("dgsSetText", function(instance, text)
     if instance.setText then return instance:setText(text) end
-    if instance.dt.props.text == text then return end           -- 下拉框这类没有文字的元素：只存着，也照样发事件
+    if instance.dt.props.text == text then return end           -- Elements without text such as combo boxes: just store it, and still fire the event
     instance.dt.props.text = text
     dgsTriggerEvent("onDgsTextChange", instance)
 end)
@@ -256,7 +256,7 @@ function dgsGetFont(handle)
     return instance.dt.font or instance.dt.props.font
 end
 
--- ==================== 声音 ====================
+-- ==================== Sound ====================
 
 local function slot(instance, key, button)
     local all = instance.dt[key]
@@ -283,7 +283,7 @@ function dgsGetClickingSoundVolume(handle, button, state)
     return slot(need(handle, "dgsGetClickingSoundVolume"), "clickingSoundVolume", button or "left")[state or "down"] or 1
 end
 
--- ==================== 父子和层 ====================
+-- ==================== Parent-child and layers ====================
 
 function dgsGetParent(handle)
     local instance = dgsResolveInstanceStrict(handle)
@@ -388,7 +388,7 @@ function dgsClear(typeName, res)
     return true
 end
 
--- ==================== 鼠标、焦点 ====================
+-- ==================== Mouse, focus ====================
 
 function dgsFocus(handle) return dgsSetFocusedElement(need(handle, "dgsFocus")) end
 function dgsBlur(handle)
@@ -447,7 +447,7 @@ end
 function dgsGetCursorPosition(relativeTo, relative)
     if not dgsGetCursorVisible() then return false end
     local instance = relativeTo and dgsResolveInstanceStrict(relativeTo)
-    -- 脚本可能在两帧之间或 onClientCursorMove 里读取坐标；输入缓存只每帧更新。
+    -- Scripts may read coordinates between frames or in onClientCursorMove; the input cache only updates once per frame.
     local rx, ry = getCursorPosition()
     local mouseX, mouseY = gInputState.mousePos.screenX, gInputState.mousePos.screenY
     if rx then mouseX, mouseY = rx * screenW, ry * screenH end
@@ -483,7 +483,7 @@ function dgsGetInputEnabled() return guiGetInputEnabled() end
 function dgsSetInputMode(...) return guiSetInputMode(...) end
 function dgsGetInputMode() return guiGetInputMode() end
 
--- ==================== 拖动、改大小、拖放 ====================
+-- ==================== Dragging, resizing, drag and drop ====================
 
 local function relativeFlag(value) return value ~= false end
 
@@ -515,13 +515,13 @@ function dgsRemoveSizeHandler(handle)
 end
 function dgsIsSizeHandled(handle) return need(handle, "dgsIsSizeHandled").dt.sizeHandlerData and true or false end
 
--- ==================== 属性 ====================
+-- ==================== Properties ====================
 
--- 别的资源来读：没有的属性返回 false，值是 DGS 实例时换成元素（实例不能跨资源传）
+-- Read from another resource: nonexistent properties return false; when the value is a DGS instance it is converted to the element (instances cannot cross resources).
 local readProperty = dgsGetProperty
 function dgsGetProperty(handle, key)
     local value = readProperty(handle, key)
-    if value == nil and isElement(handle) then value = dgsGetData(handle, key) end          -- 插件（着色器、贴图）的数据
+    if value == nil and isElement(handle) then value = dgsGetData(handle, key) end          -- Plugin (shader, texture) data
     if not sourceResource or sourceResource == resource then return value end
     if type(value) == "table" and value.dt then return value.dt.element end
     return value == nil and false or value
@@ -533,7 +533,7 @@ function dgsSetProperty(handle, key, ...)
     return writeProperty(handle, key, ...)
 end
 
--- 一次设几个属性；元素也可以是一组
+-- Set several properties at once; the element can also be a group
 function dgsSetProperties(handle, properties)
     if type(handle) == "table" and not handle.dt then
         for _, item in pairs(handle) do dgsSetProperties(item, properties) end
@@ -588,7 +588,7 @@ function dgsRemoveDragHandler(handle)
     return true
 end
 
--- 表单：按钮松开时把表单里几个输入框的文字发出去
+-- Forms: when a button is released, send the text of the form's input fields
 local function submitForm()
     local instance = dgsResolveInstanceStrict(source)
     local forms = instance and instance.dt.formAssembly
@@ -620,21 +620,21 @@ function dgsButtonRemoveForm(handle)
     need(handle, "dgsButtonRemoveForm", 1, "dgs-dxbutton").dt.formAssembly = nil
     return true
 end
-function dgsGetBrowser(handle) return handle end        -- 浏览器元素本身就是 MTA 的浏览器
+function dgsGetBrowser(handle) return handle end        -- Browser elements are MTA's browser itself
 
 function dgsGetRegisteredProperties(typeName) return dgsGetTypePropertyList((typeName:gsub("^dgs%-dx", "dgs-"))) end
 
--- 命中区域
+-- Hit area
 function dgsApplyDetectArea(handle, area) return dgsSetProperty(need(handle, "dgsApplyDetectArea"), "dgsCollider", area) end
 function dgsRemoveDetectArea(handle) return dgsSetProperty(need(handle, "dgsRemoveDetectArea"), "dgsCollider", nil) end
 function dgsGetDetectArea(handle) return need(handle, "dgsGetDetectArea").dt.dgsCollider or false end
 
--- ==================== 颜色换算 ====================
+-- ==================== Color conversion ====================
 
 dgsRGBToHSL, dgsHSLToRGB, dgsRGBToHSV = RGB2HSL, HSL2RGB, RGB2HSV
 dgsHSVToRGB, dgsHSVToHSL, dgsHSLToHSV = HSV2RGB, HSV2HSL, HSL2HSV
 
--- ==================== 绘制设置 ====================
+-- ==================== Drawing settings ====================
 
 local settings = gDGSRenderSettings
 function dgsGetRenderSetting(name) return settings[name] end

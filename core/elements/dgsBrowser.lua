@@ -1,23 +1,23 @@
 --[[
 ================================================================================
-DGS4 网页浏览器
+DGS4 web browser
 ================================================================================
 
-  local browser = dgsBrowser(父元素, x, y, 宽, 高, 是不是本地网页, 背景透明)
-  browser:navigate("http://mta/local/index.html")       还没建好时先记着，建好马上打开
+  local browser = dgsBrowser(parent, x, y, width, height, isLocalPage, transparentBackground)
+  browser:navigate("http://mta/local/index.html")       recorded before it is created; opens as soon as it is created
 
-元素本身就是 MTA 的浏览器（webbrowser），所以 loadBrowserURL、executeBrowserJavascript 等函数和
-onClientBrowserCreated、onClientBrowserDocumentReady 等事件都可以直接用在它上面。
-玩家关掉了“允许远程网页”时，createBrowser 对远程网页返回 false，这里会报错，用 pcall 或先建本地的。
+The element itself is MTA's browser (webbrowser), so functions like loadBrowserURL and executeBrowserJavascript, and
+events like onClientBrowserCreated and onClientBrowserDocumentReady, can be used directly on it.
+When the player turned off "allow remote pages", createBrowser returns false for remote pages, and this errors; use pcall or create a local page first.
 
-网页的大小跟着元素走（大小停下来以后才改，免得动画每一帧都重新排版）；写了分辨率就固定，画的时候再缩放。
-看不见时让网页暂停绘制，省 CPU；网页里的声音不受影响。不想暂停就设 pauseWhenHidden = false。
+The page size follows the element (updated only after the size stops changing, to avoid relayout every frame of an animation); if a resolution is set it is fixed and scaled when drawn.
+When invisible the page pauses drawing to save CPU; sounds in the page are unaffected. Set pauseWhenHidden = false to not pause.
 ]]
 
 local max, floor = math.max, math.floor
 local isElement, getTickCount = isElement, getTickCount
-local SETTLE = 120          -- 大小多少毫秒不变才改网页的大小
-local WHEEL = 40            -- 滚轮一格
+local SETTLE = 120          -- How many milliseconds the size must stay unchanged before changing the page size
+local WHEEL = 40            -- One wheel step
 
 class "dgsBrowser" { extends = { dgsElement2D },
     dgsBrowser = function(self, parent, x, y, w, h, isLocal, isTransparent, resX, resY)
@@ -41,7 +41,7 @@ class "dgsBrowser" { extends = { dgsElement2D },
 
     onCreated = function(self)
         self.created, self.paused = true, false
-        self.pageW, self.pageH = 0, 0                   -- 建好之前改大小不一定起作用，再来一次
+        self.pageW, self.pageH = 0, 0                   -- Changing size before creation may not take effect; do it again
         if self.dt.cache.exactW then self:fitPage() end
         self:updatePaused()
         if self.page then
@@ -56,7 +56,7 @@ class "dgsBrowser" { extends = { dgsElement2D },
         return dgsElement2D.destroy(self)
     end,
 
-    -- ==================== 大小 ====================
+    -- ==================== Size ====================
 
     getResolution = function(self)
         local resolution, cache = self.dt.resolution, self.dt.cache
@@ -107,7 +107,7 @@ class "dgsBrowser" { extends = { dgsElement2D },
         setBrowserRenderingPaused(self.dt.element, pause)
     end,
 
-    -- ==================== 鼠标和键盘 ====================
+    -- ==================== Mouse and keyboard ====================
 
     onMouseMove = function(self, x, y)
         local cache = self.dt.cache
@@ -117,7 +117,7 @@ class "dgsBrowser" { extends = { dgsElement2D },
     onMouseLeave = function(self)
         if not self.holding then injectBrowserMouseMove(self.dt.element, -1, -1) end
     end,
-    onDrag = function(self, x, y)           -- 按住拖到外面也接着选文字
+    onDrag = function(self, x, y)           -- Keep selecting text even when dragged outside while held
         if gElementState.hovered ~= self then self:onMouseMove(x, y) end
     end,
     onMouseDown = function(self, button, x, y)
@@ -132,7 +132,7 @@ class "dgsBrowser" { extends = { dgsElement2D },
         if gElementState.hovered ~= self then self:onMouseLeave() end
     end,
 
-    -- 点过网页以后滚轮归网页，没点过时外面的滚动面板也一起滚
+    -- After clicking the page the wheel belongs to the page; if never clicked, outer scroll panes scroll too
     onScroll = function(self, down)
         injectBrowserMouseWheel(self.dt.element, down and -WHEEL or WHEEL, 0)
         return gElementState.focused == self
@@ -145,7 +145,7 @@ class "dgsBrowser" { extends = { dgsElement2D },
         end
     end,
 
-    -- ==================== 网页 ====================
+    -- ==================== Page ====================
 
     navigate = function(self, url, postData, urlEncoded)
         if type(url) ~= "string" then return false end
@@ -164,7 +164,7 @@ class "dgsBrowser" { extends = { dgsElement2D },
     goBack = function(self) return navigateBrowserBack(self.dt.element) end,
     goForward = function(self) return navigateBrowserForward(self.dt.element) end,
     reload = function(self, ignoreCache) return reloadBrowserPage(self.dt.element, ignoreCache and true or false) end,
-    executeJS = function(self, code) return executeBrowserJavascript(self.dt.element, code) end,        -- 只有本地网页能用
+    executeJS = function(self, code) return executeBrowserJavascript(self.dt.element, code) end,        -- Only local pages are allowed
     getVolume = function(self) return getBrowserVolume(self.dt.element) end,
     setVolume = function(self, volume) return setBrowserVolume(self.dt.element, volume) end,
 

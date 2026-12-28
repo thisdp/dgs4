@@ -1,20 +1,20 @@
 --[[
 ================================================================================
-DGS4 CSS 工具（与具体组件无关的通用解析）
+DGS4 CSS utilities (generic parsing, independent of specific components)
 ================================================================================
 
-只放"CSS 语法"层面的东西：
-  · splitTopLevel(str, sep)  按顶层分隔符切分，忽略括号内的分隔符
-  · parseLength(token)       长度 token → 数字（px / 无单位）
-  · parseColor(token)        颜色 token → 0xAARRGGBB
+Only "CSS syntax" level things:
+  · splitTopLevel(str, sep)  split on the top-level separator, ignoring separators inside parentheses
+  · parseLength(token)       length token → number (px / unitless)
+  · parseColor(token)        color token → 0xAARRGGBB
 
-阴影/边框/布局等具体语义留在各自模块里。
+Concrete semantics such as shadows/borders/layout stay in their own modules.
 ================================================================================
 ]]
 
 
 
--- 按分隔符切分，忽略括号内的分隔符（例如 rgba(0,0,0,.5) 里的逗号）
+-- Split on the separator, ignoring separators inside parentheses (e.g. the commas in rgba(0,0,0,.5))
 function dgsCSSSplitTopLevel(str, sep)
     local parts, buf, depth, n = {}, {}, 0, 0
     for i = 1, #str do
@@ -37,7 +37,7 @@ function dgsCSSSplitTopLevel(str, sep)
     return parts
 end
 
--- 长度 token → 数字（px / 无单位；其它单位忽略后缀）
+-- Length token → number (px / unitless; suffixes of other units are ignored)
 function dgsCSSParseLength(token)
     local num = token:match("^(%-?%d+%.?%d*)")
     if not num then num = token:match("^(%-?%.%d+)") end
@@ -45,7 +45,7 @@ function dgsCSSParseLength(token)
     return tonumber(num)
 end
 
--- 颜色 token → 0xAARRGGBB（标准解析在 utils/color.lua）
+-- Color token → 0xAARRGGBB (standard parsing is in utils/color.lua)
 local COLOR_NAMES = { transparent = 0x00000000 }
 for name, hex in ([[
     aliceblue f0f8ff antiquewhite faebd7 aqua 00ffff aquamarine 7fffd4 azure f0ffff beige f5f5dc bisque ffe4c4
@@ -79,7 +79,7 @@ local function clamp(v, lo, hi)
     return v
 end
 
--- 通道：0~255 或 0%~100%
+-- Channels: 0~255 or 0%~100%
 local function parseChannel(str)
     local n
     if str:sub(-1) == "%" then
@@ -91,7 +91,7 @@ local function parseChannel(str)
     return clamp(n, 0, 255)
 end
 
--- CSS alpha：0~1 或 0%~100%
+-- CSS alpha: 0~1 or 0%~100%
 local function parseAlphaCSS(str)
     local n
     if str:sub(-1) == "%" then
@@ -103,21 +103,21 @@ local function parseAlphaCSS(str)
 end
 
 --[[
-标准颜色 token。接受：
+Standard color token. Accepts:
   #RGB / #RGBA / #RRGGBB / #RRGGBBAA
-  rgb()/rgba()：逗号或空格分隔，可选 "/ alpha"（CSS Color 4）
-  tocolor(r,g,b[,a])：MTA 规则，全部 0~255
-  命名色 / 数字 / "0xRRGGBB"
-统一返回 0xAARRGGBB；失败返回 nil。
+  rgb()/rgba(): comma or space separated, optional "/ alpha" (CSS Color 4)
+  tocolor(r,g,b[,a]): MTA rules, all 0~255
+  named colors / numbers / "0xRRGGBB"
+Always returns 0xAARRGGBB; returns nil on failure.
 ]]
 function dgsCSSParseColor(token)
-    -- 数字也归一到 0x00000000~0xFFFFFFFF：MTA 的 tocolor 可能返回 -1（有符号 32 位）
+    -- Numbers are also normalized to 0x00000000~0xFFFFFFFF: MTA's tocolor may return -1 (signed 32-bit)
     if type(token) == "number" then return token % 4294967296 end
     if not token or token == "" then return nil end
 
     local s = tostring(token):match("^%s*(.-)%s*$"):lower()
 
-    -- 数字字符串 / 0x 前缀
+    -- Numeric strings / 0x prefix
     local num = tonumber(s)
     if num then return num % 4294967296 end
     if s:sub(1, 2) == "0x" then
@@ -125,7 +125,7 @@ function dgsCSSParseColor(token)
         if n then return n % 4294967296 end
     end
 
-    -- 十六进制
+    -- Hexadecimal
     local hex = s:match("^#(%x+)$")
     if hex then
         local n = #hex
@@ -206,8 +206,8 @@ function dgsReadColor(value)
 end
 
 
--- CSS 单位解析：数字 / auto / px / % / fr / vw / vh / em / rem / 函数
--- 返回 {u = 单位编号, v = 数值}；u: 0=数字 1=auto 2=% 3=px 4=fr 5=vw 6=vh 7=em 8=rem 9=fn
+-- CSS unit parsing: number / auto / px / % / fr / vw / vh / em / rem / function
+-- Returns {u = unit number, v = value}; u: 0=number 1=auto 2=% 3=px 4=fr 5=vw 6=vh 7=em 8=rem 9=fn
 function dgsCSSParseUnit(value)
     if value == nil then return nil end
     if type(value) == "number" then return value end
@@ -233,11 +233,11 @@ function dgsCSSParseUnit(value)
     return 0
 end
 
--- ==================== CSS 通用字体名 ====================
+-- ==================== CSS generic font names ====================
 
--- CSS 的通用字体名换成最接近的内置字体，大小写和首尾空格不影响判断，其它名字原样返回。
--- MTA 没有适合正文的衬线体（diploma 是花体字，看不清），serif 也用 sans。
--- 画每段文字都会来问，结果记下来，不重复处理字符串
+-- CSS generic font names are mapped to the nearest built-in font; case and leading/trailing spaces do not affect matching; other names are returned as is.
+-- MTA has no serif font suitable for body text (diploma is a decorative font and hard to read), so serif also uses sans.
+-- Every text segment asks this; cache the result so strings are not processed repeatedly
 local cssFonts = setmetatable({}, { __index = function(known, font)
     local name = font:match("^%s*(.-)%s*$"):lower()
     if name == "sans-serif" or name == "serif" then name = "sans" elseif name == "monospace" then name = "unifont" else name = font end

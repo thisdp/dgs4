@@ -1,40 +1,40 @@
 --[[
 ================================================================================
-DGS4 第一阶段测试 - 基础元素创建和管理
+DGS4 phase one tests - basic element creation and management
 ================================================================================
 
-这个测试文件验证以下功能：
-  1. 元素的创建和销毁
-  2. 父子关系管理
-  3. 位置和大小设置
-  4. 脏标记和更新
-  5. 基础渲染
-  6. 鼠标悬停检测和事件
+This test file verifies the following:
+  1. Element creation and destruction
+  2. Parent-child management
+  3. Position and size settings
+  4. Dirty flags and updates
+  5. Basic rendering
+  6. Mouse hover detection and events
 ]]
 
--- 使用 MTA 原生的 addCommandHandler 注册命令
+-- Register commands with MTA's native addCommandHandler
 
--- 全局测试变量
+-- Global test variables
 local testElements = {}
 local testButton = nil
 local testWindow = nil
 
--- ==================== 命令处理器 ====================
+-- ==================== Command handlers ====================
 
--- 创建测试元素
+-- Create the test elements
 function dgsTestCreateElements()
     outputChatBox("[DGS4 Test] Creating test elements...")
     
-    -- 创建一个窗口（顶层元素）
+    -- Create a window (top-level element)
     testWindow = dgsWindow()
     testWindow:setPosition(100, 100)
     testWindow:setSize(400, 300)
-    testWindow:setParent(nil)  -- 添加为根元素
+    testWindow:setParent(nil)  -- Add as a root element
     
     outputChatBox(string.format("[DGS4 Test] Created window #%d at (100,100) size (400,300)",
         testWindow.dt.uid))
     
-    -- 创建一个按钮（窗口的子元素）
+    -- Create a button (child of the window)
     testButton = dgsButton(testWindow)
     testButton:setPosition(50, 50)
     testButton:setSize(300, 40)
@@ -42,9 +42,9 @@ function dgsTestCreateElements()
     outputChatBox(string.format("[DGS4 Test] Created button #%d at (50,50) size (300,40)",
         testButton.dt.uid))
     
-    -- 添加事件处理器
-    -- 事件名必须带 onDgs 前缀：DGSEvents（utils/events.lua）里注册的就是这些名字，
-    -- 写成 "onMouseEnter" 这类旧名时 addEventHandler 会静默返回 false —— 处理器压根没挂上。
+    -- Add event handlers
+    -- Event names must have the onDgs prefix: these are exactly the names registered in DGSEvents (utils/events.lua),
+    -- Writing an old name like "onMouseEnter" makes addEventHandler silently return false — the handler is never attached.
     testButton:addEventListener("onDgsMouseEnter", function()
         outputChatBox("[Button] Mouse entered")
         testButton:setColor(120, 170, 220, 255)
@@ -60,20 +60,20 @@ function dgsTestCreateElements()
         testButton:setColor(80, 130, 180, 255)
     end)
     
-    -- 保存到全局列表
+    -- Save to the global list
     table.insert(testElements, testWindow)
     table.insert(testElements, testButton)
 end
 
--- 创建图像测试元素。
+-- Create the image test element.
 --
--- 专门覆盖 dgsDrawImage 那条路：它会对 image 调用 dgsGetPluginType，而该函数
--- 曾经根本不存在（老代码依赖未定义的 dgsElementData/dgsCustomTexture）。
--- 只画标签时走的是 dgsDrawText，永远暴露不出这个错误 —— 所以需要这个命令。
+-- Specifically exercises the dgsDrawImage path: it calls dgsGetPluginType on the image, and that function
+-- once did not exist at all (old code relied on undefined dgsElementData/dgsCustomTexture).
+-- Drawing only labels goes through dgsDrawText and would never expose this bug — hence this command.
 function dgsTestCreateImages()
     outputChatBox("[DGS4 Test] Creating image elements...")
 
-    -- ① 普通贴图：走 dgsGetPluginType → 无 asPlugin → 回退原生 dxDrawImage
+    -- ① Normal texture: goes through dgsGetPluginType → no asPlugin → falls back to native dxDrawImage
     local tex = dxCreateTexture(64, 64, "argb")
     if not tex then
         outputChatBox("[DGS4 Test] dxCreateTexture failed")
@@ -89,7 +89,7 @@ function dgsTestCreateImages()
     outputChatBox(string.format("[DGS4 Test] Created texture image #%d (type=%s plugin=%s)",
         imgA.dt.uid, dgsTypeOf(imgA), tostring(dgsGetPluginType(imgA))))
 
-    -- ② 自定义渲染器当图像源：走 dgsGetPluginType → asPlugin → gDGSCustomTexture
+    -- ② Custom renderer as image source: goes through dgsGetPluginType → asPlugin → gDGSCustomTexture
     local cr = dgsCustomRenderer(560, 320, 200, 200, nil)
     cr:setRenderFunction(function(x, y, w, h)
         dxDrawRectangle(x, y, w, h, tocolor(80, 200, 120, 255))
@@ -104,7 +104,7 @@ function dgsTestCreateImages()
     table.insert(testElements, cr)
 end
 
--- 销毁测试元素
+-- Destroy the test elements
 function dgsTestDestroyElements()
     outputChatBox("[DGS4 Test] Destroying test elements...")
     
@@ -120,17 +120,17 @@ function dgsTestDestroyElements()
     testWindow = nil
 end
 
--- 显示元素树
+-- Show the element tree
 function dgsTestShowTree()
     outputChatBox("[DGS4 Test] Element tree:")
     dgsPrintElementTree(nil, 5)
 end
 
--- 打印脏列表
+-- Print the dirty list
 function dgsTestShowDirty()
     local count = 0
-    -- 遍历测试元素列表，检查哪些被标记为脏
-    -- （旧代码用的 dgsElementData / dgsElementType 是旧架构全局，新架构数据在 element.dt）
+    -- Walk the test element list and check which are marked dirty
+    -- (The old code used dgsElementData / dgsElementType, old-architecture globals; new-architecture data is in element.dt)
     for _, element in ipairs(testElements) do
         if element and element:isValid() then
             if element.dt.isDirty then
@@ -143,7 +143,7 @@ function dgsTestShowDirty()
     outputChatBox(string.format("Total dirty elements: %d", count))
 end
 
--- ==================== 命令注册 ====================
+-- ==================== Command registration ====================
 
 addCommandHandler("dgstest", function()
     dgsTestCreateElements()
@@ -165,15 +165,15 @@ addCommandHandler("dgsdebugdirty", function()
     dgsTestShowDirty()
 end)
 
--- 直接驱动 main.lua 的输入管线（不模拟真实鼠标，而是调用同一批处理器）。
--- 用途：在没有鼠标交互的自动化环境里验证 悬停→命中测试→按下/抬起→点击→双击→焦点 整条链。
--- 用法：/dgsdebugsim           —— 点击测试按钮的中心
---       /dgsdebugsim <x> <y>   —— 点击指定屏幕坐标
+-- Drive main.lua's input pipeline directly (no real mouse simulation; it calls the same handlers).
+-- Use: verify the whole chain hover→hit test→down/up→click→double-click→focus in an automated environment without mouse interaction.
+-- Usage: /dgsdebugsim           — click the center of the test button
+--       /dgsdebugsim <x> <y>   — click the given screen coordinates
 --
--- 无参数时从按钮的 cache 反推中心点，这样坐标永远跟着元素走，不会因为改了布局而失效。
+-- With no arguments, derive the center from the button's cache, so the coordinates always follow the element and never break when the layout changes.
 --
--- 注意签名：客户端命令处理器的参数是 (commandName, arg1, ...) —— 没有 player 占位，
--- 与服务端的 (player, commandName, ...) 不同。写成服务端的样子会让参数整体错位一位。
+-- Note the signature: a client command handler receives (commandName, arg1, ...) — there is no player placeholder,
+-- unlike the server's (player, commandName, ...). Writing it like a server handler shifts all arguments by one.
 addCommandHandler("dgsdebugsim", function(_, sx, sy)
     local x, y = tonumber(sx), tonumber(sy)
     if not x or not y then
@@ -199,14 +199,14 @@ addCommandHandler("dgsdebugsim", function(_, sx, sy)
         gElementState.focused and ("#" .. tostring(gElementState.focused.dt.uid)) or "nil"))
 end)
 
--- ==================== 类型与属性系统 ====================
+-- ==================== Type and property system ====================
 
--- /dgsprop           —— 打类型注册表 + 完整性校验
--- /dgsprop test      —— 对真实按钮跑一遍 get/set 管线并逐条对账
+-- /dgsprop           — prints the type registry + integrity check
+-- /dgsprop test      — runs the get/set pipeline on a real button and reconciles each result
 --
--- 这个命令的存在理由是"让失败可见"：属性系统的典型故障是
--- "写进去了但读不回来"或"校验没生效"，两者都不会自己报错。
--- 所以这里每设一个值就立刻读回来比对，把差异打成文本。
+-- This command exists to make failures visible: typical property system failures are
+-- "wrote it but cannot read it back" or "validation did not take effect"; neither reports itself.
+-- So here every value set is immediately read back and compared, and differences are printed as text.
 addCommandHandler("dgsprop", function(_, sub)
     if sub == "test" then
         dgsTestPropertyPipeline()
@@ -249,53 +249,53 @@ function dgsTestPropertyPipeline()
 
     local pass = true
 
-    -- ① 写入一个 schema 里声明过的普通属性，读回来
+    -- ① Write a normal property declared in the schema and read it back
     dgsSetProperty(el, "enabled", false)
     pass = check("set/get enabled", dgsGetProperty(el, "enabled"), false) and pass
 
-    -- ② 只读属性必须被拒绝
+    -- ② Read-only properties must be rejected
     pass = check("readonly uid", dgsSetProperty(el, "uid", 999), false) and pass
 
-    -- ③ 类型校验必须生效（enabled 是 boolean，给字符串应被拒）
+    -- ③ Type validation must take effect (enabled is boolean; a string must be rejected)
     pass = check("type check", dgsSetProperty(el, "enabled", "yes"), false) and pass
 
-    -- ④ 枚举校验（blendMode 只允许四个值）
+    -- ④ Enum validation (blendMode allows only four values)
     pass = check("enum check", dgsSetProperty(el, "blendMode", "nonsense"), false) and pass
 
-    -- ⑤ onSet 路由：position 应该真的走到 setPosition
+    -- ⑤ onSet routing: position should really go through setPosition
     dgsSetProperty(el, "position", 55, 66)
     local px, py = dgsGetProperty(el, "position")
     pass = check("onSet position.x", px, 55) and pass
     pass = check("onSet position.y", py, 66) and pass
 
-    -- ⑥ 多参数属性没有 onSet 时应被拒绝（rotationCenter 有，这里用 font 之外的单参属性测）
+    -- ⑥ Multi-argument properties without onSet must be rejected (rotationCenter has one; here we test a single-argument property other than font)
     pass = check("no onSet, multi-arg",
         dgsSetProperty(el, "enabled", true, true), false) and pass
 
-    -- ⑦ 未声明的属性在已声明 schema 的类型上必须被拒绝
+    -- ⑦ Undeclared properties on a type with a declared schema must be rejected
     pass = check("unknown prop", dgsSetProperty(el, "notARealProp", 1), false) and pass
 
-    -- ⑧ 继承：button 应能读到 element2d 的属性
+    -- ⑧ Inheritance: a button should be able to read element2d properties
     pass = check("inherited isTypeOf", el:isTypeOf("dgs-element2d"), true) and pass
     pass = check("inherited isTypeOf(root)", el:isTypeOf("dgs-element"), true) and pass
     pass = check("not a window", el:isTypeOf("dgs-window"), false) and pass
 
-    -- ⑨ 别名 / 未知属性查询不应炸
+    -- ⑨ Alias / unknown property queries must not crash
     pass = check("hasProperty yes", dgsHasProperty(el, "color"), true) and pass
     pass = check("hasProperty no", dgsHasProperty(el, "definitelyNotAProp"), false) and pass
 
-    -- ⑩ nil = 清除，让默认值重新生效
+    -- ⑩ nil = clear, letting the default value take effect again
     dgsSetProperty(el, "enabled", nil)
     pass = check("clear->default", dgsGetProperty(el, "enabled"), true) and pass
 
     outputChatBox("[DGS4] 属性管线测试: "..(pass and "全部通过" or "有失败项"))
 end
 
--- ==================== 多语言系统 ====================
+-- ==================== Multi-language system ====================
 
--- /dgstrans —— 多语言系统完整闭环测试。
--- 覆盖：翻译表管理 / 纯函数翻译（%rep%、$variable、条件翻译）/
---       元素绑定 + setText 翻译入口 / 热更新 / 字体翻译 / 动态属性监听 / 解绑。
+-- /dgstrans — full closed-loop test of the multi-language system.
+-- Covers: translation table management / pure function translation (%rep%, $variable, conditional translation) /
+--       element binding + setText translation entry / hot reload / font translation / dynamic property watching / unbinding.
 function dgsTestTranslation()
     local function check(label, got, want)
         local pass = (got == want)
@@ -306,7 +306,7 @@ function dgsTestTranslation()
 
     local pass = true
 
-    -- ① 设置两张翻译表
+    -- ① Set two translation tables
     dgsSetTranslationTable("zh", {
         greeting = "你好",
         welcome = "欢迎 %rep%",
@@ -324,21 +324,21 @@ function dgsTestTranslation()
     pass = check("dgsTranslationTableExists", dgsTranslationTableExists("zh"), true) and pass
     pass = check("getTranslationValue", dgsGetTranslationValue("zh", "greeting"), "你好") and pass
 
-    -- ② 纯函数翻译（不依赖元素）
+    -- ② Pure function translation (does not depend on elements)
     pass = check("translateText zh", dgsTranslateText({"greeting"}, "zh"), "你好") and pass
     pass = check("translateText en", dgsTranslateText({"greeting"}, "en"), "Hello") and pass
     pass = check("translateText %rep%", dgsTranslateText({"welcome", "小明"}, "zh"), "欢迎 小明") and pass
     pass = check("translateText $var", dgsTranslateText({"hp", health = 80}, "zh"), "生命值 80") and pass
     pass = check("translateText cond", dgsTranslateText({"cond", health = 100}, "zh"), "满血") and pass
 
-    -- ③ 元素绑定 + setText 翻译入口
+    -- ③ Element binding + setText translation entry
     local btn = dgsButton(nil, 400, 340, 220, 40)
     dgsAttachToTranslation(btn, "zh")
     dgsSetProperty(btn, "text", {"greeting"})
     pass = check("button text zh", btn:getText(), "你好") and pass
     pass = check("getTranslationName", dgsGetTranslationName(btn), "zh") and pass
 
-    -- ④ 切换翻译表 → 热更新自动重译
+    -- ④ Switch translation table → hot reload retranslates automatically
     dgsSetTranslationTable("zh", {
         greeting = "你好啊",
         welcome = "欢迎 %rep%",
@@ -348,23 +348,23 @@ function dgsTestTranslation()
     })
     pass = check("hot update", btn:getText(), "你好啊") and pass
 
-    -- ⑤ 条件翻译（变量通过 textTable 字符串键注入）
+    -- ⑤ Conditional translation (variables injected through string keys in textTable)
     dgsSetProperty(btn, "text", {"cond", health = 100})
     pass = check("cond full", btn:getText(), "满血") and pass
     dgsSetProperty(btn, "text", {"cond", health = 50})
     pass = check("cond mid", btn:getText(), "生命 50") and pass
 
-    -- ⑥ 字体翻译
+    -- ⑥ Font translation
     dgsSetProperty(btn, "font", {"mainfont"})
     pass = check("font translate", btn.dt.font, "default-bold") and pass
 
-    -- ⑦ 动态属性监听：$health 用元素当前属性值替换
+    -- ⑦ Dynamic property watching: $health replaced with the element's current property value
     btn.dt.health = 80
     dgsTranslationAddPropertyListener(btn, "health")
     dgsSetProperty(btn, "text", {"hp"})
     pass = check("dynamic listener", btn:getText(), "生命值 80") and pass
 
-    -- ⑧ 解绑
+    -- ⑧ Unbind
     dgsDetachFromTranslation(btn)
     pass = check("detach name nil", dgsGetTranslationName(btn), nil) and pass
 
@@ -374,7 +374,7 @@ end
 
 addCommandHandler("dgstrans", dgsTestTranslation)
 
--- /dgsres —— 检查 plugin 引用的 shader / html 资源是否随迁移补齐
+-- /dgsres — check whether shader / html resources referenced by plugins were completed in the migration
 function dgsTestResources()
     local files = {
         "compat/plugin/shaders/blurBox.fx",
@@ -391,9 +391,9 @@ end
 
 addCommandHandler("dgsres", dgsTestResources)
 
--- /dgsplugin —— 旧版插件运行时闭环测试。
--- 覆盖：dgsIsPluginType 判定 / 创建自动登记进 dgsPluginTable /
---       onDgsPluginCreate 广播 / 销毁自动移除。
+-- /dgsplugin — old plugin runtime closed-loop test.
+-- Covers: dgsIsPluginType detection / creation auto-registers in dgsPluginTable /
+--       onDgsPluginCreate broadcast / destruction removes automatically.
 function dgsTestPluginRuntime()
     local function check(label, got, want)
         local pass = (got == want)
@@ -404,11 +404,11 @@ function dgsTestPluginRuntime()
 
     local pass = true
 
-    -- ① 类型判定：内置插件 true，核心类型 false
+    -- ① Type detection: built-in plugins true, core types false
     pass = check("dgsCircle is plugin", dgsIsPluginType("dgs-circle"), true) and pass
     pass = check("dgsButton not plugin", dgsIsPluginType("dgs-button"), false) and pass
 
-    -- ② 创建插件 → 自动登记进 dgsPluginTable
+    -- ② Create a plugin → auto-registers in dgsPluginTable
     local circle = dgsCircle(nil, 300, 300, 100, 100, tocolor(200, 60, 60, 255), 0.5)
     local ptype = dgsGetPluginType(circle)
     pass = check("dgsGetPluginType", ptype, "dgs-circle") and pass
@@ -417,9 +417,9 @@ function dgsTestPluginRuntime()
     pass = check("registered in table",
         list and (table.find(list, circle) ~= nil) or false, true) and pass
 
-    -- ③ onDgsPluginCreate 广播。
-    -- MTA handler 的第一个参数是额外参数（sourceResource），事件源经全局变量
-    -- source 取回 —— 老版 manager.lua 正是这么消费的（function(theResource) + source）。
+    -- ③ onDgsPluginCreate broadcast.
+    -- MTA's handler receives the extra argument (sourceResource) first; the event source is recovered via
+    -- the global source — this is exactly how the old manager.lua consumed it (function(theResource) + source).
     local eventFired = false
     addEventHandler("onDgsPluginCreate", root, function(theResource)
         local inst = dgsResolveInstanceStrict(source)
@@ -428,7 +428,7 @@ function dgsTestPluginRuntime()
     local circle2 = dgsCircle(nil, 320, 320, 60, 60)
     pass = check("onDgsPluginCreate fired", eventFired, true) and pass
 
-    -- ④ 销毁 → 自动从注册表移除
+    -- ④ Destroy → automatically removed from the registry
     circle:destroy()
     pass = check("unregistered on destroy",
         dgsPluginTable[ptype] and (table.find(dgsPluginTable[ptype], circle) ~= nil) or false, false) and pass
@@ -439,9 +439,9 @@ end
 
 addCommandHandler("dgsplugin", dgsTestPluginRuntime)
 
--- /dgsdynshader —— dynamicShader 移植验证。
--- 只对账 generate() 输出的 HLSL 源码字符串（最可观察、不依赖 dxCreateShader
--- 编译是否成功），并验证 findNest 版 getTechniqueID / removeTechnique 语义。
+-- /dgsdynshader — dynamicShader port verification.
+-- Only reconciles the HLSL source string emitted by generate() (the most observable, not depending on whether dxCreateShader
+-- compilation succeeds), and verifies findNest-style getTechniqueID / removeTechnique semantics.
 function dgsTestDynamicShader()
     local function check(label, got, want)
         local pass = (got == want)
@@ -452,16 +452,16 @@ function dgsTestDynamicShader()
 
     local pass = true
 
-    -- ① 类型判定
+    -- ① Type detection
     pass = check("dgsIsPluginType", dgsIsPluginType("dgs-dynamicshader"), true) and pass
 
-    -- ② 创建 + 自动登记进 dgsPluginTable
+    -- ② Create + auto-register in dgsPluginTable
     local ds = dgsDynamicShader()
     pass = check("dgsGetPluginType", dgsGetPluginType(ds), "dgs-dynamicshader") and pass
     pass = check("registered in table",
         table.find(dgsPluginTable["dgs-dynamicshader"] or {}, ds) ~= nil, true) and pass
 
-    -- ③ 修改 API 应反映进 generate 输出
+    -- ③ Modification APIs should be reflected in generate output
     ds:setMacro("MASK_COUNT", "2")
     pass = check("addTechnique returns 1", ds:addTechnique("texMaskTech"), 1) and pass
     pass = check("addPassToTechnique returns 1", ds:addPassToTechnique(1), 1) and pass
@@ -478,10 +478,10 @@ function dgsTestDynamicShader()
     pass = check("gen function", src:find("PSInput texMask(PSInput PS)", 1, true) ~= nil, true) and pass
     pass = check("gen main call", src:find("PS = texMask(PS)", 1, true) ~= nil, true) and pass
 
-    -- ④ getTechniqueID 走 findNest（按 v.name 查）
+    -- ④ getTechniqueID uses findNest (looks up by v.name)
     pass = check("getTechniqueID", ds:getTechniqueID("texMaskTech"), 1) and pass
 
-    -- ⑤ removeTechnique 成功返回 true 且真删
+    -- ⑤ removeTechnique returns true on success and actually removes
     pass = check("removeTechnique", ds:removeTechnique("texMaskTech"), true) and pass
     pass = check("getTechniqueID after rm", ds:getTechniqueID("texMaskTech"), nil) and pass
 
@@ -491,9 +491,9 @@ end
 
 addCommandHandler("dgsdynshader", dgsTestDynamicShader)
 
--- /dgssvg —— SVG 移植验证。
--- svg 是 MTA 原生 element（非 DGS class），验证类型回退 + drawer 注册 +
--- 节点创建/属性设置 + util 往返。避免 pairs 顺序依赖，用 find 判定。
+-- /dgssvg — SVG port verification.
+-- svg is an MTA native element (not a DGS class); verify type fallback + drawer registration +
+-- node creation/property setting + util round-trip. Avoid pairs order dependence; use find to decide.
 function dgsTestSVG()
     local function check(label, got, want)
         local pass = (got == want)
@@ -504,23 +504,23 @@ function dgsTestSVG()
 
     local pass = true
 
-    -- ① 创建 + 类型回退 + drawer 注册
+    -- ① Create + type fallback + drawer registration
     local svg = dgsCreateSVG(100, 100)
     pass = check("dgsTypeOf svg", dgsTypeOf(svg), "svg") and pass
     pass = check("dgsGetPluginType svg", dgsGetPluginType(svg), "svg") and pass
     pass = check("drawer registered", dgsGetCustomTextureDrawer("svg") ~= nil, true) and pass
 
-    -- ② document 节点
+    -- ② document node
     local doc = dgsSVGGetDocument(svg)
     pass = check("document node name", xmlNodeGetName(doc), "svg") and pass
 
-    -- ③ 创建 rect + 设置/读取属性（svgSetColor 往返）
+    -- ③ Create rect + set/read properties (svgSetColor round-trip)
     local rect = dgsSVGCreateNode(doc, "rect", 0, 0, 50, 50)
     pass = check("create rect", xmlNodeGetName(rect), "rect") and pass
     pass = check("set fill attr", dgsSVGNodeSetAttribute(rect, "fill", 0xFF0000), true) and pass
     pass = check("get fill attr num", dgsSVGNodeGetAttribute(rect, "fill", "number"), 0xFF0000) and pass
 
-    -- ④ util 往返
+    -- ④ util round-trip
     pass = check("svgSetColor num", svgSetColor(0xFF0000), "#ff0000") and pass
     pass = check("svgGetColor num", svgGetColor("#00ff00", "number"), 0x00ff00) and pass
     pass = check("svgSetPoints", svgSetPoints(0, 0, 10, 20), "0,0 10,20") and pass
@@ -537,8 +537,8 @@ end
 
 addCommandHandler("dgssvg", dgsTestSVG)
 
--- /dgseffect3d —— effect3D 移植验证（降级版：shader 创建 + 状态层 + apply/remove 语义）。
--- 渲染效果依赖 scrollpane filter 底层（尚未构建），此处只对账可观察的 API 行为。
+-- /dgseffect3d — effect3D port verification (degraded version: shader creation + state layer + apply/remove semantics).
+-- The render effect depends on the scrollpane filter underpinnings (not built yet); only observable API behavior is reconciled here.
 function dgsTestEffect3D()
     local function check(label, got, want)
         local pass = (got == want)
@@ -549,33 +549,33 @@ function dgsTestEffect3D()
 
     local pass = true
 
-    -- ① 创建 shader（effect3d 是原生 shader element，非 DGS class）
+    -- ① Create shader (effect3d is a native shader element, not a DGS class)
     local e3d = dgsCreateEffect3D()
     pass = check("create returns shader", isElement(e3d), true) and pass
     pass = check("dgsTypeOf shader", dgsTypeOf(e3d), "shader") and pass
 
-    -- ② rotFactor 默认 2，往返 5
+    -- ② rotFactor defaults to 2, round-trip 5
     pass = check("default rotFactor", dgsEffect3DGetRotationFactor(e3d), 2) and pass
     pass = check("set rotFactor", dgsEffect3DSetRotationFactor(e3d, 5), true) and pass
     pass = check("get rotFactor", dgsEffect3DGetRotationFactor(e3d), 5) and pass
 
-    -- ③ alwaysEnable 默认 false，往返 true
+    -- ③ alwaysEnable defaults to false, round-trip true
     pass = check("default alwaysEnable", dgsEffect3DGetAlwaysEnabled(e3d), false) and pass
     pass = check("set alwaysEnable", dgsEffect3DSetAlwaysEnabled(e3d, true), true) and pass
     pass = check("get alwaysEnable", dgsEffect3DGetAlwaysEnabled(e3d), true) and pass
 
-    -- ④ apply 到 scrollpane：filter 数据就位，filter[1] 是 shader
+    -- ④ apply to scrollpane: filter data in place, filter[1] is the shader
     local sp = dgsScrollPane(nil, 0, 0, 200, 200)
     pass = check("apply", dgsEffect3DApplyToScrollPane(e3d, sp), true) and pass
     local f = sp.dt.filter
     pass = check("filter set", f ~= nil and f[1] == e3d, true) and pass
     pass = check("renderEventCall", sp.dt.renderEventCall, true) and pass
 
-    -- ⑤ remove 走 shader 路径
+    -- ⑤ remove takes the shader path
     pass = check("remove via shader", dgsEffect3DRemoveFromScrollPane(e3d), true) and pass
     pass = check("filter cleared", sp.dt.filter, nil) and pass
 
-    -- ⑥ 重新 apply 后走 scrollpane 路径移除
+    -- ⑥ Re-apply then remove through the scrollpane path
     dgsEffect3DApplyToScrollPane(e3d, sp)
     pass = check("remove via pane", dgsEffect3DRemoveFromScrollPane(sp), true) and pass
     pass = check("filter cleared again", sp.dt.filter, nil) and pass
@@ -587,9 +587,9 @@ end
 
 addCommandHandler("dgseffect3d", dgsTestEffect3D)
 
--- /dgsremoteimage —— remoteImage 移植验证（函数式 shader 插件）。
--- fetchRemote 下载是异步且依赖网络，此处只对账确定性的 API 行为（状态流转 +
--- abort/destroy 语义），不等待下载回调结果。
+-- /dgsremoteimage — remoteImage port verification (functional shader plugin).
+-- fetchRemote download is asynchronous and network-dependent; here only deterministic API behavior is reconciled (state flow +
+-- abort/destroy semantics), without waiting for the download callback result.
 function dgsTestRemoteImage()
     local function check(label, got, want)
         local pass = (got == want)
@@ -600,12 +600,12 @@ function dgsTestRemoteImage()
 
     local pass = true
 
-    -- ① 创建 shader（不传 website，不自动请求）
+    -- ① Create shader (no website passed, no automatic request)
     local ri = dgsCreateRemoteImage()
     pass = check("create returns shader", isElement(ri), true) and pass
     pass = check("dgsTypeOf shader", dgsTypeOf(ri), "shader") and pass
 
-    -- ② 默认状态
+    -- ② Default state
     pass = check("default loadState", dgsGetRemoteImageLoadState(ri), 0) and pass
     pass = check("getTexture placeholder", isElement(dgsRemoteImageGetTexture(ri)), true) and pass
 
@@ -613,18 +613,18 @@ function dgsTestRemoteImage()
     dgsRemoteImageRequest(ri, "http://example.com/remote.png")
     pass = check("loadState after request", dgsGetRemoteImageLoadState(ri), 1) and pass
 
-    -- ④ 正在 loading 时再次 request（无 forceReload）返回 false
+    -- ④ Request again while loading (without forceReload) returns false
     pass = check("request while loading", dgsRemoteImageRequest(ri, "http://example.com/2.png"), false) and pass
 
-    -- ⑤ forceReload 重新请求
+    -- ⑤ forceReload requests again
     dgsRemoteImageRequest(ri, "http://example.com/3.png", true)
     pass = check("loadState after forceReload", dgsGetRemoteImageLoadState(ri), 1) and pass
 
-    -- ⑥ abort 不报错（返回值 true 或 nil，取决于 fetchRemote 是否已回 handler）
+    -- ⑥ abort does not error (returns true or nil, depending on whether fetchRemote has called the handler)
     local ok = pcall(dgsRemoteImageAbort, ri)
     pass = check("abort no error", ok, true) and pass
 
-    -- ⑦ destroy 触发 onClientElementDestroy 清理（占位纹理不销毁，不报错）
+    -- ⑦ destroy triggers onClientElementDestroy cleanup (placeholder texture is not destroyed, no error)
     local ok2 = pcall(destroyElement, ri)
     pass = check("destroy no error", ok2, true) and pass
 
@@ -633,10 +633,10 @@ end
 
 addCommandHandler("dgsremoteimage", dgsTestRemoteImage)
 
--- /dgsqrcode —— QRCode 移植验证（函数式 texture 插件，本地生成）。
--- dgsQrEncode 是纯 Lua 本地生成，同步返回，无网络依赖。此处验证：
---   ① 生成器的 QR 结构不变量（finder/定时图案，不受版本与掩码影响）
---   ② dgsRequestQRCode 的 texture API + 本地同步 loaded=true
+-- /dgsqrcode — QRCode port verification (functional texture plugin, generated locally).
+-- dgsQrEncode generates locally in pure Lua and returns synchronously with no network dependency. Verify here:
+--   ① generator QR structure invariants (finder/timing patterns, unaffected by version or mask)
+--   ② dgsRequestQRCode texture API + local synchronous loaded=true
 function dgsTestQRCode()
     local function check(label, got, want)
         local pass = (got == want)
@@ -647,30 +647,30 @@ function dgsTestQRCode()
 
     local pass = true
 
-    -- ① dgsQrEncode 结构不变量
+    -- ① dgsQrEncode structure invariants
     local qr = dgsQrEncode("hello world")
     pass = check("encode returns table", type(qr) == "table", true) and pass
     if qr then
         pass = check("size >= 21", qr.size >= 21, true) and pass
         pass = check("size-17 是 4 的倍数", (qr.size - 17) % 4 == 0, true) and pass
-        -- 左上角 finder 图案（7×7 同心方框，掩码不作用于此）
+        -- Top-left finder pattern (7×7 concentric squares, masks do not apply here)
         pass = check("finder (0,0) dark", dgsQrGetModule(qr, 0, 0), true) and pass
         pass = check("finder (1,1) light", dgsQrGetModule(qr, 1, 1), false) and pass
         pass = check("finder (2,2) dark", dgsQrGetModule(qr, 2, 2), true) and pass
         pass = check("finder (3,3) dark", dgsQrGetModule(qr, 3, 3), true) and pass
         pass = check("finder (4,4) dark", dgsQrGetModule(qr, 4, 4), true) and pass
         pass = check("finder (6,6) dark", dgsQrGetModule(qr, 6, 6), true) and pass
-        -- 水平定时图案：y=6，x=8 起为 dark（x=7 是 finder 外沿 light）
+        -- Horizontal timing pattern: y=6, dark from x=8 (x=7 is the light outer edge of the finder)
         pass = check("timing (8,6) dark", dgsQrGetModule(qr, 8, 6), true) and pass
     end
 
-    -- ② dgsRequestQRCode API（本地同步生成，loaded 恒 true）
+    -- ② dgsRequestQRCode API (locally generated synchronously, loaded is always true)
     local tex = dgsRequestQRCode("https://wiki.multitheftauto.com")
     pass = check("create returns texture", isElement(tex), true) and pass
     pass = check("dgsTypeOf texture", dgsTypeOf(tex), "texture") and pass
     pass = check("loaded = true（本地同步）", dgsGetQRCodeLoaded(tex), true) and pass
 
-    -- ③ 销毁不报错
+    -- ③ Destruction does not error
     local ok = pcall(destroyElement, tex)
     pass = check("destroy no error", ok, true) and pass
 
@@ -679,8 +679,8 @@ end
 
 addCommandHandler("dgsqrcode", dgsTestQRCode)
 
--- /dgscursor —— customCursor 移植验证（降级版：全局 CursorData 状态 + set/get API）。
--- 渲染 + hover 切换依赖 styleManager/MouseData（缺失），此处只对账状态层。
+-- /dgscursor — customCursor port verification (degraded version: global CursorData state + set/get API).
+-- Rendering + hover switching depend on styleManager/MouseData (missing); only the state layer is reconciled here.
 function dgsTestCustomCursor()
     local function check(label, got, want)
         local pass = (got == want)
@@ -691,27 +691,27 @@ function dgsTestCustomCursor()
 
     local pass = true
 
-    -- ① 默认状态
+    -- ① Default state
     pass = check("default size", dgsGetCustomCursorSize(), 18) and pass
     pass = check("default enabled", dgsGetCustomCursorEnabled(), false) and pass
     pass = check("default color", dgsGetCustomCursorColor(), tocolor(255, 255, 255, 255)) and pass
     pass = check("default type", dgsGetCustomCursorType(), "arrow") and pass
 
-    -- ② size 往返
+    -- ② size round-trip
     pass = check("set size", dgsSetCustomCursorSize(24), true) and pass
     pass = check("get size", dgsGetCustomCursorSize(), 24) and pass
 
-    -- ③ enabled 往返
+    -- ③ enabled round-trip
     pass = check("set enabled", dgsSetCustomCursorEnabled(true), true) and pass
     pass = check("get enabled", dgsGetCustomCursorEnabled(), true) and pass
     dgsSetCustomCursorEnabled(false)
     pass = check("get enabled off", dgsGetCustomCursorEnabled(), false) and pass
 
-    -- ④ color 往返
+    -- ④ color round-trip
     pass = check("set color", dgsSetCustomCursorColor(tocolor(255, 0, 0, 255)), true) and pass
     pass = check("get color", dgsGetCustomCursorColor(), tocolor(255, 0, 0, 255)) and pass
 
-    -- ⑤ image 往返
+    -- ⑤ image round-trip
     pass = check("get image none", dgsGetCustomCursorImage("arrow"), false) and pass
     local tex = dxCreateTexture(8, 8)
     pass = check("set image", dgsSetCustomCursorImage("arrow", tex), true) and pass
@@ -720,13 +720,13 @@ function dgsTestCustomCursor()
     pass = check("get image cleared", dgsGetCustomCursorImage("arrow"), false) and pass
     destroyElement(tex)
 
-    -- ⑥ 降级路径 + 类型校验
+    -- ⑥ Fallback path + type validation
     pass = check("load style cursors", dgsSetCustomCursorImage(), true) and pass
     pass = check("arrow cursor loaded", dgsGetCustomCursorImage("arrow") ~= false, true) and pass
     local ok = pcall(dgsSetCustomCursorImage, "invalid_type", tex)
     pass = check("invalid type errors", ok, false) and pass
 
-    -- 恢复默认
+    -- Restore defaults
     dgsSetCustomCursorSize(18)
     dgsSetCustomCursorColor(tocolor(255, 255, 255, 255))
 
@@ -735,18 +735,18 @@ end
 
 addCommandHandler("dgscursor", dgsTestCustomCursor)
 
--- /dgslabelblur —— LabelBlurEffect 兼容插件验证。
--- 兼容层返回的是 DGS3 风格的 MTA 元素（dgs-dxblurbox / dgs-dxcustomrenderer），
--- 不是 DGS4 实例表，所以这里统一走公开入口，不再断言 .dt/.parent/.dt.sourceTexture：
---   · 返回的 blurbox：用 isElement 和 dgsGetPluginType 核对
---   · 插件写到 label 上的 blurBox / blurEffect：用 compat 的 dgsGetProperty 读取
---     （dgsSetData 把它们存进 label 的 props，不是 label 声明的属性）
---   · 模糊源：dgsCustomRendererGetRenderTarget + dgsBlurBoxGetTexture
---   · 渲染注入：label:getCustomPreRender()
--- 验证：① 创建成功，preRender 已装到 label 上
---      ② 手动执行 preRender 不报错，贴图/分辨率跟 customRenderer 对得上（含缩放后重绑）
---      ③ 非法 label 参数会报错
---      ④ label 销毁后 blurbox 和 customRenderer 自动销毁
+-- /dgslabelblur — LabelBlurEffect compatibility plugin verification.
+-- The compatibility layer returns DGS3-style MTA elements (dgs-dxblurbox / dgs-dxcustomrenderer),
+-- not DGS4 instance tables, so this uses public entry points and no longer asserts .dt/.parent/.dt.sourceTexture:
+--   · returned blurbox: checked with isElement and dgsGetPluginType
+--   · blurBox / blurEffect written to the label by the plugin: read with compat's dgsGetProperty
+--     (dgsSetData stores them in the label's props, not in label-declared properties)
+--   · blur source: dgsCustomRendererGetRenderTarget + dgsBlurBoxGetTexture
+--   · render injection: label:getCustomPreRender()
+-- Verify: ① creation succeeds, preRender installed on the label
+--      ② running preRender manually does not error; texture/resolution match customRenderer (including rebinding after scaling)
+--      ③ invalid label arguments error
+--      ④ after the label is destroyed, blurbox and customRenderer are destroyed automatically
 function dgsTestLabelBlurEffect()
     local function check(label, got, want)
         local pass = (got == want)
@@ -757,7 +757,7 @@ function dgsTestLabelBlurEffect()
 
     local pass = true
 
-    -- ① 创建 label + blur 效果
+    -- ① Create label + blur effect
     local label = dgsLabel(nil, 100, 100, 300, 60, "模糊文本效果", tocolor(255, 255, 255, 255))
     pass = check("label created", dgsTypeOf(label), "dgs-label") and pass
 
@@ -775,7 +775,7 @@ function dgsTestLabelBlurEffect()
     local preRender = label:getCustomPreRender()
     pass = check("preRender installed", type(preRender) == "function", true) and pass
 
-    -- ② 手动触发一次 preRender（模拟渲染帧），核对模糊源已绑到 customRenderer 的 RT
+    -- ② Manually trigger preRender once (simulate a render frame); verify the blur source is bound to the customRenderer's RT
     label:update()
     local x, y = label:getAbsPosition()
     local w, h = label:getAbsSize()
@@ -791,7 +791,7 @@ function dgsTestLabelBlurEffect()
     local bbW, bbH = dgsBlurBoxGetResolution(blurbox)
     pass = check("blurbox/RT sizes match", bbW == rtW and bbH == rtH, true) and pass
 
-    -- 尺寸变化后 preRender 应重建 RT 并把新贴图重新绑给 blurbox
+    -- After a size change, preRender should rebuild the RT and rebind the new texture to blurbox
     dgsSetSize(label, 240, 80, false)
     local nw, nh = dgsGetSize(label)
     local okResize = pcall(preRender, x, y, nw, nh, label)
@@ -802,13 +802,13 @@ function dgsTestLabelBlurEffect()
     local nbbW, nbbH = dgsBlurBoxGetResolution(blurbox)
     pass = check("blurbox size follows label", nbbW == nw and nbbH == nh, true) and pass
 
-    -- ③ 参数类型校验
+    -- ③ Argument type validation
     local okBad = pcall(dgsCreateBlurTextEffect, "not-a-label", 0, 0, 5, 1.0, 1.0)
     pass = check("invalid label errors", okBad, false) and pass
     local okNil = pcall(dgsCreateBlurTextEffect, nil, 0, 0, 5, 1.0, 1.0)
     pass = check("nil label errors", okNil, false) and pass
 
-    -- ④ 销毁 label → blurbox / customRenderer 自动销毁
+    -- ④ Destroy label → blurbox / customRenderer destroyed automatically
     label:destroy()
     pass = check("label destroyed", label:isValid(), false) and pass
     pass = check("blurbox auto-destroyed", isElement(blurbox), false) and pass
@@ -829,7 +829,7 @@ function dgsTestObjPrevSupport()
 
     local pass = true
 
-    -- ① 导出函数存在（6 个对外 API）
+    -- ① Exported functions exist (6 public APIs)
     pass = check("dgsLocateObjectPreviewResource", type(dgsLocateObjectPreviewResource), "function") and pass
     pass = check("dgsCreateObjectPreviewHandle", type(dgsCreateObjectPreviewHandle), "function") and pass
     pass = check("dgsObjectPreviewGetHandleByID", type(dgsObjectPreviewGetHandleByID), "function") and pass
@@ -837,18 +837,18 @@ function dgsTestObjPrevSupport()
     pass = check("dgsRemoveObjectPreviewFromImage", type(dgsRemoveObjectPreviewFromImage), "function") and pass
     pass = check("dgsConfigureObjectPreview", type(dgsConfigureObjectPreview), "function") and pass
 
-    -- ② 类型已登记为插件类型
+    -- ② Type is registered as a plugin type
     pass = check("dgsIsPluginType handle", dgsIsPluginType("dgs-dxobjectpreviewhandle"), true) and pass
 
-    -- ③ 对不存在的 ID 返回 false
+    -- ③ Returns false for a nonexistent ID
     pass = check("getHandleByID missing", dgsObjectPreviewGetHandleByID("nope"), false) and pass
 
-    -- ④ configure 返回含 renID 的注入代码字符串
+    -- ④ configure returns an injection code string containing renID
     local cfg = dgsConfigureObjectPreview()
     pass = check("configure returns string", type(cfg), "string") and pass
     pass = check("configure contains renID", cfg:find("renID") ~= nil, true) and pass
 
-    -- ⑤ locate 不存在的资源应报错
+    -- ⑤ locate on a nonexistent resource should error
     local okBad = pcall(dgsLocateObjectPreviewResource, "definitely_not_a_resource")
     pass = check("locate missing errors", okBad, false) and pass
 
@@ -867,7 +867,7 @@ function dgsTestCmd()
 
     local pass = true
 
-    -- ① 导出函数存在（10 个对外 API）
+    -- ① Exported functions exist (10 public APIs)
     pass = check("dgsCreateCmd", type(dgsCreateCmd), "function") and pass
     pass = check("dgsCmdAddCommandHandler", type(dgsCmdAddCommandHandler), "function") and pass
     pass = check("dgsCmdRemoveCommandHandler", type(dgsCmdRemoveCommandHandler), "function") and pass
@@ -879,44 +879,44 @@ function dgsTestCmd()
     pass = check("receiveCmdEditInput", type(receiveCmdEditInput), "function") and pass
     pass = check("executeCmdCommand", type(executeCmdCommand), "function") and pass
 
-    -- ② 类型已登记为插件类型
+    -- ② Type is registered as a plugin type
     pass = check("dgsIsPluginType type", dgsIsPluginType("dgs-cmd"), true) and pass
 
-    -- ③ 创建 cmd（memo 实例，asPlugin 标记）
+    -- ③ Create cmd (memo instance, asPlugin marker)
     local cmdElement = dgsCreateCmd(0, 0, 400, 300, false, nil)
     pass = check("create returns element", isElement(cmdElement), true) and pass
     local cmd = dgsResolveInstanceStrict(cmdElement)
     pass = check("create returns instance", dgsGetPluginType(cmd), "dgs-cmd") and pass
     pass = check("dgsTypeOf instance memo", dgsTypeOf(cmd), "dgs-memo") and pass
 
-    -- ④ edit 挂在 memo 底部
+    -- ④ edit is attached at the bottom of the memo
     local edit = dgsCmdGetEdit(cmd)
     pass = check("dgsCmdGetEdit returns element", isElement(edit), true) and pass
     pass = check("dgsCmdGetEdit returns edit", dgsTypeOf(dgsResolveInstanceStrict(edit)), "dgs-edit") and pass
 
-    -- ⑤ 注册 + 执行命令，验证输出写入 memo
+    -- ⑤ Register + execute a command, verify output is written into the memo
     dgsCmdAddCommandHandler(cmd, "selftest", function(c)
         outputCmdMessage(c, "SELFTEST_OK")
     end)
     executeCmdCommand(cmd, "selftest")
     pass = check("output written to memo", cmd:getText():find("SELFTEST_OK") ~= nil, true) and pass
 
-    -- ⑥ 未知命令不崩溃（enableCommandInfo 打印 Could't Find）
+    -- ⑥ Unknown command does not crash (enableCommandInfo prints Could't Find)
     local okUnknown = pcall(executeCmdCommand, cmd, "definitely_unknown_cmd")
     pass = check("unknown command safe", okUnknown, true) and pass
 
-    -- ⑦ 移除命令处理器（3 参版，不碰全局表）
+    -- ⑦ Remove command handler (3-arg version, does not touch the global table)
     local rmOk = pcall(dgsCmdRemoveCommandHandler, cmd, "selftest", function() end)
     pass = check("remove handler safe", rmOk, true) and pass
 
-    -- ⑧ 白名单：未注册规则返回 false，预装/基础白名单为真（此处空表）
+    -- ⑧ Whitelist: unregistered rules return false, preinstalled/base whitelist is true (empty table here)
     pass = check("whitelist empty false", dgsCmdIsInWhiteList(cmd, "random_rule"), false) and pass
 
-    -- ⑨ 清空文本
+    -- ⑨ Clear text
     dgsCmdClearText(cmd)
     pass = check("clear text", cmd:getText(), "") and pass
 
-    -- ⑩ 销毁
+    -- ⑩ Destroy
     cmd:destroy()
 
     outputDebugString("[DGS4] Cmd 测试: " .. (pass and "全部通过" or "有失败项"), 3)
@@ -934,7 +934,7 @@ function dgsTestGIF()
 
     local pass = true
 
-    -- ① 导出函数存在（15 个对外 API）
+    -- ① Exported functions exist (15 public APIs)
     pass = check("dgsCreateGIF", type(dgsCreateGIF), "function") and pass
     pass = check("dgsGIFDecode", type(dgsGIFDecode), "function") and pass
     pass = check("dgsGIFGetSize", type(dgsGIFGetSize), "function") and pass
@@ -951,10 +951,10 @@ function dgsTestGIF()
     pass = check("dgsGIFGetFrameID", type(dgsGIFGetFrameID), "function") and pass
     pass = check("dgsGIFCalculateCurrentFrameID", type(dgsGIFCalculateCurrentFrameID), "function") and pass
 
-    -- ② 类型已登记为插件类型
+    -- ② Type is registered as a plugin type
     pass = check("dgsIsPluginType type", dgsIsPluginType("dgs-gif"), true) and pass
 
-    -- ③ 1x1 标准透明 GIF 二进制（43 字节），同步解析
+    -- ③ 1x1 standard transparent GIF binary (43 bytes), parsed synchronously
     local gifBytes = {
         0x47,0x49,0x46,0x38,0x39,0x61,  -- "GIF89a"
         0x01,0x00,0x01,0x00,              -- width=1, height=1 (LE16)
@@ -973,7 +973,7 @@ function dgsTestGIF()
     pass = check("decode frame count", #framesMeta, 1) and pass
     pass = check("decode delay count", #delays, 1) and pass
 
-    -- ④ 创建 GIF 实例
+    -- ④ Create GIF instance
     local gif = dgsCreateGIF(gifData, true)
     pass = check("create returns instance", dgsGetPluginType(gif), "dgs-gif") and pass
     pass = check("dgsTypeOf instance", dgsTypeOf(gif), "dgs-gif") and pass
@@ -981,7 +981,7 @@ function dgsTestGIF()
     pass = check("getSize", sw .. "x" .. sh, "1x1") and pass
     pass = check("getImageCount", dgsGIFGetImageCount(gif), 1) and pass
 
-    -- ⑤ 播放状态逻辑
+    -- ⑤ Playback state logic
     pass = check("getPlaying initial", dgsGIFGetPlaying(gif), false) and pass
     pass = check("getLooped initial", dgsGIFGetLooped(gif), true) and pass
     pass = check("play returns true", dgsGIFPlay(gif), true) and pass
@@ -990,22 +990,22 @@ function dgsTestGIF()
     pass = check("stop returns true", dgsGIFStop(gif), true) and pass
     pass = check("getPlaying after stop", dgsGIFGetPlaying(gif), false) and pass
 
-    -- ⑥ 设置器
+    -- ⑥ Setters
     pass = check("setSpeed returns true", dgsGIFSetSpeed(gif, 2), true) and pass
     pass = check("getSpeed", dgsGIFGetSpeed(gif), 2) and pass
     pass = check("setLooped returns true", dgsGIFSetLooped(gif, false), true) and pass
     pass = check("getLooped after set", dgsGIFGetLooped(gif), false) and pass
     pass = check("setFrameID returns true", dgsGIFSetFrameID(gif, 1), true) and pass
 
-    -- ⑦ 获取图像表（入队解码，不阻塞）
+    -- ⑦ Get image table (queues decoding, non-blocking)
     local images = dgsGIFGetImages(gif)
     pass = check("getImages returns table", type(images), "table") and pass
 
-    -- ⑧ 错误处理
+    -- ⑧ Error handling
     pass = check("decode bad input errors", pcall(dgsGIFDecode, "not a gif"), false) and pass
     pass = check("create bad type errors", pcall(dgsCreateGIF, 123), false) and pass
 
-    -- ⑨ 销毁
+    -- ⑨ Destroy
     gif:destroy()
 
     outputDebugString("[DGS4] GIF 测试: " .. (pass and "全部通过" or "有失败项"), 3)
@@ -1013,7 +1013,7 @@ end
 
 addCommandHandler("dgsgif", dgsTestGIF)
 
--- ==================== 帮助信息 ====================
+-- ==================== Help information ====================
 
 function dgsTestShowHelp()
     local help = [[
@@ -1035,7 +1035,7 @@ end
 
 addCommandHandler("dgstesthelp", dgsTestShowHelp)
 
--- ==================== 自动启动消息 ====================
+-- ==================== Auto-start message ====================
 
 addEventHandler("onClientResourceStart", resourceRoot, function()
     outputChatBox("[DGS4] Version 4.0 (Phase 1 - Core Basics)")

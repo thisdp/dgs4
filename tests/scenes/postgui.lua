@@ -1,4 +1,4 @@
--- 全局 postGUI：元素自己没设时跟着全局；自己设过的不受影响；画进画布时仍然不 post
+-- Global postGUI: elements follow the global when they have not set their own; ones that have set their own are unaffected; drawing into a canvas is still not postGUI
 local texture = dxCreateTexture(4, 4)
 local unset = dgsCreateImage(100, 100, 37, 41, texture, false)
 local forcedFalse = dgsCreateImage(200, 100, 43, 47, texture, false)
@@ -7,7 +7,7 @@ local forcedTrue = dgsCreateImage(300, 100, 53, 59, texture, false)
 dgsSetPostGUI(forcedTrue, true)
 local cleared = dgsCreateImage(400, 100, 61, 67, texture, false)
 dgsSetPostGUI(cleared, false)
-dgsSetPostGUI(cleared, nil)     -- 清掉自己的设置，回到跟随全局
+dgsSetPostGUI(cleared, nil)     -- Clear own setting to go back to following global
 
 local pane = dgsCreateScalePane(600, 100, 400, 300, false, nil, 800, 600)
 local inCanvas = dgsCreateImage(10, 10, 33, 33, texture, false, pane)
@@ -41,7 +41,7 @@ state("global false")
 dgsSetRenderSetting("postGUI", true)
 state("global true again")
 
--- 画进缩放面板画布的内容，即使自己设了 postGUI，也不能按 postGUI 画
+-- Content drawn into a scale pane canvas must not be drawn as postGUI even if it sets postGUI itself
 local targetOps, targetPost, canvasImage, canvasImagePost = 0, 0, 0, 0
 for _, o in ipairs(Sim.ops) do
     if o.target and o.target ~= 0 then

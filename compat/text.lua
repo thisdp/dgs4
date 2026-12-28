@@ -1,10 +1,10 @@
 --[[
 ================================================================================
-兼容 DGS 3：输入框、文本框、滚动条
+DGS 3 compatibility: edit boxes, memo boxes, scrollbars
 ================================================================================
 
-DGS 3 的位置都写成（第几个字，第几行），DGS 4 是（第几行，第几个字），在这里对调。
-没写在这里的（SetMasked、SetPlaceHolder……）由 create.lua 直接接到同名方法上。
+DGS 3 positions are written as (character, line); DGS 4 uses (line, character), so they are swapped here.
+Anything not listed here (SetMasked, SetPlaceHolder, ...) is wired by create.lua straight to the method of the same name.
 ]]
 
 local need = dgsNeedElement
@@ -15,7 +15,7 @@ local function number(value, name, argument)
     return value
 end
 
--- ==================== 输入框 ====================
+-- ==================== Edit boxes ====================
 
 function dgsEditMoveCaret(edit, offset, select)
     local self = need(edit, "dgsEditMoveCaret", 1, EDIT)
@@ -56,7 +56,7 @@ end
 function dgsEditSetUnderlined(edit, state) return dgsSetProperty(need(edit, "dgsEditSetUnderlined", 1, EDIT), "underline", state and true or false) end
 function dgsEditGetUnderlined(edit) return need(edit, "dgsEditGetUnderlined", 1, EDIT).dt.underline or false end
 
--- autoComplete 的格式见 dgsEdit.lua
+-- autoComplete's format is in dgsEdit.lua
 function dgsEditAddAutoComplete(edit, word, sensitive, advanced)
     local self = need(edit, "dgsEditAddAutoComplete", 1, EDIT)
     local list = self.dt.autoComplete
@@ -101,7 +101,7 @@ function dgsEditAutoCompleteAddParameterFunction(name, code)
 end
 function dgsEditAutoCompleteRemoveParameterFunction(name) gAutoCompleteParameters[name] = nil return true end
 
--- 声音文件的路径按调用的那个资源算
+-- The sound file path is resolved relative to the resource that made the call
 local function typingSound(prefix, typeName)
     _G[prefix .. "SetTypingSound"] = function(handle, path, volume)
         local self = need(handle, prefix .. "SetTypingSound", 1, typeName)
@@ -113,7 +113,7 @@ end
 typingSound("dgsEdit", EDIT)
 typingSound("dgsMemo", MEMO)
 
--- ==================== 文本框 ====================
+-- ==================== Memo boxes ====================
 
 function dgsMemoSetCaretPosition(memo, index, line, select, noChangeLine)
     local self = need(memo, "dgsMemoSetCaretPosition", 1, MEMO)
@@ -124,7 +124,7 @@ function dgsMemoSetCaretPosition(memo, index, line, select, noChangeLine)
         local _, length = self:clampPosition(targetLine, 0x3FFFFFFF)
         targetIndex = length
     end
-    -- 旧版 index 超出这一行时会进到下一行；noChangeLine 为 true 时留在这一行
+    -- In the old version, an index past this line moves to the next line; with noChangeLine true it stays on this line
     if noChangeLine then return self:moveCaretTo(targetLine, targetIndex, select) end
     local l, c = self:seek(targetLine, 0, targetIndex)
     return self:moveCaretTo(l, c, select)
@@ -153,7 +153,7 @@ function dgsMemoMoveCaret(memo, indexOffset, lineOffset, select, noChangeLine)
     return true
 end
 
--- 从（第几个字，第几行）算起，字数超出这一行就进到别的行；transformLine 为 false 时留在这一行
+-- Starting from (character, line), text past this line moves to another line; with transformLine false it stays on this line
 function dgsMemoSeekPosition(memo, index, line, transformLine)
     local self = need(memo, "dgsMemoSeekPosition", 1, MEMO)
     dgsSyncTextInput(self)
@@ -181,7 +181,7 @@ function dgsMemoInsertText(memo, index, line, text, keepCaret)
     local self = need(memo, "dgsMemoInsertText", 1, MEMO)
     line, index = number(line, "dgsMemoInsertText", 3), number(index, "dgsMemoInsertText", 2)
     local caretIndex, caretLine = dgsMemoGetCaretPosition(memo)
-    -- 插在光标后面时光标不动
+    -- Inserting after the cursor leaves the cursor unchanged
     return self:insertText(text, line, index, keepCaret or line > caretLine or line == caretLine and index > caretIndex)
 end
 
@@ -222,11 +222,11 @@ function dgsMemoSetWordWrapState(memo, state)
 end
 function dgsMemoGetWordWrapState(memo) return need(memo, "dgsMemoGetWordWrapState", 1, MEMO).dt.wordWrap end
 
--- ==================== 带滚动条的组件 ====================
+-- ==================== Components with scrollbars ====================
 
 for _, name in ipairs({ "ScrollPane", "ScalePane", "Memo", "GridList" }) do
     local prefix, typeName = "dgs" .. name, "dgs-dx" .. name:lower()
-    _G[prefix .. "GetScrollBar"] = function(handle)       -- 一张表：{ 竖的, 横的 }
+    _G[prefix .. "GetScrollBar"] = function(handle)       -- A table: { vertical, horizontal }
         local vertical, horizontal = need(handle, prefix .. "GetScrollBar", 1, typeName):getScrollBar()
         return { vertical.dt.element, horizontal.dt.element }
     end
@@ -244,7 +244,7 @@ for _, name in ipairs({ "ScrollPane", "ScalePane", "Memo", "GridList" }) do
     end
 end
 
--- ==================== 贴在表格里的元素 ====================
+-- ==================== Elements attached inside a table ====================
 
 function dgsAttachToGridList(element, gridlist, row, column)
     local child = need(element, "dgsAttachToGridList", 1)
@@ -262,12 +262,12 @@ end
 function dgsDetachFromGridList(element)
     local child = need(element, "dgsDetachFromGridList", 1)
     if not child.dt.cell then return false end
-    return child:setParent(child.parent)       -- 留在表格里，但不再跟着格子走
+    return child:setParent(child.parent)       -- Stay inside the table, but stop following the cell
 end
 
--- ==================== 文字占多大 ====================
+-- ==================== How much space text takes ====================
 
--- 组件自己的 getTextSize 是文字放大几倍，DGS 3 的这几个函数是文字画出来的宽和高
+-- A component's own getTextSize is the text scale factor; these DGS 3 functions are the width and height at which text is drawn
 for _, kind in ipairs({ "Label", "Button", "Window" }) do
     local name = "dgs" .. kind .. "GetTextSize"
     _G[name] = function(handle)

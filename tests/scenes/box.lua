@@ -1,0 +1,35 @@
+-- sim-viewport: 900 520
+-- Rounded corners, borders and gradients (dgs4 only)
+showCursor(true)
+local function set(element, properties) for name, value in pairs(properties) do note(name, dgsSetProperty(element, name, value) and "ok" or "failed") end return element end
+set(dgsCreateButton(20, 20, 160, 40, "8", false), {borderRadius = 8})
+set(dgsCreateButton(20, 75, 160, 40, "8px 20px", false), {borderRadius = "8px 20px", border = "2px solid gold"})
+set(dgsCreateButton(20, 130, 160, 40, "50%", false), {borderRadius = "50%", border = "3px solid #73E2C9", boxShadow = "0 6px 16px rgba(0,0,0,.7)"})
+set(dgsCreateButton(20, 185, 160, 40, "gradient", false), {backgroundImage = "linear-gradient(90deg, #ff512f, #dd2476)", borderRadius = 12})
+set(dgsCreateButton(20, 240, 160, 40, "square border", false), {border = "1px solid white"})
+set(dgsCreateWindow(200, 20, 200, 160, "Window", false), {borderRadius = 14, border = "1px solid rgba(255,255,255,.35)", boxShadow = "0 10px 24px rgba(0,0,0,.6)"})
+set(dgsCreateLabel(200, 195, 200, 40, "label with a box", false), {backgroundColor = "rgba(0,0,0,.5)", borderRadius = 10, alignment = {"center", "center"}})
+set(dgsCreateLabel(200, 245, 200, 40, "to bottom right", false), {backgroundImage = "linear-gradient(to bottom right, navy, teal 40%, gold)", borderRadius = {0, 20, 0, 20}, alignment = {"center", "center"}})
+set(dgsCreateEdit(420, 20, 220, 34, "edit", false), {borderRadius = 17, border = "1px solid #73E2C9"})
+local list = set(dgsCreateGridList(420, 65, 220, 170, false), {borderRadius = 12, border = "1px solid #888"})
+local column = dgsGridListAddColumn(list, "name", 0.9) for i = 1, 12 do dgsGridListAddRow(list, i, "row " .. i) end
+set(dgsCreateComboBox(420, 245, 220, 34, "combo", false), {borderRadius = 10})
+set(dgsCreateMemo(660, 20, 220, 90, "memo\nsecond line", false), {borderRadius = 12, backgroundColor = "#EEF4FF"})
+set(dgsCreateProgressBar(660, 125, 220, 24, false), {borderRadius = 12})
+local texture = dxCreateTexture(4, 4) dxSetTexturePixels(texture, string.rep(string.char(200, 120, 40, 255, 40, 120, 200, 255), 8) .. string.char(4, 0, 4, 0))
+set(dgsCreateImage(660, 165, 100, 100, texture, false), {borderRadius = "50%", border = "4px solid white"})
+local layout = set(dgsCreateLayout(20, 320, 380, 70, "row", false), {backgroundColor = "#1B2030", borderRadius = 16, padding = 10, gap = 10, border = "1px solid #445"})
+for i = 1, 3 do local b = dgsCreateButton(0, 0, 50, 50, "item " .. i, false, layout) dgsSetSize(b, "1fr", 50, false) set(b, {borderRadius = 8}) end
+local pane = set(dgsCreateScrollPane(420, 300, 220, 120, false), {backgroundColor = "#203040", borderRadius = 18})
+set(dgsCreateButton(10, 10, 180, 200, "tall", false, pane), {backgroundImage = "linear-gradient(gold, crimson)", borderRadius = 10})
+local fade = set(dgsCreateButton(660, 300, 220, 50, "alpha .4", false), {backgroundImage = "linear-gradient(45deg, white, black)", borderRadius = 10, border = "2px solid red"}) dgsSetAlpha(fade, 0.4)
+local plain = set(dgsCreateButton(660, 370, 220, 50, "back to normal", false), {borderRadius = 20, border = "2px solid red", backgroundImage = "linear-gradient(red, blue)"})
+Sim.step(3) set(plain, {borderRadius = 0, border = "none", backgroundImage = "none"})
+note("bad radius", dgsSetProperty(plain, "borderRadius", "round")) note("bad gradient", dgsSetProperty(plain, "backgroundImage", "linear-gradient(red)"))
+note("read", dgsGetProperty(fade, "borderRadius"), dgsGetProperty(fade, "borderWidth"), dgsGetProperty(list, "backgroundColor") == dgsGetProperty(list, "bgColor"))
+shot("all", 6)
+local x, y = dgsGetPosition(list, false, true) Sim.move(x + 40, y + 160) shot("hover", 4)
+dgsSetSize(list, 220, 120, false) dgsSetProperty(list, "borderRadius", 40) shot("resized", 4)
+-- equal rectangles share a shader; resizing must not disturb the others
+local row = {} for i = 1, 6 do row[i] = set(dgsCreateButton(20 + (i - 1) * 60, 430, 50, 40, i, false), {borderRadius = 10, border = "2px solid gold"}) end
+Sim.step(3) for size = 41, 60 do dgsSetSize(row[2], 50, size, false) Sim.step(1) end dgsSetSize(row[5], 50, 60, false) destroyElement(row[1]) shot("shared", 3)

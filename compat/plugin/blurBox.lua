@@ -1,11 +1,11 @@
 --[[
 ================================================================================
-兼容 DGS 3：模糊框（当图片用：把它后面的画面，或给定的贴图，模糊以后画出来）
+DGS 3 compatibility: blur box (used as an image: draws what is behind it, or a given texture, after blurring)
 ================================================================================
 ]]
 dgsRegisterPluginType("dgs-dxblurbox")
 
-local FACTOR = 1 / 2            -- 屏幕先缩小一半再模糊
+local FACTOR = 1 / 2            -- Scale the screen down to half first, then blur
 local screenW, screenH = guiGetScreenSize()
 local screenSource
 
@@ -14,8 +14,8 @@ local function check(box, name)
     return dgsElementData[box]
 end
 
--- 屏幕在每帧画界面之前取一次，所有模糊框共用；没有模糊框在画的时候不取。
--- updateScreenSource 为 true 的画之前再取一次，这样能把它下面的 dgs 界面也模糊进去
+-- The screen is captured once per frame before the UI is drawn and shared by all blur boxes; captured only when a blur box is being drawn.
+-- Those with updateScreenSource true capture again before drawing, so the DGS UI below them is blurred too
 local used, captured = false, false
 gBeforeRender[#gBeforeRender + 1] = function()
     captured = used and isElement(screenSource)
@@ -23,7 +23,7 @@ gBeforeRender[#gBeforeRender + 1] = function()
     used = false
 end
 
--- 每帧内容都不一样，所以画的时候才执行（dgsDrawCall）
+-- Content differs every frame, so run it at draw time (dgsDrawCall)
 local function draw(box, area)
     local data = dgsElementData[box]
     if not data or not isElement(data.bufferRTV) then return end

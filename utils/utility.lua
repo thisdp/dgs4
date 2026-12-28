@@ -1,15 +1,15 @@
 --[[
 ================================================================================
-DGS4 工具库
+DGS4 utility library
 ================================================================================
 
-此文件已重组织为模块化结构：
-  - utils/table.lua - 表操作工具
-  - utils/string.lua - 字符串和UTF8工具  
-  - utils/math.lua - 数学工具和变换
-  - utils/color.lua - 颜色和色彩空间转换工具
+This file has been reorganized into modules:
+  - utils/table.lua - table operation tools
+  - utils/string.lua - string and UTF8 tools
+  - utils/math.lua - math tools and transforms
+  - utils/color.lua - color and color space conversion tools
 
-这个文件保留为向后兼容和文档参考。
+This file is kept for backward compatibility and documentation reference.
 ]]
 
 
@@ -70,9 +70,9 @@ end
 initDGSBuiltInTex()
 
 -------Material Type
--- 可绘制素材类型。MTA 里 texture / render target / screen source 的 getElementType
--- 都返回 "texture"，只有 shader 返回 "shader"；svg 是 MTA 原生 "svg"。
--- 画布的类型名在有的地方是 "render-target-texture"，DGS3 的表里也有，一并认作贴图。
+-- Drawable asset types. In MTA, getElementType for a texture / render target / screen source
+-- all return "texture"; only shader returns "shader", and svg is MTA's native "svg".
+-- A canvas is sometimes named "render-target-texture"; it is also in the DGS3 table, and is treated as a texture too.
 dgsMaterialType = {
 	["shader"] = "shader",
 	["texture"] = "texture",
@@ -89,7 +89,7 @@ function isMaterial(ele)
 	return dgsMaterialType[eleType] or false
 end
 
--- ==================== 元素工具 ====================
+-- ==================== Element utilities ====================
 -----------------Assert Utility
 --dgsGenerateAssertString
 function dgsGenAsrt(x,funcName,argx,reqType,reqValueStr,appends,ends)

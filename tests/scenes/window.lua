@@ -1,4 +1,4 @@
--- 窗口和标签页：拖动、拉大小、关闭按钮、换页、标签头滚动
+-- Windows and tabs: dragging, resizing, close button, page switching, tab header scrolling
 showCursor(true)
 local function show(name, ...) note(name, ...) end
 local win = dgsCreateWindow(100, 80, 420, 300, "窗口标题 Window", false)

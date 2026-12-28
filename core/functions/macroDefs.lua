@@ -1,11 +1,11 @@
---[[ DGS4 — 全局宏定义，所有 define() 集中于此 ]]
+--[[ DGS4 — global macro definitions; all define() calls are centralized here ]]
 
--- 全局计数器 + Element ID 生成器
+-- Global counter + Element ID generator
 gDGSElementIndexCounter = 0
 gEleIDGen = dgsIDGenerator()
 
--- Element2D ID 生成器 (继承自 Element)
+-- Element2D ID generator (inherits from Element)
 gEle2DIDGen = dgsIDGenerator(gEleIDGen:getID())
 
--- 通用 math.floor 优化: x - x % 1
+-- Common math.floor optimization: x - x % 1
 define "mathFloor(@x)" "@x - @x % 1"

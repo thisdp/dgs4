@@ -1,9 +1,9 @@
 --[[
-旧版 DGS 3 的面向对象写法（old_dgs/dgs/classlib.lua），原样搬到 DGS4。
-dgsImportOOPClass() 把本文件源码返回给调用方，由调用方 loadstring 执行。
+The old DGS 3 object-oriented syntax (old_dgs/dgs/classlib.lua), moved to DGS4 as is.
+dgsImportOOPClass() returns this file's source to the caller, who loadstring's it.
 
-对 DGS4 的适配：SVG 的文档节点改用 dgsSVGGetDocument —— DGS4 不再通过
-svgDocument 属性暴露文档。
+Adaptation for DGS4: SVG document nodes now use dgsSVGGetDocument — DGS4 no longer exposes
+the document through the svgDocument property.
 ]]
 
 --classlib.lua
@@ -1575,7 +1575,7 @@ class {
 	end;
 	public = {
 		getDocument = function(self)
-			-- DGS4 不再导出 svgDocument 属性，直接问 svg 插件要文档节点
+			-- DGS4 no longer exports the svgDocument property; ask the svg plugin for the document node directly
 			return dgsGetInstanceByType(dgsSVGGetDocument(self.dgsElement),"dgs-dxsvgnode")
 		end
 	};

@@ -1,4 +1,4 @@
--- 缩放面板：滚动条、放大缩小、里面按钮的点击、底色、滚动和中键拖动
+-- Scale pane: scrollbars, zoom in/out, clicking buttons inside, background, scrolling and middle-button dragging
 showCursor(true)
 local pane = dgsCreateScalePane(100, 80, 400, 300, false, nil, 800, 600)
 dgsSetProperty(pane, "bgColor", tocolor(40, 60, 90))
@@ -20,7 +20,7 @@ dgsSetProperty(pane, "scale", { 1, 1 }) dgsScalePaneSetScrollBarState(pane, fals
 dgsScalePaneSetScrollBarState(pane, nil, nil) Sim.step(5) Sim.move(300, 200) Sim.step(2) Sim.wheel(false) Sim.step(60) note("wheel", ("%.2f %.2f"):format(dgsScalePaneGetScrollPosition(pane)))
 local free = dgsCreateScalePane(560, 80, 300, 200, false) dgsCreateButton(200, 150, 200, 100, "cut", false, free) dgsSetProperty(free, "bgColor", tocolor(90, 40, 40, 128)) Sim.step(5) shot("default")
 if version == "dgs4" then
-    -- 新版才对的：鼠标指着的地方不动、中键拖动、画布比屏幕大、里面再放滚动面板和缩放面板
+    -- Newly correct in this version: the point under the mouse stays put, middle-button dragging, canvas larger than the screen, scroll panes and scale panes nested inside
     dgsScalePaneSetScrollPosition(pane, 0, 0) Sim.step(20) Sim.move(200, 140) Sim.step(2) Sim.keys = Sim.keys or {} local function keyDown(k) Sim.keys[k] = true Sim.trigger("onClientKey", root, k, true) end local function keyUp(k) Sim.keys[k] = nil Sim.trigger("onClientKey", root, k, false) end keyDown("lalt") for i = 1, 3 do Sim.wheel(true) Sim.step(3) end keyUp("lalt")
     note("zoom", dgsGetProperty(pane, "scale")[1], ("%.1f %.1f"):format(dgsScalePaneGetViewOffset(pane))) shot("zoom") at(200, 140)
     dgsSetProperty(pane, "scale", { 1, 1 }) dgsScalePaneSetScrollPosition(pane, 0, 0) Sim.step(5)

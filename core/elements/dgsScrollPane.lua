@@ -1,17 +1,17 @@
 --[[
 ================================================================================
-DGS4 滚动面板
+DGS4 scroll pane
 ================================================================================
 
-里面的元素照常按"没滚动时"的坐标摆放，滚动只改一个内容偏移（cache.contentX / contentY），
-里面的东西跟着平移，不重新布局、不重新绘制。看得见的范围用 cache.clip 告诉绘制管线：
-没有东西越界时直接画，越界时才经过共用画布裁剪（见 renderer.lua）。
+Children are placed as usual at their "unscrolled" coordinates; scrolling changes only a content offset (cache.contentX / contentY),
+so contents shift without relayout or repaint. The visible area is reported to the render pipeline via cache.clip:
+draw directly when nothing overflows; only when something overflows does it go through the shared clip canvas (see renderer.lua).
 
-  scrollBarState      { 竖, 横 }：true 一直显示，false 一直隐藏，nil 需要时才显示
+  scrollBarState      { vertical, horizontal }: true always shown, false always hidden, nil shown when needed
   scrollBarAlignment  { "right" | "left", "bottom" | "top" }
-  moveHardness        { 滚轮, 拖动 }：内容追上滚动条的快慢，1 立刻到位
-  minViewSize         内容至少算这么大
-  filter              着色器，内容先画到自己的画布再经过它（参数名 sourceTexture）
+  moveHardness        { wheel, drag }: how fast content catches up with the scrollbar, 1 is immediate
+  minViewSize         minimum content size
+  filter              shader; content is drawn on its own canvas then passed through it (parameter name sourceTexture)
 ]]
 
 local abs, max, ceil = math.abs, math.max, math.ceil
@@ -25,7 +25,7 @@ class "dgsScrollPane" { extends = { dgsElement2D },
         return self
     end,
 
-    -- 表格也用这一套：两条滚动条、平滑滚动、内容偏移。返回这种组件的样式
+    -- Tables use this too: two scrollbars, smooth scrolling, content offset. Returns this component's style
     initScrollArea = function(self, typeName, section)
         dgsElement2D.dgsElement2D(self, typeName)
         local style = self:useStyle(section)
@@ -59,7 +59,7 @@ class "dgsScrollPane" { extends = { dgsElement2D },
         return dgsElement2D.destroy(self)
     end,
 
-    -- ==================== 布局 ====================
+    -- ==================== Layout ====================
 
     onChildLayout = function(self)
         if not self.dt.measuring then
@@ -72,7 +72,7 @@ class "dgsScrollPane" { extends = { dgsElement2D },
         if not child.dt.internalPart then self:onChildLayout() end
     end,
 
-    -- 里面的东西一共占多大（没滚动时的坐标）
+    -- How much total space the contents take (unscrolled coordinates)
     measure = function(self)
         local dt = self.dt
         local c = dt.cache
@@ -89,7 +89,7 @@ class "dgsScrollPane" { extends = { dgsElement2D },
         dt.maxChildSize = { w, h }
     end,
 
-    -- 内容总尺寸和内边距
+    -- Total content size and padding
     getContentSize = function(self)
         local dt = self.dt
         local w, h = dt.cache.exactW, dt.cache.exactH
@@ -98,7 +98,7 @@ class "dgsScrollPane" { extends = { dgsElement2D },
         return max(dt.maxChildSize[1], mw) + px * 2, max(dt.maxChildSize[2], mh) + py * 2, px, py
     end,
 
-    -- 滚动条要不要显示、放哪里、滑块多长
+    -- Whether scrollbars are shown, where, and thumb length
     configure = function(self)
         local dt = self.dt
         local w, h = dt.cache.exactW, dt.cache.exactH
@@ -107,7 +107,7 @@ class "dgsScrollPane" { extends = { dgsElement2D },
         local showV, showH
         if contentW > w then showH = true elseif contentW < w - thick then showH = false end
         if contentH > h then showV = true elseif contentH < h - thick then showV = false end
-        -- 差一点点就满：另一条显示了才需要这一条
+        -- Almost full: only when the other bar is shown is this one needed
         if showH == nil then showH = showV end
         if showV == nil then showV = showH end
         local forced = dt.scrollBarState
@@ -131,13 +131,13 @@ class "dgsScrollPane" { extends = { dgsElement2D },
         self:fitBar(horizontal, viewW, contentW, dt.maxX, dt.scrollBarLength[2], dt.scrollSize * 5)
     end,
 
-    -- 滑块多长，滚一格走多少
+    -- Thumb length, how far one step moves
     fitBar = function(self, bar, view, content, room, length, amount)
         dgsSetProperty(bar, "cursorLength", length or { math.min(0.95, content > 0 and view / content or 1), true })
         bar.dt.multiplier = { room > 0 and amount / room or 1, true }
     end,
 
-    -- 还能滚多远。内容变长变短时停在原来看的地方；本来就在最底下的继续贴着底
+    -- How much further it can scroll. When content grows or shrinks it stays where it was looking; if already at the bottom it stays at the bottom
     setRoom = function(self, maxX, maxY)
         local dt = self.dt
         local function keep(bar, old, new)
@@ -152,7 +152,7 @@ class "dgsScrollPane" { extends = { dgsElement2D },
         dt.maxX, dt.maxY = maxX, maxY
     end,
 
-    -- 按滚动条的位置算内容该挪多少。instant 时一步到位，否则由 onFrame 慢慢追
+    -- Compute how much content should shift from the scrollbar position. instant snaps in one step; otherwise onFrame catches up gradually
     targetOffset = function(self)
         local dt = self.dt
         return -(dt.maxX or 0) * dt.scrollbars[2].dt.scrollPosition / 100, -(dt.maxY or 0) * dt.scrollbars[1].dt.scrollPosition / 100
@@ -183,7 +183,7 @@ class "dgsScrollPane" { extends = { dgsElement2D },
     onFrame = function(self, now)
         local dt = self.dt
         local tx, ty = self:targetOffset()
-        local frames = (now - (dt.moveTick or now)) * 0.06       -- 过了几个 1/60 秒
+        local frames = (now - (dt.moveTick or now)) * 0.06       -- How many 1/60 seconds passed
         dt.moveTick = now
         local done = true
         local function chase(value, goal, how)
@@ -211,7 +211,7 @@ class "dgsScrollPane" { extends = { dgsElement2D },
         self:measure()
         dt.measuring, dt.needMeasure = false, false
         self:configure()
-        if not gLiveElements[self] then      -- 内容变大变小，马上对齐，不要慢慢滑
+        if not gLiveElements[self] then      -- Content grew or shrank: align immediately, do not slide slowly
             dt.horizontalMoveOffset, dt.verticalMoveOffset = self:targetOffset()
         end
         self:applyOffset()
@@ -228,7 +228,7 @@ class "dgsScrollPane" { extends = { dgsElement2D },
         gLayoutChanged = true
     end,
 
-    -- ==================== 对外 ====================
+    -- ==================== Public ====================
 
     getScrollBar = function(self) return self.dt.scrollbars[1], self.dt.scrollbars[2] end,
     setScrollPosition = function(self, vertical, horizontal)
@@ -240,13 +240,13 @@ class "dgsScrollPane" { extends = { dgsElement2D },
         return self.dt.scrollbars[1]:getScrollPosition(), self.dt.scrollbars[2]:getScrollPosition()
     end,
 
-    -- 内容往左上挪了多少像素
+    -- How many pixels the content moved toward the top-left
     getViewOffset = function(self)
         local x, y = self:targetOffset()
         return -x, -y
     end,
     setViewOffset = function(self, x, y)
-        dgsUpdateDirtyElements()        -- 刚加的内容还没量过
+        dgsUpdateDirtyElements()        -- Newly added content has not been measured yet
         local dt = self.dt
         if x and dt.maxX > 0 then dt.scrollbars[2]:_moveTo(x / dt.maxX * 100, "fast") end
         if y and dt.maxY > 0 then dt.scrollbars[1]:_moveTo(y / dt.maxY * 100, "fast") end
@@ -276,7 +276,7 @@ class "dgsScrollPane" { extends = { dgsElement2D },
             applyColorAlpha(dt.bgColor, c.alpha), dt.postGUI)
     end,
 
-    -- 有 filter 时：先从共用画布抄到自己的画布，再经过着色器画出来
+    -- With a filter: copy from the shared canvas to its own canvas, then draw through the shader
     drawClip = function(self, sheet, x, y, w, h, back)
         local dt = self.dt
         local filter = dt.filter

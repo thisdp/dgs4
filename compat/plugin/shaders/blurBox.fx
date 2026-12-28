@@ -1,6 +1,6 @@
 texture screenSource;
-float intensity = 1.0f; // 模糊强度
-float brightness = 1.0f; // 亮度
+float intensity = 1.0f; // blur strength
+float brightness = 1.0f; // brightness
 
 sampler2D Sampler0 = sampler_state{
     Texture  = (screenSource);

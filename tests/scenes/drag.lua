@@ -1,4 +1,4 @@
--- 拖放
+-- Drag and drop
 showCursor(true)
 local from, live, to = dgsCreateButton(100, 100, 120, 60, "From", false), dgsCreateButton(100, 200, 120, 60, "Live", false), dgsCreateButton(400, 100, 200, 160, "To", false)
 local log = {} local function flush(name) note(name, table.concat(log, " | ")) log = {} end

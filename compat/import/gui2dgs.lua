@@ -1,9 +1,9 @@
 --[[
-旧版 dgsG2DLoadHooker() 返回的源码（来自 old_dgs/dgs/dgsExportedFunction.lua）。
-执行后把 gui* 全局替换成 DGS 版，原生 GUI 函数留在 _gui*。
+Source returned by the old dgsG2DLoadHooker() (from old_dgs/dgs/dgsExportedFunction.lua).
+After execution, gui* globals are replaced with DGS versions; native GUI functions remain in _gui*.
 
-compat/import.lua 在返回前把 $DGSRES 换成当前 DGS 资源名。旧版 DGS 资源里监听
-4 个 onDgs 事件再转成 *-C 的机制在 DGS4 用不上，这里的事件名直接映射到 onDgs*。
+compat/import.lua replaces $DGSRES with the current DGS resource name before returning. The old DGS resource's
+mechanism of listening to 4 onDgs events and translating them to *-C is not needed in DGS4; event names here map directly to onDgs*.
 ]]
 
 

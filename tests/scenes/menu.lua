@@ -1,4 +1,4 @@
--- 菜单：右键打开、多层展开、分隔线、颜色大小、删除、失去焦点收起
+-- Menus: right-click to open, multi-level expansion, separators, color and size, removal, collapse on focus loss
 showCursor(true)
 local menu = dgsCreateMenu(200, 200, 200, 600, false) note("hidden", dgsGetVisible(menu))
 local time = dgsMenuAddItem(menu, "Time", "time") note("add", time)

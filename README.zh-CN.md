@@ -13,6 +13,7 @@
 - **控件**：窗口、按钮、标签、图片、单行框、多行框、表格、下拉框、标签页、菜单、滚动面板、缩放面板、复选框、单选框、开关、进度条、选择器、网页，以及 3D 世界里的图片、线条、文字和整块界面。
 - **只重画变化的部分**：每个元素会记下自己的绘制调用，内容不变就直接重复使用。
 - **CSS 写法**：位置和大小可以用 `%`、`vw`、`vh`、`em`、`rem`、`fr`；颜色可以写 `"#73E2C9"`、`"rgba(...)"`、`"gold"`；阴影用 `text-shadow` 和 `box-shadow` 的语法；布局支持 flex 和 grid。
+- **样式表**：用 CSS 规则写样式，支持类、`:hover`、变量和过渡；所有控件都能设圆角、边框和渐变。
 - **富文本**：一段文字里可以混用颜色、字体、大小、底色、阴影和图片。
 - **阿拉伯文和双向文字**：连写和左右顺序由 DGS 处理，文字按正常顺序传入即可。
 - **用到才加载**：脚本第一次用到某个组件时，才执行它的代码。
@@ -75,6 +76,37 @@ end
 ```
 
 `"row"` 和 `"column"` 按 CSS flex 排列，`"grid"` 按 CSS grid 排列。`"horizontal"` 和 `"vertical"` 与 DGS 3 一样。
+
+### 样式表
+
+```lua
+dgsAddStyleSheet([[
+    :root             { --accent: #73E2C9; --panel: #1B2030; color: #D8DEE9 }
+    .card             { background-color: var(--panel); border: 1px solid #3A4152; border-radius: 14px;
+                        padding: 14px; gap: 10px; box-shadow: 0 8px 22px rgba(0, 0, 0, .6) }
+    .card label       { font-size: 1.4em; height: 28px }
+    .card button      { height: 36px; border-radius: 8px; background-color: #2B303D;
+                        transition: background-color 150ms }
+    .card button:hover    { background-color: #3A4152 }
+    .card button.primary  { background: linear-gradient(90deg, #73E2C9, #3BA7FF); color: #10131A }
+    button:disabled   { opacity: .4 }
+]])
+
+local card = dgsCreateLayout(40, 40, 260, 200, "column", false)
+dgsAddClass(card, "card")
+dgsCreateLabel(0, 0, 0, 0, "Join the race?", false, card)
+local join = dgsCreateButton(0, 0, 0, 0, "Join", false, card)
+dgsAddClass(join, "primary")
+dgsCreateButton(0, 0, 0, 0, "Spectate", false, card)
+dgsSetEnabled(dgsCreateButton(0, 0, 0, 0, "Leave", false, card), false)
+dgsSetCSS(dgsCreateButton(340, 60, 200, 40, "one element", false), "border: 2px solid gold; border-radius: 20px 4px")
+```
+
+![用 CSS 设置样式的卡片](docs/css.png)
+
+选择器可以用类型、`.类名`、`#编号`（`id` 属性）、`[名字=值]`、`>`、`+`、`~`、`:hover`、`:active`、`:focus`、`:checked`、`:disabled`、`:nth-child()` 和 `:not()`。每条声明设置同名的 DGS 属性，连字符改成驼峰写法，例如 `row-height` 就是 `rowHeight`；规则不再适用时，属性恢复成原来的值。
+
+`dgsAddStyleSheet` 也可以传 `.css` 文件的路径。它只管你的资源创建的控件，第二个参数传 `true` 时管所有资源的控件。`borderRadius`、`border`、`backgroundColor`、`backgroundImage` 也可以直接用 `dgsSetProperty` 设置。
 
 ## 从 DGS 3 换过来
 

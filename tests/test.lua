@@ -1,20 +1,20 @@
 --[[
 ================================================================================
-DGS4 测试入口（唯一测试文件）
+DGS4 test entry (the only test file)
 ================================================================================
 
-用法（资源根目录）：
+Usage (from the resource root):
 
-  lua5.1.exe tests/test.lua            -- 断言：文本 + 布局
-  lua5.1.exe tests/test.lua compile    -- 宏展开 + 语法检查（全部组件）
-  lua5.1.exe tests/test.lua bench      -- OOP vs POP 基准
+  lua5.1.exe tests/test.lua            -- assertions: text + layout
+  lua5.1.exe tests/test.lua compile    -- macro expansion + syntax check (all components)
+  lua5.1.exe tests/test.lua bench      -- OOP vs POP benchmark
 
-tests/MTAShell.lua 是 MTA 兼容壳（dx/元素打桩），没有 MTA 函数时自动加载。
+tests/MTAShell.lua is the MTA compatibility shell (dx/element stubs); it loads automatically when MTA functions are absent.
 ================================================================================
 ]]
 
--- 没有 MTA 函数（fileOpen/dxDrawText）时，先用 io 载入 MTA 兼容壳；
--- 壳里提供 fileExists/fileOpen/fileGetContents/fileClose 等最小实现。
+-- When MTA functions (fileOpen/dxDrawText) are absent, load the MTA compatibility shell via io first;
+-- the shell provides minimal fileExists/fileOpen/fileGetContents/fileClose etc.
 if not fileOpen or not dxDrawText then
     local f = assert(io.open("tests/MTAShell.lua", "rb"))
     local src = f:read("*a")
@@ -22,7 +22,7 @@ if not fileOpen or not dxDrawText then
     assert(loadstring(src, "@tests/MTAShell.lua"))()
 end
 
--- 与 MTA/bootloader 一致：fileOpen + fileGetContents + loadstring，不用 dofile
+-- Same as MTA/bootloader: fileOpen + fileGetContents + loadstring, no dofile
 local function runFile(path)
     local fh = assert(fileOpen(path), "missing " .. path)
     local src = fileGetContents(fh)
@@ -36,10 +36,10 @@ local mode = (arg and arg[1]) or "assert"
 
 if mode == "compile" then
 --[[
-对 dgsComponents.xml 里登记的每个脚本做"宏展开 + 语法检查"。
-不执行组件（执行顺序有依赖），只保证：文件存在、宏能展开、能 loadstring。
+Run "macro expansion + syntax check" on every script registered in dgsComponents.xml.
+Components are not executed (execution order has dependencies); this only guarantees: the file exists, macros expand, loadstring works.
 
-用法（资源根目录）：
+Usage (from the resource root):
   lua5.1.exe tests/test.lua compile
 ]]
 
@@ -56,7 +56,7 @@ local function run(path)
     chunk()
 end
 
--- 宏定义来源（这两个文件只展开一次：重复展开会把 define 里的宏声明也展开）
+-- Macro definition sources (these two files expand only once: expanding twice would expand macro declarations inside define too)
 local seen = { ["utils/utils.lua"] = true, ["core/functions/macroDefs.lua"] = true }
 run("utils/utils.lua")
 run("core/functions/macroDefs.lua")
@@ -112,14 +112,14 @@ if failCount > 0 then os.exit(1) end
 elseif mode == "bench" then
 --[[
 ================================================================================
-OOP vs POP 性能/内存基准（Lua 5.1，与 MTA 的脚本 VM 同族）
+OOP vs POP performance/memory benchmark (Lua 5.1, same family as MTA's script VM)
 ================================================================================
 
-只测"每次调用/每个对象"的固定开销 —— 也就是 OOP 和函数式写法真正有差别
-的部分。渲染本身的 dxDrawText/dxDrawImage 开销远大于任何派发方式，不在
-这里比较。
+Only measures fixed per-call/per-object overhead — the part where OOP and functional styles really differ
+Rendering's own dxDrawText/dxDrawImage cost is much larger than any dispatch method, so it is not
+compared here.
 
-运行（资源根目录）：
+Run (from the resource root):
   lua5.1.exe tests/test.lua bench
 ================================================================================
 ]]
@@ -130,7 +130,7 @@ local clock = os.clock
 local gc = collectgarbage
 
 local function bench(name, iterations, fn)
-    -- 预热（让解释器/缓存进入稳定状态）
+    -- Warm up (so the interpreter/caches reach a steady state)
     for _ = 1, math.floor(iterations / 10) do fn() end
     gc("collect")
     local t0 = clock()
@@ -142,7 +142,7 @@ local function bench(name, iterations, fn)
 end
 
 --------------------------------------------------------------------------------
--- 类定义
+-- Class definition
 --------------------------------------------------------------------------------
 
 class "BenchElement" {
@@ -160,7 +160,7 @@ class "BenchElement" {
     end,
 }
 
--- 纯 table + 自由函数（POP 风格）
+-- Plain table + free functions (POP style)
 local function popUpdate(e)
     e.dt.x = e.dt.x + 1
     return e.dt.x
@@ -181,7 +181,7 @@ local ownFn = { dt = { x = 0 }, update = popUpdate }
 local extracted = obj.update
 
 --------------------------------------------------------------------------------
--- 1. 调用派发
+-- 1. Call dispatch
 --------------------------------------------------------------------------------
 
 io.write("\n[调用派发]  N = " .. N .. "\n")
@@ -194,7 +194,7 @@ bench("E 自由函数 popUpdate(obj)（POP）", N, function() popUpdate(obj) end
 bench("F 自由函数 + 局部化 upvalue", N, function() popUpdate(popObj) end)
 
 --------------------------------------------------------------------------------
--- 2. 字段访问
+-- 2. Field access
 --------------------------------------------------------------------------------
 
 io.write("\n[字段访问]  N = " .. N .. "\n")
@@ -208,7 +208,7 @@ bench("I obj.dt.w（两级字段）", N, function() return obj.dt.w end)
 bench("J obj.dt.w + 算术", N, function() return obj.dt.w + 1 end)
 
 --------------------------------------------------------------------------------
--- 3. 内存：每个对象的固定开销
+-- 3. Memory: fixed overhead per object
 --------------------------------------------------------------------------------
 
 io.write("\n[内存] 100000 个对象\n")
@@ -251,7 +251,7 @@ measure("N classlib 实例 + customRenderers 表", function(i)
 end)
 
 --------------------------------------------------------------------------------
--- 4. 每帧循环：1000 个元素 × 500 帧
+-- 4. Per-frame loop: 1000 elements × 500 frames
 --------------------------------------------------------------------------------
 
 io.write("\n[每帧循环] 1000 元素 × 500 帧，每帧 update+render+hitTest\n")
@@ -302,7 +302,7 @@ end
 benchFrames("O OOP: e:update() e:render() e:hitTest()", frameOOP)
 benchFrames("P POP: f(e) f(e) f(e,x,y)", framePOP)
 
--- 每帧临时表分配的影响（渲染循环里最容易犯的错）
+-- Effect of temporary table allocation per frame (the easiest mistake in a render loop)
 local function frameAlloc()
     local tmp = {}
     for i = 1, ELEMENTS do
@@ -327,7 +327,7 @@ local eq, near, truthy, test = H.eq, H.near, H.truthy, H.test
 local ZWJ = dgsZWJ
 
 --------------------------------------------------------------------------------
--- 颜色宏（0xAARRGGBB）
+-- Color macros (0xAARRGGBB)
 --------------------------------------------------------------------------------
 
 test("color macros extract ARGB channels", function()
@@ -346,12 +346,12 @@ test("color macros extract ARGB channels", function()
 end)
 
 --------------------------------------------------------------------------------
--- 文字：能一次画完的直接交给 dxDrawText，其余由 richText.lua 排版
+-- Text: what can be drawn in one go goes straight to dxDrawText; the rest is laid out by richText.lua
 --------------------------------------------------------------------------------
 
 local RED, GREEN, BLUE = tocolor(255, 0, 0), tocolor(0, 255, 0), tocolor(0, 0, 255)
 
--- 建一个标签画一次，返回标签
+-- Create a label, draw once, return the label
 local function drawLabel(text, props)
     local label = dgsLabel(nil, 10, 20, 400, 40)
     for key, value in pairs(props or {}) do label.dt[key] = value end
@@ -361,7 +361,7 @@ local function drawLabel(text, props)
     return label
 end
 
-local function isShaped(text)       -- 全是阿拉伯文字形，或者不占宽度的方向符号
+local function isShaped(text)       -- All Arabic glyphs, or direction marks that take no width
     for _, cp in ipairs(dgsParagraphCodepoints((function() local p = dgsParagraph(text); dgsParagraphLength(p) return p end)())) do
         if not (cp >= 0xFB50 and cp <= 0xFEFF or cp == 0x200E or cp == 32) then return false end
     end
@@ -577,7 +577,7 @@ test("button rich text renders and follows font changes", function()
 end)
 
 --------------------------------------------------------------------------------
--- 文字的 CSS 阴影
+-- CSS shadow for text
 --------------------------------------------------------------------------------
 
 test("sharp text shadow is drawn directly", function()
@@ -610,13 +610,13 @@ test("a segment's own shadow replaces the label's", function()
 end)
 
 --------------------------------------------------------------------------------
--- 元素 box-shadow
+-- Element box-shadow
 --------------------------------------------------------------------------------
 
 test("box-shadow without blur draws an offset rounded rect", function()
     local el = dgsLabel(nil, 0, 0, 100, 50)
     el.dt.boxShadow = { 2, 3, 0, 0, tocolor(0, 0, 0, 160) }
-    el.dt.borderRadius = 8
+    truthy(dgsSetProperty(el, "borderRadius", 8))
 
     local drew = dgsElementShadow.draw(el, 10, 20, 100, 50)
     eq(drew, true)
@@ -630,7 +630,7 @@ test("blurred box-shadow caches its blurred texture", function()
     dgsBlurFilter.mode = "mip"
     local el = dgsLabel(nil, 0, 0, 120, 60)
     el.dt.boxShadow = { 0, 4, 6, 0, tocolor(0, 0, 0, 180) }
-    el.dt.borderRadius = 10
+    truthy(dgsSetProperty(el, "borderRadius", 10))
 
     dgsElementShadow.draw(el, 0, 0, 120, 60)
     eq(#H.drawImages >= 1, true, "模糊结果应贴图")
@@ -640,7 +640,7 @@ test("blurred box-shadow caches its blurred texture", function()
     end
     truthy(rtDraws > 0, "剪影应画进 RT")
 
-    -- 第二次命中缓存：只贴图，不再重建
+    -- Second hit uses the cache: just texture, no rebuilding
     local imagesBefore = #H.drawImages
     local rectsBefore = #H.rects
     dgsElementShadow.draw(el, 0, 0, 120, 60)
@@ -678,7 +678,7 @@ test("shadow value parser follows CSS syntax", function()
     eq(text[2].blur, 8)
     eq(text[2].color, 0x80FF0000, "rgba alpha 0.5")
 
-    -- 颜色必须按 0xAARRGGBB 解析（曾把 R/B 写反，红阴影显示成蓝色）
+    -- Colors must be parsed as 0xAARRGGBB (R/B were once swapped, so red shadow showed up blue)
     eq(dgsTextShadow.parseColor("#FF6464"), 0xFFFF6464)
     eq(dgsTextShadow.parseColor("#FF646480"), 0x80FF6464, "#RRGGBBAA 的 alpha 在最后")
     eq(dgsTextShadow.parseColor("rgba(255,80,80,.95)"), 0xF2FF5050)
@@ -714,7 +714,7 @@ local function addChild(layout, w, h)
 end
 
 local function pos(child)
-    return child.dt.cache.exactX, child.dt.cache.exactY      -- position 是取整以后画图用的
+    return child.dt.cache.exactX, child.dt.cache.exactY      -- position is rounded for drawing
 end
 
 test("row + flex-start + stretch", function()
@@ -771,7 +771,7 @@ test("space-around / space-evenly", function()
     layout:setFlexDirection("row")
     layout:setJustifyContent("space-around")
     layout:update()
-    eq(pos(a), 5)       -- free 30 / 3 = 10，首尾各 5
+    eq(pos(a), 5)       -- free 30 / 3 = 10, 5 at each end
     eq(pos(c), 145)
 
     layout:setJustifyContent("space-evenly")
@@ -821,7 +821,7 @@ test("flex-grow shares remaining main space", function()
     layout:setChildWeight(b, 1)
     layout:update()
 
-    -- 固定 c=50 + 两个 gap=20 → remaining 130，a/b 各 65
+    -- fixed c=50 + two gaps=20 → remaining 130, a/b 65 each
     eq(a.dt.cache.size.w, 65)
     eq(b.dt.cache.size.w, 65)
     eq(pos(a), 0)
@@ -847,15 +847,15 @@ end)
         eq(dgsCSSParseLength("-2.5"), -2.5)
         eq(dgsCSSParseColor("#FF6464"), 0xFFFF6464)
         eq(dgsCSSParseColor("#f008"), 0x88FF0000)              -- #RGBA
-        eq(dgsCSSParseColor("RGB(255, 80, 80)"), 0xFFFF5050)   -- 大小写不敏感
-        eq(dgsCSSParseColor("rgb(255 80 80 / 50%)"), 0x80FF5050) -- CSS4 空格 + /alpha
+        eq(dgsCSSParseColor("RGB(255, 80, 80)"), 0xFFFF5050)   -- case-insensitive
+        eq(dgsCSSParseColor("rgb(255 80 80 / 50%)"), 0x80FF5050) -- CSS4 space + /alpha
         eq(dgsCSSParseColor("0xFFFF5050"), 0xFFFF5050)
         eq(dgsCSSParseColor("rebeccapurple"), 0xFF663399)
         eq(dgsCSSParseColor("transparent"), 0x00000000)
-        eq(dgsCSSParseColor(0xFFFFFFFF), 0xFFFFFFFF)          -- 数字原样
-        eq(dgsCSSParseColor(-1), 0xFFFFFFFF)                  -- MTA tocolor 的 -1
-        eq(dgsCSSParseColor(0x1FFFFFFFF), 0xFFFFFFFF)         -- 超范围截断
-        eq(dgsCSSParseColor("4294967295"), 0xFFFFFFFF)        -- 数字字符串
+        eq(dgsCSSParseColor(0xFFFFFFFF), 0xFFFFFFFF)          -- numbers as is
+        eq(dgsCSSParseColor(-1), 0xFFFFFFFF)                  -- MTA tocolor's -1
+        eq(dgsCSSParseColor(0x1FFFFFFFF), 0xFFFFFFFF)         -- out-of-range clamping
+        eq(dgsCSSParseColor("4294967295"), 0xFFFFFFFF)        -- numeric strings
     end)
     H.report()
 end

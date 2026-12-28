@@ -1,4 +1,4 @@
--- 追加文字：光标在最后（没人点过的日志框）就跟到最后一行，不在最后或 keepCaret 时停在原处
+-- Append text: if the caret is at the end (a log box nobody clicked) it follows the last line; if not at the end or with keepCaret it stays put
 showCursor(true)
 local log = dgsCreateMemo(42, 62, 219, 100, "", false)
 Sim.step(2)

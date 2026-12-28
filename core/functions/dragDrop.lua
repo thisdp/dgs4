@@ -1,19 +1,19 @@
 --[[
 ================================================================================
-DGS4 拖放：从一个元素上拖一份数据，放到另一个元素上
+DGS4 drag and drop: drag some data from one element and drop it on another
 ================================================================================
 
-  dgsAddDragHandler(格子, { 物品 = 5 }, 图标)              按住格子拖动，鼠标下面跟着一张图
-  addEventHandler("onDgsDrop", 背包, function(data, x, y, from) … end, false)
+  dgsAddDragHandler(cell, { item = 5 }, icon)              hold the cell and drag; an image follows the mouse
+  addEventHandler("onDgsDrop", backpack, function(data, x, y, from) … end, false)
 
-数据要到开始拖的时候才知道，就在 onDgsDrag 事件里调用 dgsSendDragNDropData；取消 onDgsDrag 就不能拖。
-拖动从按下以后移动超过 10 像素算起；松开时鼠标下面的元素收到 onDgsDrop。
+The data may not be known until dragging starts; call dgsSendDragNDropData in the onDgsDrag event; cancelling onDgsDrag prevents dragging.
+Dragging starts after moving more than 10 pixels from the press; on release the element under the mouse receives onDgsDrop.
 ]]
 
-local START = 10            -- 移动多远才算拖
-local pressed = {}          -- 按钮 → 按下时鼠标在屏幕上的位置
-local started = nil         -- 正在拖的 { 按钮, 从哪个元素 }
-local board = nil           -- 拖着的数据和鼠标下面的图
+local START = 10            -- How far to move before it counts as a drag
+local pressed = {}          -- button -> mouse position on screen at press time
+local started = nil         -- The drag in progress { button, which element from }
+local board = nil           -- The data being dragged and the image under the mouse
 
 function dgsSendDragNDropData(data, preview, color, offsetX, offsetY, w, h, alignX, alignY)
     board = { data = data, preview = preview or nil, color = color or 0xAAFFFFFF, x = offsetX or 0, y = offsetY or 0,
@@ -30,7 +30,7 @@ end
 
 function dgsIsDragNDropData() return board ~= nil end
 
--- ==================== 由 input.lua 调用，坐标都是屏幕坐标 ====================
+-- ==================== Called by input.lua; coordinates are all screen coordinates ====================
 
 function dgsDragPressed(button, x, y) pressed[button] = { x, y } end
 
@@ -57,7 +57,7 @@ end
 
 function dgsDragCancelled() pressed, started, board = {}, nil, nil end
 
--- 画在所有界面上面
+-- Draw above all UI
 function dgsDrawDragPreview()
     if not board or not gCursorShowing then return end
     local mouse, w, h = gInputState.mousePos, board.w, board.h

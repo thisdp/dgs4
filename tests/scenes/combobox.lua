@@ -1,4 +1,4 @@
--- 下拉框：展开、收起、选择、滚动、可编辑、图片、颜色码、排序
+-- ComboBox: expand, collapse, select, scroll, editable, images, color codes, sorting
 showCursor(true)
 for _, e in ipairs({ "onDgsComboBoxSelect", "onDgsComboBoxStateChange", "onDgsElementScroll" }) do
     addEventHandler(e, root, function(a, b, c) note(e, dgsGetType(source), tostring(a):find("element") and "bar" or a, b, c) end)

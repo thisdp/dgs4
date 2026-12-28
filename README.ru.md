@@ -13,6 +13,7 @@
 - **Элементы**: окно, кнопка, надпись, изображение, однострочное и многострочное поле ввода, таблица, выпадающий список, вкладки, меню, панель прокрутки, масштабируемая панель, флажок, переключатель, тумблер, индикатор выполнения, селектор, браузер, а также изображения, линии, текст и целые интерфейсы в трёхмерном мире.
 - **Перерисовываются только изменения**: элемент запоминает свои вызовы отрисовки и повторяет их, пока в нём ничего не изменилось.
 - **Значения как в CSS**: позиции и размеры в `%`, `vw`, `vh`, `em`, `rem` и `fr`; цвета `"#73E2C9"`, `"rgba(...)"` или `"gold"`; синтаксис `text-shadow` и `box-shadow`; раскладки flex и grid.
+- **Таблицы стилей**: правила CSS с классами, `:hover`, переменными и переходами; скруглённые углы, рамки и градиенты у любого элемента.
 - **Форматированный текст**: цвет, шрифт, размер, фон, тень и изображения внутри одного текста.
 - **Арабский и двунаправленный текст**: DGS сам соединяет буквы и расставляет их по порядку. Передавайте текст в обычном порядке.
 - **Загрузка по необходимости**: код компонента выполняется, когда скрипт впервые его использует.
@@ -75,6 +76,37 @@ end
 ```
 
 `"row"` и `"column"` работают как CSS flex, `"grid"` — как CSS grid. `"horizontal"` и `"vertical"` ведут себя как в DGS 3.
+
+### Таблицы стилей
+
+```lua
+dgsAddStyleSheet([[
+    :root             { --accent: #73E2C9; --panel: #1B2030; color: #D8DEE9 }
+    .card             { background-color: var(--panel); border: 1px solid #3A4152; border-radius: 14px;
+                        padding: 14px; gap: 10px; box-shadow: 0 8px 22px rgba(0, 0, 0, .6) }
+    .card label       { font-size: 1.4em; height: 28px }
+    .card button      { height: 36px; border-radius: 8px; background-color: #2B303D;
+                        transition: background-color 150ms }
+    .card button:hover    { background-color: #3A4152 }
+    .card button.primary  { background: linear-gradient(90deg, #73E2C9, #3BA7FF); color: #10131A }
+    button:disabled   { opacity: .4 }
+]])
+
+local card = dgsCreateLayout(40, 40, 260, 200, "column", false)
+dgsAddClass(card, "card")
+dgsCreateLabel(0, 0, 0, 0, "Join the race?", false, card)
+local join = dgsCreateButton(0, 0, 0, 0, "Join", false, card)
+dgsAddClass(join, "primary")
+dgsCreateButton(0, 0, 0, 0, "Spectate", false, card)
+dgsSetEnabled(dgsCreateButton(0, 0, 0, 0, "Leave", false, card), false)
+dgsSetCSS(dgsCreateButton(340, 60, 200, 40, "one element", false), "border: 2px solid gold; border-radius: 20px 4px")
+```
+
+![Карточка, оформленная с помощью CSS](docs/css.png)
+
+В селекторах можно использовать тип, `.class`, `#id` (свойство `id`), `[name=value]`, `>`, `+`, `~`, `:hover`, `:active`, `:focus`, `:checked`, `:disabled`, `:nth-child()` и `:not()`. Объявление задаёт свойство DGS с тем же именем в camelCase: `row-height` — это `rowHeight`. Когда правило перестаёт действовать, свойство получает прежнее значение.
+
+`dgsAddStyleSheet` принимает и путь к файлу `.css`. Правила действуют на элементы, созданные вашим ресурсом, а если второй аргумент равен `true` — на элементы всех ресурсов. Свойства `borderRadius`, `border`, `backgroundColor` и `backgroundImage` можно задавать и через `dgsSetProperty`.
 
 ## Переход с DGS 3
 

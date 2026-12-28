@@ -1,26 +1,26 @@
 --[[
 ================================================================================
-DGS4 动画：dgsAnimTo 和它的几个简写（MoveTo / SizeTo / AlphaTo）
+DGS4 animation: dgsAnimTo and its shorthands (MoveTo / SizeTo / AlphaTo)
 ================================================================================
 
-用法和旧版一致：
-    dgsAnimTo(元素或元素数组, 属性名, 目标值, 缓动, 毫秒 [, 延迟, 反向]) → 动画编号
-    dgsMoveTo(元素, x, y, 相对, 缓动, 毫秒 [, 延迟])
-    dgsAlphaTo(元素, 透明度, 缓动, 毫秒 [, 延迟])
-目标值可以是数字或数组（{x, y}、内边距……），数组按项过渡。
+Usage matches the old version:
+    dgsAnimTo(element or element array, property name, target value, easing, milliseconds [, delay, reverse]) → animation id
+    dgsMoveTo(element, x, y, relative, easing, milliseconds [, delay])
+    dgsAlphaTo(element, alpha, easing, milliseconds [, delay])
+The target can be a number or an array ({x, y}, padding, ...); arrays transition per item.
 
-和旧版不同的地方：
-  · 每个元素自己记着正在跑的动画，停止、查询时不用翻遍整个队列
-  · 每一步复用同一张结果表，长时间的动画不产生垃圾
-  · 看不见的元素照样推进（事件时间不变），但不会触发布局和绘制
+Differences from the old version:
+  · each element remembers its own running animations, so stop/query does not scan the whole queue
+  · each step reuses the same result table, so long animations produce no garbage
+  · invisible elements still advance (event times unchanged) but trigger no layout or drawing
 ]]
 
-local animations = {}           -- 正在跑的动画，数组
-local byElement = {}            -- 元素 -> { 动画 = true }
+local animations = {}           -- Running animations, array
+local byElement = {}            -- element -> { animation = true }
 local nextID = 0
 local getTickCount, getEasingValue, type = getTickCount, getEasingValue, type
 
--- ==================== 缓动函数 ====================
+-- ==================== Easing functions ====================
 
 local builtin = {}
 for _, name in ipairs({ "Linear", "InQuad", "OutQuad", "InOutQuad", "OutInQuad", "InElastic", "OutElastic", "InOutElastic",
@@ -29,7 +29,7 @@ for _, name in ipairs({ "Linear", "InQuad", "OutQuad", "InOutQuad", "OutInQuad",
 
 dgsEasingFunction = {}
 
--- 用一段代码定义缓动函数。代码里可用 progress、setting = {属性名, 目标值, 起始值, 第几项}、self。
+-- Define an easing function with a piece of code. The code can use progress, setting = {property name, target, start, item index}, self.
 function dgsAddEasingFunction(name, code)
     if type(name) ~= "string" or type(code) ~= "string" or builtin[name] or dgsEasingFunction[name] then return false end
     local make, err = loadstring("local progress, setting, self = ...\nlocal propertyTable = dgsElementData and dgsElementData[self]\n" .. code)
@@ -51,7 +51,7 @@ function dgsEasingFunctionExists(name)
     return builtin[name] or dgsEasingFunction[name] ~= nil
 end
 
--- ==================== 开始和结束 ====================
+-- ==================== Start and end ====================
 
 local stopEvent = {
     rltPos = "onDgsStopMoving", absPos = "onDgsStopMoving",
@@ -60,7 +60,7 @@ local stopEvent = {
 
 local function remove(anim)
     if anim.done then return end
-    anim.done = true                -- 真正从数组里去掉在 dgsStepAnimations 里做
+    anim.done = true                -- Actual removal from the array happens in dgsStepAnimations
     local set = byElement[anim.element]
     if set then
         set[anim] = nil
@@ -82,7 +82,7 @@ local named = {
     to = { "target", "targetValue" }, x = { "x" }, y = { "y" }, w = { "w", "width" }, h = { "h", "height" },
     alpha = { "a", "alpha" }, relative = { "rlt", "relative" },
 }
--- 旧版也接受只传一张表：{ ele = …, x = …, duration = … }
+-- The old version also accepts just one table: { ele = …, x = …, duration = … }
 local function fromTable(args, ...)
     local out = {}
     for i = 1, select("#", ...) do
@@ -147,7 +147,7 @@ local function matches(anim, property)
     return false
 end
 
--- 参数可以是动画编号，也可以是元素（再加一个或几个属性名）
+-- The argument can be an animation id, or an element (plus one or more property names)
 function dgsStopAniming(target, property)
     if type(target) == "number" then
         for i = 1, #animations do
@@ -190,7 +190,7 @@ function dgsIsMoving(target) return dgsIsAniming(target, MOVING) end
 function dgsIsSizing(target) return dgsIsAniming(target, SIZING) end
 function dgsIsAlphaing(target) return dgsIsAniming(target, "alpha") end
 
--- ==================== 每帧推进 ====================
+-- ==================== Advance each frame ====================
 
 local setting = {}
 
@@ -224,7 +224,7 @@ local function step(anim, now)
             value[i] = from[i] + ((to[i] or from[i]) - from[i]) * eased
         end
     elseif custom then
-        -- 自定义函数直接给出属性的值
+        -- Custom functions provide the property value directly
         setting[1], setting[2], setting[3], setting[4] = property, to, from, nil
         value = custom(t, setting, element.dt.element)
     else
@@ -239,7 +239,7 @@ function dgsCountAnimations() return #animations end
 function dgsStepAnimations(now)
     local count = #animations
     if count == 0 then return end
-    -- 事件里可能又加了新动画：只处理这一帧开始时就有的
+    -- Events may add new animations: only handle those present at the start of this frame
     for i = 1, count do
         local anim = animations[i]
         if not anim.done then

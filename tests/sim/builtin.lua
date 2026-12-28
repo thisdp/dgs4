@@ -1,4 +1,4 @@
--- MTA 客户端内置的事件和函数名单（从 mtasa-blue 源码提取）。模拟器用它判断脚本用的事件、函数在真机上存不存在
+-- List of MTA client built-in events and functions (extracted from mtasa-blue source). The simulator uses it to check whether events and functions used by scripts exist on the real client
 return {
 	events = {
 		"onClientBrowserConsoleMessage","onClientBrowserCreated","onClientBrowserCursorChange","onClientBrowserDocumentReady",

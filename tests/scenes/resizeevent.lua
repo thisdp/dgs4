@@ -1,6 +1,6 @@
--- 父元素改变大小时，相对大小/相对位置/锚点的子元素要发 onDgsSizeChange 和
--- onDgsPositionChange；数值没变（固定子元素、只移动父元素、同样的值再设一次）不发。
--- DGS4 的布局是延迟的，事件由真正排版时的像素变化触发；DGS3 没有这套新语义，这里只测 DGS4。
+-- When the parent element changes size, child elements with relative size/relative position/anchors must fire onDgsSizeChange and
+-- onDgsPositionChange; if the numbers do not change (fixed children, moving only the parent, setting the same value again) it is not fired.
+-- DGS4 layout is deferred; events are triggered by actual pixel changes during layout; DGS3 has no such new semantics, so only DGS4 is tested here.
 if version ~= "dgs4" then return end
 local dgs = Sim.resources.dgs.env
 local bad = 0
@@ -51,7 +51,7 @@ end
 Sim.step(2)
 clearLogs()
 
--- 1) 父元素真正变大：相对子元素位置和大小都变，锚点子元素位置变，固定子元素不变
+-- 1) Parent really grows: relative children change position and size, anchored children change position, fixed children do not change
 parent:resizeTo(600, 400)
 Sim.step(2)
 note("rel", joined(childLogs.rel))
@@ -71,7 +71,7 @@ local rw, rh = rel:getPixelSize()
 eq("rel new position", ("%g,%g"):format(rx, ry), "300,200")
 eq("rel new size", ("%g,%g"):format(rw, rh), "240,40")
 
--- 2) 只移动父元素：子元素的相对坐标没变，不发子元素事件；父元素自己的 moveTo 只发一次
+-- 2) Move only the parent: child relative coordinates do not change, no child events; the parent's own moveTo fires only once
 clearLogs()
 parent:moveTo(160, 160)
 Sim.step(2)
@@ -79,7 +79,7 @@ eq("parent moved child events", joined(childLogs.rel) .. "|" .. joined(childLogs
 eq("parent move event count", #parentLog, 1)
 eq("parent move event", parentLog[1] and parentLog[1]:find("^pos%(100,100,", 1) ~= nil, true)
 
--- 3) 同样的值再设一次：和 DGS3 一样父元素自己照样发，子元素没变就不发
+-- 3) Set the same value again: the parent itself still fires as in DGS3, but children do not fire if unchanged
 clearLogs()
 parent:moveTo(160, 160)
 parent:resizeTo(600, 400)
@@ -87,14 +87,14 @@ Sim.step(2)
 eq("no-op parent events", #parentLog, 2)
 eq("no-op child events", joined(childLogs.rel) .. "|" .. joined(childLogs.anchor), "|")
 
--- 4) 父元素用 setSize 设成同样的值，子元素也不应该有事件
+-- 4) Parent uses setSize with the same value; children should not have events either
 clearLogs()
 parent:setSize(600, 400)
 Sim.step(2)
 eq("same size parent events", #parentLog, 0)
 eq("same size child events", joined(childLogs.rel) .. "|" .. joined(childLogs.sizeOnly), "|")
 
--- 5) 处理函数里删掉兄弟、读位置、再改父元素大小：不能弄乱排版，也不能没完没了
+-- 5) In the handler delete a sibling, read position, then change parent size again: must not corrupt layout or loop forever
 local box = dgs.dgsImage(nil, 0, 0, 200, 200, nil, false)
 local kids, fired = {}, 0
 for i = 1, 6 do kids[i] = dgs.dgsButton(box, "10%", (i * 10) .. "%", "50%", "5%", "k" .. i) end

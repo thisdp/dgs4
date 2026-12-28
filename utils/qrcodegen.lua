@@ -1,52 +1,52 @@
 --[[
 ================================================================================
-DGS4 QR Code 生成器（纯 Lua，无位运算依赖）
+DGS4 QR Code generator (pure Lua, no bit-operation dependency)
 ================================================================================
 
-移植自 Nayuki QR-Code-generator 的 C 版（MIT License）
+Ported from the C version of Nayuki QR-Code-generator (MIT License)
 https://github.com/nayuki/QR-Code-generator
-本地文件参考：QRCode/qrcodegen.c / QRCode/qrcodegen.h
+Local files for reference: QRCode/qrcodegen.c / QRCode/qrcodegen.h
 
-为什么手写而不编译 C：MTA 客户端是 Lua VM，无法直接加载 C 库；且 MTA 的
-Lua 5.1 没有 bit / bit32 位运算库（实测 type(bit)==nil、type(bit32)==nil），
-所以这里把所有位运算都用【算术 + 查表】替代：
+Why write it by hand instead of compiling C: the MTA client is a Lua VM and cannot load C libraries directly; and MTA's
+Lua 5.1 has no bit / bit32 library (measured: type(bit)==nil, type(bit32)==nil),
+so every bit operation here is replaced by arithmetic + lookup tables:
 
-  · GF(256) 乘法     → 预计算 log/exp 表（生成元 0x02，模 0x11D）
-  · 异或 XOR         → 预计算 4/8 位异或表（bxorByte 直接查表，bxor 逐字节）
-  · 位读取 (x>>i)&1  → floor(x / 2^i) % 2
-  · 左移 x<<k / 右移 → x * 2^k / floor(x / 2^k)
+  · GF(256) multiply    → precomputed log/exp tables (generator 0x02, modulus 0x11D)
+  · XOR                 → precomputed 4/8-bit XOR tables (bxorByte looks up directly, bxor byte by byte)
+  · bit read (x>>i)&1   → floor(x / 2^i) % 2
+  · left shift x<<k / right shift → x * 2^k / floor(x / 2^k)
 
-模块矩阵用一维表 modules[y*qrsize + x + 1] = true/false（true=dark）。这是
-对 C 里 uint8 位图（每个 module 占 1 bit）的直接替换，天然规避了位图位运算。
+The module matrix uses the flat table modules[y*qrsize + x + 1] = true/false (true=dark). This is
+a direct replacement for the C uint8 bitmap (1 bit per module), naturally avoiding bitmap bit operations.
 
-【性能优化（相对初版逐位实现）】
-  · xor4/xor8 查表替换逐位 XOR（bxor 从 O(位数) 降到 O(字节数)）
-  · RAW_MODULES / DATA_CODEWORDS / CHAR_COUNT_BITS / ALIGN_POS 缓存容量与对齐
-  · Reed-Solomon 内层用预计算 genMul[j][factor] 表，去掉 gf_log/gf_exp 反复查表
-  · appendBitsToBuffer 用 POW2 / BIT_MASK 查表，去掉 2^i 与逐位 getBit
-  · drawCodewords 预计算 zigzag 数据模块顺序 order，去掉每模块功能判定
-  · 掩码用 maskFlips 翻转列表 + flipMask，去掉 8 次全矩阵 applyMask 扫描
-  · getPenaltyScore 内联 getMod、复用 runHistory，行/列统一为 scanLineFinderPenalty
+[Performance optimizations (compared with the initial per-bit implementation)]
+  · xor4/xor8 lookup tables replace per-bit XOR (bxor drops from O(bits) to O(bytes))
+  · RAW_MODULES / DATA_CODEWORDS / CHAR_COUNT_BITS / ALIGN_POS cache capacity and alignment
+  · Reed-Solomon inner loop uses a precomputed genMul[j][factor] table, removing repeated gf_log/gf_exp lookups
+  · appendBitsToBuffer uses POW2 / BIT_MASK tables instead of 2^i and per-bit getBit
+  · drawCodewords precomputes the zigzag data-module order order, removing per-module function checks
+  · masks use the maskFlips flip-list + flipMask, removing 8 full-matrix applyMask scans
+  · getPenaltyScore inlines getMod, reuses runHistory, and unifies rows/columns into scanLineFinderPenalty
 
-支持：byte 模式（UTF-8 字节），4 级纠错（L/M/Q/H），版本 1-40 自动选择，
-自动掩码选择（8 种掩码 + 惩罚评分）。
+Supports: byte mode (UTF-8 bytes), 4 error correction levels (L/M/Q/H), automatic version 1-40 selection,
+automatic mask selection (8 masks + penalty scoring).
 ================================================================================
 ]]
 
--- ============ 位运算辅助（查表优化）============
+-- ============ Bit operation helpers (lookup-table optimization) ============
 
 local floor = math.floor
 local abs = math.abs
 
--- 2 的幂表：POW2[i+1] = 2^i（i ∈ 0..31）
+-- Powers of 2 table: POW2[i+1] = 2^i (i ∈ 0..31)
 local POW2 = {}
 for i = 0, 31 do POW2[i + 1] = 2^i end
 
--- 位掩码表：BIT_MASK[bitOff+1] = 2^bitOff（bitOff ∈ 0..7，从字节 MSB 数起）
--- bitOff=0 → 1(LSB) ... bitOff=7 → 128(MSB)。注意是【升序】，与 2^bitOff 对齐。
+-- Bit mask table: BIT_MASK[bitOff+1] = 2^bitOff (bitOff ∈ 0..7, counted from the byte's MSB)
+-- bitOff=0 → 1 (LSB) ... bitOff=7 → 128 (MSB). Note: [ascending], aligned with 2^bitOff.
 local BIT_MASK = { 1, 2, 4, 8, 16, 32, 64, 128 }
 
--- 4 位异或表：xor4[a*16 + b + 1] = a xor b（一次性构造，256 项）
+-- 4-bit XOR table: xor4[a*16 + b + 1] = a xor b (built once, 256 entries)
 local xor4 = {}
 for a = 0, 15 do
 	local abase = a * 16
@@ -62,7 +62,7 @@ for a = 0, 15 do
 	end
 end
 
--- 8 位异或表：xor8[a*256 + b + 1] = a xor b（一次性构造，65536 项）
+-- 8-bit XOR table: xor8[a*256 + b + 1] = a xor b (built once, 65536 entries)
 local xor8 = {}
 for a = 0, 255 do
 	local aLow, aHigh = a % 16, floor(a / 16)
@@ -74,12 +74,12 @@ for a = 0, 255 do
 	end
 end
 
--- 8 位异或（单字节）
+-- 8-bit XOR (a single byte)
 local function bxorByte(a, b)
 	return xor8[a * 256 + b + 1]
 end
 
--- 通用异或（任意非负整数，逐字节查表）
+-- General XOR (any non-negative integer, table lookup byte by byte)
 local function bxor(a, b)
 	local r, shift = 0, 1
 	while a > 0 or b > 0 do
@@ -92,12 +92,12 @@ local function bxor(a, b)
 	return r
 end
 
--- 取 x 的第 i 位（i 从 0 开始，最低位）
+-- Get bit i of x (i starts at 0, the lowest bit)
 local function getBit(x, i)
 	return floor(x / POW2[i + 1]) % 2
 end
 
--- ============ GF(256) 查表（生成元 0x02，不可约多项式 0x11D）============
+-- ============ GF(256) tables (generator 0x02, irreducible polynomial 0x11D) ============
 
 local gf_exp = {}
 local gf_log = {}
@@ -121,12 +121,12 @@ local function gf_mul(a, b)
 	return gf_exp[gf_log[a] + gf_log[b]]
 end
 
--- ============ 纠错级别 / 模式常量 ============
+-- ============ Error correction level / mode constants ============
 
 local ECC_LOW, ECC_MEDIUM, ECC_QUARTILE, ECC_HIGH = 0, 1, 2, 3
 local MODE_BYTE = 0x4
 
--- 每块纠错码字数（ecl+1 行，version 直接做索引，1-40）
+-- Error correction codewords per block (ecl+1 rows, version used directly as index, 1-40)
 local ECC_CODEWORDS_PER_BLOCK = {
 	{ -- LOW
 		7,10,15,20,26,18,20,24,30,18,20,24,26,30,22,24,28,30,28,28,28,28,30,30,26,28,30,30,30,30,30,30,30,30,30,30,30,30,30,30,
@@ -142,7 +142,7 @@ local ECC_CODEWORDS_PER_BLOCK = {
 	},
 }
 
--- 纠错块数（ecl+1 行，version 直接做索引）
+-- Number of error correction blocks (ecl+1 rows, version used directly as index)
 local NUM_ERROR_CORRECTION_BLOCKS = {
 	{ -- LOW
 		1,1,1,1,1,2,2,2,2,4,4,4,4,4,6,6,6,6,7,8,8,9,9,10,12,12,12,13,14,15,16,17,18,19,19,20,21,22,24,25,
@@ -158,12 +158,12 @@ local NUM_ERROR_CORRECTION_BLOCKS = {
 	},
 }
 
--- 格式信息里纠错级别的 2 位编码（LOW/MEDIUM/QUARTILE/HIGH → 1/0/3/2）
+-- 2-bit encoding of the error correction level in format information (LOW/MEDIUM/QUARTILE/HIGH → 1/0/3/2)
 local FORMAT_ECC_BITS = { 1, 0, 3, 2 }
 
--- ============ 模块矩阵读写 ============
+-- ============ Module matrix reads/writes ============
 
--- mod 是一维表，mod[y*qrsize + x + 1] = true(dark) / nil 或 false(light)
+-- mod is a flat table, mod[y*qrsize + x + 1] = true (dark) / nil or false (light)
 local function getMod(mod, qrsize, x, y)
 	return mod[y * qrsize + x + 1] == true
 end
@@ -186,9 +186,9 @@ local function fillRectangle(mod, qrsize, left, top, width, height)
 	end
 end
 
--- ============ 容量计算 ============
+-- ============ Capacity calculation ============
 
--- 去除功能模块后可容纳的数据位总数（含 remainder bits，可能不是 8 的倍数）
+-- Total number of data bits after removing function modules (including remainder bits, may not be a multiple of 8)
 local function getNumRawDataModules(ver)
 	local result = (16 * ver + 128) * ver + 64
 	if ver >= 2 then
@@ -204,14 +204,14 @@ local function getNumDataCodewords(version, ecl)
 		- ECC_CODEWORDS_PER_BLOCK[ecl + 1][version] * NUM_ERROR_CORRECTION_BLOCKS[ecl + 1][version]
 end
 
--- byte 模式字符计数字段的位宽
+-- Bit width of the character count field in byte mode
 local function numCharCountBits(mode, version)
 	local i = floor((version + 7) / 17) + 1
 	local BYTE_BITS = { 8, 16, 16 }
 	return BYTE_BITS[i]
 end
 
--- 缓存：RAW_MODULES[v] / DATA_CODEWORDS[ecl+1][v] / CHAR_COUNT_BITS[v]（版本 1-40）
+-- Caches: RAW_MODULES[v] / DATA_CODEWORDS[ecl+1][v] / CHAR_COUNT_BITS[v] (versions 1-40)
 local RAW_MODULES = {}
 for v = 1, 40 do RAW_MODULES[v] = getNumRawDataModules(v) end
 
@@ -242,7 +242,7 @@ local function numCharCountBitsCached(mode, version)
 	return CHAR_COUNT_BITS[version]
 end
 
--- ============ 对齐图案位置 ============
+-- ============ Alignment pattern positions ============
 
 local function getAlignmentPatternPositions(version)
 	if version == 1 then return {} end
@@ -284,7 +284,7 @@ local function reedSolomonComputeDivisor(degree)
 	return result
 end
 
--- genMul[j][factor] = gf_mul(generator[j], factor)，由 addEccAndInterleave 预计算
+-- genMul[j][factor] = gf_mul(generator[j], factor), precomputed by addEccAndInterleave
 local function reedSolomonComputeRemainder(data, dataStart, dataLen, genMul, degree)
 	local result = {}
 	for i = 1, degree do result[i] = 0 end
@@ -301,7 +301,7 @@ local function reedSolomonComputeRemainder(data, dataStart, dataLen, genMul, deg
 	return result
 end
 
--- 计算 ECC 并交错（interleave）成单个字节序列，返回 rawCodewords 长度的字节数组（1-indexed）
+-- Compute ECC and interleave into a single byte sequence; returns a byte array of length rawCodewords (1-indexed)
 local function addEccAndInterleave(data, version, ecl)
 	local numBlocks = NUM_ERROR_CORRECTION_BLOCKS[ecl + 1][version]
 	local blockEccLen = ECC_CODEWORDS_PER_BLOCK[ecl + 1][version]
@@ -312,8 +312,8 @@ local function addEccAndInterleave(data, version, ecl)
 
 	local rsdiv = reedSolomonComputeDivisor(blockEccLen)
 
-	-- 预计算生成多项式系数 × 因子 的乘法表：genMul[j][f] = gf_mul(rsdiv[j], f)
-	-- 避免 RS 内层循环反复查 gf_log / gf_exp
+	-- Precompute the multiplication table of generator polynomial coefficients × factor: genMul[j][f] = gf_mul(rsdiv[j], f)
+	-- Avoid repeated gf_log / gf_exp lookups in the RS inner loop
 	local genMul = {}
 	for j = 1, blockEccLen do
 		local row = {}
@@ -334,7 +334,7 @@ local function addEccAndInterleave(data, version, ecl)
 	for i = 0, numBlocks - 1 do
 		local datLen = shortBlockDataLen + ((i < numShortBlocks) and 0 or 1)
 		local ecc = reedSolomonComputeRemainder(data, dat, datLen, genMul, blockEccLen)
-		-- 交错复制数据字节
+		-- Interleave-copy data bytes
 		local k = i + 1
 		for j = 0, datLen - 1 do
 			if j == shortBlockDataLen then
@@ -343,7 +343,7 @@ local function addEccAndInterleave(data, version, ecl)
 			result[k] = data[dat + j]
 			k = k + numBlocks
 		end
-		-- 交错复制 ECC 字节
+		-- Interleave-copy ECC bytes
 		k = dataLen + i + 1
 		for j = 0, blockEccLen - 1 do
 			result[k] = ecc[j + 1]
@@ -354,15 +354,15 @@ local function addEccAndInterleave(data, version, ecl)
 	return result
 end
 
--- ============ 位缓冲 ============
+-- ============ Bit buffer ============
 
--- 把 val 的低 numBits 位（从高位到低位）追加到字节数组 data，返回新的 bitLen
+-- Append the low numBits bits of val (high bit first) to byte array data; returns the new bitLen
 local function appendBitsToBuffer(val, numBits, data, bitLen)
 	for i = numBits - 1, 0, -1 do
 		local byteIdx = floor(bitLen / 8) + 1
 		local bitOff = 7 - (bitLen % 8)
 		local p = POW2[i + 1]
-		data[byteIdx] = data[byteIdx] or 0   -- 位为 0 也必须落位，否则整字节 0x00 会留 nil 空洞
+		data[byteIdx] = data[byteIdx] or 0   -- A 0 bit must also be placed, otherwise a whole 0x00 byte leaves a nil hole
 		if val >= p then
 			val = val - p
 			data[byteIdx] = data[byteIdx] + BIT_MASK[bitOff + 1]
@@ -372,15 +372,15 @@ local function appendBitsToBuffer(val, numBits, data, bitLen)
 	return bitLen
 end
 
--- ============ 功能图案 ============
+-- ============ Function patterns ============
 
--- 把所有功能模块标记为 dark
+-- Mark all function modules as dark
 local function initializeFunctionModules(mod, qrsize, version)
-	fillRectangle(mod, qrsize, 6, 0, 1, qrsize)          -- 垂直定时
-	fillRectangle(mod, qrsize, 0, 6, qrsize, 1)          -- 水平定时
-	fillRectangle(mod, qrsize, 0, 0, 9, 9)               -- 左上 finder
-	fillRectangle(mod, qrsize, qrsize - 8, 0, 8, 9)      -- 右上 finder
-	fillRectangle(mod, qrsize, 0, qrsize - 8, 9, 8)      -- 左下 finder
+	fillRectangle(mod, qrsize, 6, 0, 1, qrsize)          -- Vertical timing
+	fillRectangle(mod, qrsize, 0, 6, qrsize, 1)          -- Horizontal timing
+	fillRectangle(mod, qrsize, 0, 0, 9, 9)               -- top-left finder
+	fillRectangle(mod, qrsize, qrsize - 8, 0, 8, 9)      -- top-right finder
+	fillRectangle(mod, qrsize, 0, qrsize - 8, 9, 8)      -- bottom-left finder
 
 	local alignPatPos = getAlignmentPatternPositionsCached(version)
 	local numAlign = #alignPatPos
@@ -398,7 +398,7 @@ local function initializeFunctionModules(mod, qrsize, version)
 	end
 end
 
--- 画出亮的（light）功能模块
+-- Draw the light function modules
 local function drawLightFunctionModules(mod, qrsize, version)
 	for i = 7, qrsize - 8, 2 do
 		setMod(mod, qrsize, 6, i, false)
@@ -476,10 +476,10 @@ local function drawFormatBits(ecl, mask, mod, qrsize)
 	setMod(mod, qrsize, 8, qrsize - 8, true)
 end
 
--- ============ 数据模块绘制 ============
+-- ============ Data module drawing ============
 
--- 用预计算的 zigzag 顺序 order 把 codewords 逐位画到数据模块。
--- order[k] = 数据模块一维索引；mod 已复制功能模块（数据模块保持 nil/light）
+-- Draw codewords bit by bit into the data modules using the precomputed zigzag order order.
+-- order[k] = flat index of a data module; mod has function modules copied (data modules stay nil/light)
 local function drawCodewords(codewords, rawCodewords, mod, order, orderCount)
 	local maxBits = rawCodewords * 8
 	local i = 0
@@ -492,9 +492,9 @@ local function drawCodewords(codewords, rawCodewords, mod, order, orderCount)
 	end
 end
 
--- ============ 掩码 ============
+-- ============ Masking ============
 
--- 翻转列表里所有数据模块（XOR）。list.n 是元素个数，list[k] 是模块一维索引
+-- Flip all data modules in the list (XOR). list.n is the element count, list[k] is a flat module index
 local function flipMask(list, mod)
 	for k = 1, list.n do
 		local i = list[k]
@@ -502,11 +502,11 @@ local function flipMask(list, mod)
 	end
 end
 
--- ============ 惩罚评分 ============
+-- ============ Penalty score ============
 
--- 扫描一条线（行或列）的 finder-penalty（连续同色 run 计数 + 1:1:3:1:1 模式检测）。
--- base 是这条线第一个模块的一维索引，step 是模块间步长（行=1，列=qrsize），
--- count 是模块数。内联 getMod、复用 runHistory、内联 finderPenalty* 展开。
+-- Scan one line (row or column) for finder penalty (same-color run counting + 1:1:3:1:1 pattern detection).
+-- base is the flat index of the line's first module, step is the stride between modules (row=1, column=qrsize),
+-- count is the number of modules. getMod is inlined, runHistory reused, finderPenalty* expansions inlined.
 local function scanLineFinderPenalty(mod, base, step, count, qrsize, runHistory)
 	local result = 0
 	local runColor = false
@@ -573,17 +573,17 @@ local function getPenaltyScore(mod, qrsize)
 	local result = 0
 	local runHistory = { 0, 0, 0, 0, 0, 0, 0 }
 
-	-- 行
+	-- rows
 	for y = 0, qrsize - 1 do
 		result = result + scanLineFinderPenalty(mod, y * qrsize + 1, 1, qrsize, qrsize, runHistory)
 	end
 
-	-- 列
+	-- columns
 	for x = 0, qrsize - 1 do
 		result = result + scanLineFinderPenalty(mod, x + 1, qrsize, qrsize, qrsize, runHistory)
 	end
 
-	-- 2x2 同色块
+	-- 2x2 same-color blocks
 	for y = 0, qrsize - 2 do
 		local base = y * qrsize + 1
 		local nextBase = base + qrsize
@@ -597,7 +597,7 @@ local function getPenaltyScore(mod, qrsize)
 		end
 	end
 
-	-- 明暗平衡
+	-- dark/light balance
 	local dark = 0
 	local total = qrsize * qrsize
 	for i = 1, total do
@@ -609,19 +609,19 @@ local function getPenaltyScore(mod, qrsize)
 	return result
 end
 
--- ============ 主入口 ============
+-- ============ Main entry ============
 
--- 编码 byte 模式字符串，自动选版本与掩码。
--- 成功返回 { size = qrsize, modules = mod }，失败返回 nil。
--- modules 是一维表，读取某模块：qr.modules[y * qr.size + x + 1] == true（dark）。
+-- Encode a byte-mode string, choosing version and mask automatically.
+-- Returns { size = qrsize, modules = mod } on success, nil on failure.
+-- modules is a flat table; read a module with qr.modules[y * qr.size + x + 1] == true (dark).
 local function qrEncodeByte(dataBytes, dataLen, ecl, minVersion, maxVersion)
 	ecl = ecl or ECC_MEDIUM
 	minVersion = minVersion or 1
 	maxVersion = maxVersion or 40
 
-	-- 1. 找最小可用版本。
-	--    注意：Lua 的 for 循环变量在 break 后是 nil（不同于 C 的 for(version=...;...)），
-	--    所以不能用循环变量承接结果，必须用外部局部变量 version 显式记录。
+	-- 1. Find the smallest usable version.
+	--    Note: Lua's for loop variable is nil after break (unlike C's for(version=...;...)),
+	--    so the loop variable cannot carry the result; an outer local version must record it explicitly.
 	local version = minVersion
 	local dataUsedBits
 	for v = minVersion, maxVersion do
@@ -636,14 +636,14 @@ local function qrEncodeByte(dataBytes, dataLen, ecl, minVersion, maxVersion)
 		if version == maxVersion then return nil end
 	end
 
-	-- 2. 在版本不变的前提下提升纠错级别
+	-- 2. Raise the error correction level while keeping the version
 	for i = ECC_MEDIUM, ECC_HIGH do
 		if dataUsedBits <= getNumDataCodewordsCached(version, i) * 8 then
 			ecl = i
 		end
 	end
 
-	-- 3. 构建数据字节（模式 + 长度 + 数据 + 终止符 + 填充）
+	-- 3. Build the data bytes (mode + length + data + terminator + padding)
 	local data = {}
 	local bitLen = 0
 	bitLen = appendBitsToBuffer(MODE_BYTE, 4, data, bitLen)
@@ -664,16 +664,16 @@ local function qrEncodeByte(dataBytes, dataLen, ecl, minVersion, maxVersion)
 		padByte = bxor(padByte, 0xFD)  -- 0xEC ^ 0x11
 	end
 
-	-- 4. ECC + 交错
+	-- 4. ECC + interleave
 	local codewords = addEccAndInterleave(data, version, ecl)
 	local rawCodewords = floor(getNumRawDataModulesCached(version) / 8)
 
-	-- 5. 绘制模块矩阵
+	-- 5. Draw the module matrix
 	local qrsize = version * 4 + 17
 	local functionModules = {}
 	initializeFunctionModules(functionModules, qrsize, version)
 
-	-- 预计算 zigzag 扫描的数据模块顺序 order（order[k] = 模块一维索引）
+	-- Precompute the zigzag data-module order order (order[k] = flat module index)
 	local order = {}
 	local orderCount = 0
 	do
@@ -696,7 +696,7 @@ local function qrEncodeByte(dataBytes, dataLen, ecl, minVersion, maxVersion)
 		end
 	end
 
-	-- 复制功能模块到 mod（数据模块保持 nil = light）
+	-- Copy function modules into mod (data modules stay nil = light)
 	local mod = {}
 	local size2 = qrsize * qrsize
 	for i = 1, size2 do
@@ -706,7 +706,7 @@ local function qrEncodeByte(dataBytes, dataLen, ecl, minVersion, maxVersion)
 	drawCodewords(codewords, rawCodewords, mod, order, orderCount)
 	drawLightFunctionModules(mod, qrsize, version)
 
-	-- 预计算每个掩码需要翻转的数据模块索引（maskFlips[m]）
+	-- Precompute the data module indices to flip for each mask (maskFlips[m])
 	local maskFlips = {}
 	for m = 0, 7 do maskFlips[m] = { n = 0 } end
 	for k = 1, orderCount do
@@ -734,7 +734,7 @@ local function qrEncodeByte(dataBytes, dataLen, ecl, minVersion, maxVersion)
 		end
 	end
 
-	-- 6. 自动选掩码
+	-- 6. Choose the mask automatically
 	local bestMask = 0
 	local minPenalty = math.huge
 	for m = 0, 7 do
@@ -745,7 +745,7 @@ local function qrEncodeByte(dataBytes, dataLen, ecl, minVersion, maxVersion)
 			bestMask = m
 			minPenalty = penalty
 		end
-		flipMask(maskFlips[m], mod)  -- 撤销（XOR 两次）
+		flipMask(maskFlips[m], mod)  -- Undo (XOR twice)
 	end
 	flipMask(maskFlips[bestMask], mod)
 	drawFormatBits(ecl, bestMask, mod, qrsize)
@@ -753,17 +753,17 @@ local function qrEncodeByte(dataBytes, dataLen, ecl, minVersion, maxVersion)
 	return { size = qrsize, modules = mod, ecl = ecl, mask = bestMask }
 end
 
--- ============ 对外 API ============
+-- ============ Public API ============
 
--- 把字符串按 UTF-8 字节编码成 QR。
--- 成功返回 { size, modules }，失败返回 nil。
+-- Encode a string as a QR code from its UTF-8 bytes.
+-- Returns { size, modules } on success, nil on failure.
 function dgsQrEncode(text)
 	if type(text) ~= "string" or text == "" then return nil end
 	local bytes = { string.byte(text, 1, #text) }
 	return qrEncodeByte(bytes, #bytes, ECC_MEDIUM, 1, 40)
 end
 
--- 读取 QR 结果里 (x, y) 处的模块是否为 dark（越界返回 false）
+-- Read whether the module at (x, y) in a QR result is dark (returns false when out of bounds)
 function dgsQrGetModule(qr, x, y)
 	if not qr then return false end
 	if x < 0 or x >= qr.size or y < 0 or y >= qr.size then return false end

@@ -1,19 +1,19 @@
 --[[
 ================================================================================
-DGS4 提示框：鼠标停在一个元素上时，在旁边显示一段文字
+DGS4 tooltip: when the mouse stays on an element, show a line of text next to it
 ================================================================================
 
-  local tip = dgsCreateToolTip(文字颜色, 背景色, 背景图)       一个提示框可以给很多元素用
-  dgsTooltipApplyTo(tip, 按钮, "保存", 字体, 最大宽度)          文字可以是翻译表的键，也可以是富文本
-  dgsTooltipRemoveFrom(按钮)
+  local tip = dgsCreateToolTip(textColor, bgColor, bgImage)       one tooltip can serve many elements
+  dgsTooltipApplyTo(tip, button, "Save", font, maxWidth)          the text can be a translation key or rich text
+  dgsTooltipRemoveFrom(button)
 
-多久算停住：dgsSetMouseStayDelay。它是一个普通的元素，平时藏着，所以外观都是属性，也能缓存。
+Stay delay: dgsSetMouseStayDelay. It is an ordinary element and is normally hidden, so its appearance is all properties and can be cached.
 ]]
 
 local min, max = math.min, math.max
 local screenW, screenH = guiGetScreenSize()
-local BELOW = 18                -- 在鼠标下面多远
-local showing                   -- 正在显示的提示框
+local BELOW = 18                -- How far below the mouse
+local showing                   -- The tooltip currently being shown
 
 class "dgsTooltip" { extends = { dgsElement2D },
     dgsTooltip = function(self, textColor, bgColor, bgImage)
@@ -28,7 +28,7 @@ class "dgsTooltip" { extends = { dgsElement2D },
         dt.internalPart = true
         self:setParent(nil)
         dgsSetElementLayer(self, "top")
-        self:setEnabled(false)              -- 鼠标穿过去
+        self:setEnabled(false)              -- Let the mouse pass through
         self:setVisible(false)
         return self
     end,

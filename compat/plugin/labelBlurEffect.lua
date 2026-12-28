@@ -1,11 +1,11 @@
 --[[
 ================================================================================
-兼容 DGS 3：标签文字模糊垫底（先把文字画进 RenderTarget，再用 BlurBox 模糊）
+DGS 3 compatibility: blurred backing for label text (draw the text into a RenderTarget first, then blur with BlurBox)
 ================================================================================
 
-旧版把渲染函数挂在 label.functions 上；DGS 4 的 label 用 customRenderers.preRender。
-旧版在 functionRunBefore=true 时实际是画在文字之后（变量名和真实顺序反了），
-这里按本意画在清晰文字下面。标签尺寸变化时才重建 RT 和 BlurBox。
+The old version attached the render function to label.functions; DGS 4's label uses customRenderers.preRender.
+The old version actually drew after the text when functionRunBefore=true (the variable name was opposite to the real order);
+here it is drawn under the sharp text as intended. The RT and BlurBox are rebuilt only when the label size changes.
 ]]
 
 local function drawLabelText(posX, posY, width, height, self)
@@ -34,7 +34,7 @@ local function drawLabelText(posX, posY, width, height, self)
 end
 
 function dgsCreateBlurTextEffect(label, offsetx, offsety, level, intensity, brightness)
-    -- 导出函数传进来的是 MTA 元素，这里换回 DGS 4 的 label 实例
+    -- Exported functions receive MTA elements; convert back to the DGS 4 label instance here
     local labelInstance = dgsResolveInstanceStrict(label)
     if labelInstance and labelInstance.dt and labelInstance.dt.element then
         labelInstance = gElementsByMTAElement[labelInstance.dt.element] or labelInstance

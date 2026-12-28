@@ -1,11 +1,11 @@
 --[[
 ================================================================================
-兼容 DGS 3：屏幕截图（当图片用：截取屏幕的一部分，或图片所在位置的屏幕内容）
+DGS 3 compatibility: screenshot (used as an image: capture part of the screen, or the screen content at the image's position)
 ================================================================================
 
-旧版 dgsScreenSourceSetUVSize 的类型检查写成了 dgs-dxblurbox，这里改回
-dgs-dxscreensource。共享截图的更新改成只在有屏幕源要画的帧更新；没设截取
-区域时，取的位置在播放时计算，跟着窗口移动和滚动。
+The old dgsScreenSourceSetUVSize type check was written as dgs-dxblurbox; it is restored to
+dgs-dxscreensource here. The shared screenshot is updated only on frames where a screen source is drawn; with no capture
+area set, the captured position is computed at playback, following window moves and scrolling.
 ]]
 dgsRegisterPluginType("dgs-dxscreensource")
 GlobalScreenSource = false
@@ -19,7 +19,7 @@ local function check(ss, name)
     return dgsElementData[ss]
 end
 
--- 旧版用主程序维护的 sW、sH；DGS 4 里直接取当前分辨率
+-- The old version used sW, sH maintained by the main program; in DGS 4 the current resolution is read directly
 local function screenSize()
     local sw, sh = guiGetScreenSize()
     return sw * GlobalScreenSourceWidthFactor, sh * GlobalScreenSourceHeightFactor
@@ -112,7 +112,7 @@ function dgsScreenSourceGetUVSize(ss,relative)
     return false,false
 end
 
--- 图片移动后坐标要跟着变，所以用 dgsDrawCall 在播放时再算截取位置
+-- After the image moves, coordinates must follow, so use dgsDrawCall to compute the capture position at playback
 local function draw(ss, area)
     local data = dgsElementData[ss]
     if not data or not isElement(GlobalScreenSource) then return end

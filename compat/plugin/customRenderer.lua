@@ -1,6 +1,6 @@
 --[[
 ================================================================================
-兼容 DGS 3：自定义绘制（当图片用，画的时候执行给定的代码）
+DGS 3 compatibility: custom drawing (used as an image; runs the given code when drawing)
 ================================================================================
 ]]
 dgsRegisterPluginType("dgs-dxcustomrenderer")
@@ -22,7 +22,7 @@ local function compile(code, name, head)
     return fn
 end
 
--- 内容可能每帧都不同，所以每帧执行
+-- Content may differ every frame, so run it every frame
 local function run(handle, a)
     local data = dgsElementData[handle]
     if data and data.customRenderer then data.customRenderer(a[1], a[2], a[3], a[4], handle, a[5], a[6], a[7], a[8], a[9]) end
@@ -68,7 +68,7 @@ function dgsCustomRendererGetRenderTargetSize(handle)
 end
 function dgsCustomRendererGetRenderTarget(handle) return check(handle, "dgsCustomRendererGetRenderTarget").renderTarget or false end
 
--- 画在界面之前执行的部分。旧版所有有后端函数的类型共用一张列表，这里也带上 canvas
+-- The part executed before the UI is drawn. The old version had one shared list for all types with back-end functions; canvas is included here too
 local backEnd = {}
 local backEndKeys = { ["dgs-dxcustomrenderer"] = "customRendererBackEnd", ["dgs-dxcanvas"] = "canvasBackEnd" }
 local function backEndKey(handle)

@@ -1,4 +1,4 @@
--- 插件事件：网络图片加载、二维码加载。
+-- Plugin events: remote image load, QR code load.
 showCursor(true)
 local fixture = Sim.unbase64("iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAADDPmHLAAACZUlEQVR42u3dUWrEMAwFwNz/0u0JCg3Rk2V7HuzP0mYXZyCSnXifH7k6jyEAQAAQAAQAAUAAEAAEAAFAABAABAABQAAQAAQAAUAAEAD+OuDzlL+qPus/x3l7/AnjAAAAAAAwEEDiOFUn4ssxJ4wDAAAAAMBGAN5e4768/3bQquqEznEAAAAAALgQwJdW9EvLlgADAAAAAABA+SAn/gYAAAAAAIBRM2CJz6parDETCAAAAFwOoHNgJ7/vhhAAAADgEgCdSS8MddYhy8YQAAAAACB/gtK3ZlXdHlb1farGCgAAAADggBqgqs3pfOijql1NtLcAAAAAAAcAqLqmJ2qPCcCOrwEAAACAkwAkWrlEOzkBSVV7CwAAAAAwEMCXljDRRlVdr78ATnwuAAAAAMDwGiBxJ23nSUksPB3/YAgAAABwG4AJs3mJ2mPCQhIAAAAAwAEzgRPaq6raI71v4ZGLQQAAAMANABLHSe80vks9AwAAAACwURvYue9f1WCu2oSqMwAAAAAADTXAqmfxVgGYcMcvAAAAAMDCGiA9IIm6YtVzi8dvEgUAAADcBqBzEWfVOn76dcw8AAAAAHDz4+ETUCVqg933IQQAAAAAaG730s/ifRn8HX/5FAAAAABg+GLQqmv9qu+TQAsAAAAAsCmAVT8enT65q34jCQAAAADgQgDT7iVI/O+RbSAAAAAAQA5A5yJO1Qk9fjEIAAAAAKB/JjC9KZMdQgAAAAAAlsyMJWqP9I7i0xaAAAAAAABCAGSvAACAACAACAACgAAgAAgAAoAAIAAIAAKAACAACAACgAAgAMgZ+QXZVz48jzrtFAAAAABJRU5ErkJggg==")
 local WATCH = { "onDgsRemoteImageLoad", "onDgsQRCodeLoad" }
@@ -63,7 +63,7 @@ local function report(name)
     note(name .. " order", table.concat(text, " "))
 end
 
--- 1) 网络图片：请求后由模拟器的 fetchRemote 回调答复
+-- 1) Remote image: after requesting, the simulator's fetchRemote callback answers
 local img = named(dgsCreateRemoteImage(), "rim")
 local shown = named(dgsCreateImage(40, 40, 128, 128, img, false), "rimShown")
 Sim.step(2)
@@ -79,9 +79,9 @@ Sim.step(2)
 report("remote image loaded")
 reset()
 
--- 2) 二维码：DGS3 走服务端回传，DGS4 本地生成
+-- 2) QR code: DGS3 goes through the server, DGS4 generates locally
 if version == "dgs3" then
-    -- 模拟器还没实现图片像素解码；旧版取一张图片的像素时会拿到全零，先直接返回原图数据
+    -- The simulator does not implement image pixel decoding yet; the old version gets all zeros when reading an image's pixels, so return the original image data directly for now
     Sim.decodeImage = function(info) return info.raw end
 end
 local qr = named(dgsRequestQRCode("https://wiki.multitheftauto.com", 128, 128), "qr")

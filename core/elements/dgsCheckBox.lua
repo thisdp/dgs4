@@ -1,13 +1,13 @@
 --[[
 ================================================================================
-DGS4 勾选框（单选按钮 dgsRadioButton 从这里继承）
+DGS4 checkbox (radio button dgsRadioButton inherits from here)
 ================================================================================
 
-state：true 选中，false 没选，nil 不确定。
-  buttonSide        方框在文字的左边还是右边
-  buttonAlignment   方框贴着文字，还是贴着元素的边
-  buttonSize        { 大小, 是否按高度的比例 } 或 { 宽, 高, 是否比例 }
-onDgsCheckBoxChange(新状态, 旧状态) 在改变之前触发，取消它就不会变。
+state: true checked, false unchecked, nil indeterminate.
+  buttonSide        whether the box is left or right of the text
+  buttonAlignment   whether the box sits next to the text or against the element's edge
+  buttonSize        { size, is ratio of height } or { width, height, is ratio }
+onDgsCheckBoxChange(new state, old state) fires before the change; cancelling it prevents the change.
 ]]
 
 class "dgsCheckBox" { extends = { dgsElement2D },
@@ -54,6 +54,7 @@ class "dgsCheckBox" { extends = { dgsElement2D },
         if wasEventCancelled() or not self.dt.valid then return false end
         self.dt.state = state
         self:markPaint()
+        if gStyleHook then gStyleHook("checked", self) end
         return true
     end,
 
@@ -61,7 +62,7 @@ class "dgsCheckBox" { extends = { dgsElement2D },
         if dgsIsButtonAllowed(self, button) then self:setState(not self.dt.state) end
     end,
 
-    -- 现在该用哪一组图片和颜色
+    -- Which set of images and colors to use now
     getLook = function(self)
         local dt = self.dt
         if dt.state == nil then return dt.imageIndeterminate, dt.colorIndeterminate end

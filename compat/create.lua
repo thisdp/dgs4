@@ -1,9 +1,9 @@
 --[[
 ================================================================================
-兼容 DGS 3：创建函数，以及按组件分的函数
+DGS 3 compatibility: creation functions and per-component functions
 ================================================================================
 
-创建函数可以按顺序传参数，也可以只传一张表。define 的第二个参数写参数顺序，"w=width|wide" 表示表里用这些名字也认。
+Creation functions take positional arguments or a single table. define's second argument specifies the argument order; "w=width|wide" means the table also accepts those names.
 ]]
 
 local need = dgsNeedElement
@@ -35,8 +35,8 @@ local function define(name, signature, required, build)
             if expected and type(a[names[i]]) ~= expected then error(dgsGenAsrt(a[names[i]], name, i, expected), 2) end
         end
         local creator = sourceResource
-        -- 兼容创建时的内部子元素先记下来，等主元素的 extras 设完、主元素发 Create 之前发，
-        -- 这样主元素的 Create 仍和以前一样在所有参数设完之后，顺序也和 DGS3 一样。
+        -- Record internal child elements created during compatibility setup first, and fire them after the main element's extras are set and before the main element's Create,
+        -- so the main element's Create still happens after all arguments are set, as before, and the order matches DGS3.
         local previousQueue = gDGSCompatCreateQueue
         local queue = {}
         gDGSCompatCreateQueue = queue
@@ -66,7 +66,7 @@ end
 local BOX = { x = "number", y = "number", w = "number", h = "number" }
 local XYZ = { x = "number", y = "number", z = "number" }
 
--- 三态的值：没给的用样式里的；图片的悬停和按下没给时用平常的那张
+-- Tristate values: use the style value when not given; for images, hover and pressed fall back to the normal image when not given
 local function three(dt, key, normal, hover, click, follow)
     if normal == nil and hover == nil and click == nil then return end
     local old = dt[key] or {}
@@ -79,15 +79,15 @@ local function three(dt, key, normal, hover, click, follow)
     end
 end
 
--- ==================== 2D 组件 ====================
+-- ==================== 2D components ====================
 
-local TOP_LEFT = { 0, 0 }      -- 大家共用，只会整个换掉，不会改里面的值
+local TOP_LEFT = { 0, 0 }      -- Shared by everyone; only the whole table is replaced, values inside are not modified
 define("dgsCreateLabel", "x y w=width h=height text=txt relative=rlt parent=p textColor scaleX scaleY shadowOffsetX shadowOffsetY shadowColor hAlign=horizontalAlign|horizontalAlignment vAlign=verticalAlign|verticalAlignment", BOX, function(a, parent)
     local label = dgsLabel(parent, a.x, a.y, a.w, a.h, a.text, a.textColor)
     if a.shadowOffsetX then label.dt.shadow = { a.shadowOffsetX, a.shadowOffsetY, a.shadowColor } end
     label.dt.alignment = { a.hAlign or "left", a.vAlign or "top" }
-    label.dt.textRotationCenter = TOP_LEFT      -- 旧版旋转默认绕左上角；dgsLabel(…) 建的绕中间
-    label.dt.colorCoded = false                 -- 旧版默认原样显示 #RRGGBB；dgsLabel(…) 建的自动识别
+    label.dt.textRotationCenter = TOP_LEFT      -- The old version rotates around the top-left by default; dgsLabel(...) creates one rotating around the center
+    label.dt.colorCoded = false                 -- The old version displays #RRGGBB literally by default; dgsLabel(...) creates one that auto-detects it
     return label
 end)
 
@@ -147,7 +147,7 @@ define("dgsCreateScrollBar", "x y w=width h=height isHorizontal=horizontal relat
     end
     three(bar.dt, "arrowColor", a.nColorA, a.hColorA, a.cColorA)
     three(bar.dt, "cursorColor", a.nColorC, a.hColorC, a.cColorC)
-    bar.dt.disabledColor = false        -- 旧版的滚动条停用后不变暗；脚本自己设了 disabledColor 就照它的
+    bar.dt.disabledColor = false        -- The old scrollbar does not darken when disabled; if the script sets disabledColor, use that
     return bar
 end)
 
@@ -176,11 +176,11 @@ define("dgsCreateBrowser", "x y w=width h=height relative=rlt parent=p isLocal i
 end)
 
 --[[
-布局。layoutStyle：
-  "horizontal" / "vertical"：和 DGS 3 一样，一个接一个排，大小跟着内容变
-  "row" "column" "row-reverse" "column-reverse" "grid" "absolute"：大小固定，其余用属性设置（见 dgsLayout.lua）
-  别的字符串当成 Lua，返回一个函数 function(items, w, h, layout)，给每个 items[i] 填 x、y
-    （DGS 3 文档里写的 { onItemAdd, onItemRemove } 从来没能用过：它检查的是字符串而不是读出来的表）
+Layout. layoutStyle:
+  "horizontal" / "vertical": like DGS 3, arrange one after another, size follows content
+  "row" "column" "row-reverse" "column-reverse" "grid" "absolute": fixed size, the rest set by properties (see dgsLayout.lua)
+  Any other string is treated as Lua and must return a function function(items, w, h, layout) that fills x, y for each items[i]
+    (the { onItemAdd, onItemRemove } written in the DGS 3 docs never worked: it checked for a string instead of reading the table)
 ]]
 define("dgsCreateLayout", "x y w=width h=height layoutStyle=style relative=rlt parent=p", BOX, function(a, parent)
     local style = a.layoutStyle
@@ -302,7 +302,7 @@ define("dgsCreateLine", "x y w=width h=height relative=rlt parent=p lineWidth=lw
     return line
 end)
 
--- 不写位置的只当形状用，见 dgsApplyDetectArea
+-- Items without a position are only used as shapes; see dgsApplyDetectArea
 define("dgsCreateDetectArea", "x y w=width h=height relative=rlt parent=p", {}, function(a, parent)
     for i, name in ipairs({ "x", "y", "w", "h" }) do
         if a.x and type(a[name]) ~= "number" then error(dgsGenAsrt(a[name], "dgsCreateDetectArea", i, "number"), 3) end
@@ -347,7 +347,7 @@ function dgsTabPanelGetWidth(handle, includeInvisible)
 end
 function dgsTabPanelGetTabID(handle) return need(handle, "dgsTabPanelGetTabID", 1, "dgs-dxtab"):getIndex() end
 
--- ==================== 3D 元素 ====================
+-- ==================== 3D elements ====================
 
 define("dgsCreate3DInterface", "x y z w=width h=height resX=resolutionX resY=resolutionY color faceX faceY faceZ distance roll",
     { x = "number", y = "number", z = "number", w = "number", h = "number", resX = "number", resY = "number" }, function(a)
@@ -363,7 +363,7 @@ define("dgsCreate3DLine", "x y z rx ry rz lineWidth color maxDistance", XYZ, fun
     return dgs3DLine(a.x, a.y, a.z, a.rx, a.ry, a.rz, a.lineWidth, a.color, a.maxDistance)
 end)
 
--- 四种 3D 元素都能用的函数
+-- Functions usable by all four 3D element types
 local function need3D(handle, name)
     local instance = need(handle, name, 1)
     if not instance.setWorldPosition then error(dgsGenAsrt(handle, name, 1, "dgs-dx3delement"), 3) end
@@ -390,7 +390,7 @@ for name, largest in pairs({ Interior = math.huge, Dimension = 65535 }) do
     _G["dgs3DGet" .. name] = function(handle) return need3D(handle, "dgs3DGet" .. name).dt[key] end
 end
 
--- ==================== 插件 ====================
+-- ==================== Plugins ====================
 
 function dgsCreateGIF(pathOrData, lazyLoad)
     if type(pathOrData) ~= "string" then error(dgsGenAsrt(pathOrData, "dgsCreateGIF", 1, "string or binary data"), 2) end
@@ -408,11 +408,11 @@ function dgsTooltipRemoveFrom(target)
     return true
 end
 
--- ==================== 按组件分的函数 ====================
+-- ==================== Per-component functions ====================
 
 --[[
-dgsLabelSetTextColor(元素, …) 这样的函数就是调用实例的 setTextColor 方法。
-名字对得上的自动生成（导出清单在 meta.xml），对不上的写在 RENAMED 里。
+Functions like dgsLabelSetTextColor(element, ...) call the instance's setTextColor method.
+Names that match are generated automatically (export list in meta.xml); mismatches are written in RENAMED.
 ]]
 local PREFIXES = {
     "Label", "Button", "Image", "CheckBox", "RadioButton", "SwitchButton", "ProgressBar", "ScrollBar", "ScrollPane", "ScalePane",
@@ -435,11 +435,11 @@ local function outward(value, ...)
     return value, outward(...)
 end
 
--- 旧版没有图片时返回 false，新版的 getImage 返回 nil
+-- The old version returns false when there is no image; the new getImage returns nil
 function dgsImageGetImage(handle)
     return outward(need(handle, "dgsImageGetImage", 1, "dgs-dximage"):getImage() or false)
 end
--- 返回 r, g, b, a；whole 为 true 时返回合好的一个颜色
+-- Returns r, g, b, a; when whole is true, returns one combined color
 function dgsLabelGetColor(handle, whole)
     local color = need(handle, "dgsLabelGetColor", 1, "dgs-dxlabel").dt.textColor
     if whole then return color end

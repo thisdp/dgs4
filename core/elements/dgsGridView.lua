@@ -1,39 +1,39 @@
 --[[
 ================================================================================
-DGS4 网格视图元素 - dgsGridView (HTML-like GridView / CSS Flexbox Wrap)
+DGS4 grid view element - dgsGridView (HTML-like GridView / CSS Flexbox Wrap)
 ================================================================================
 
-核心理念：借鉴 CSS `flex-wrap: wrap` + 虚拟滚动的设计思想。
-  与 dgsTable 互补 —— Table 处理结构化列数据，GridView 处理自由网格布局。
+Core idea: borrow CSS `flex-wrap: wrap` + virtual scrolling.
+  Complements dgsTable — Table handles structured column data, GridView handles free grid layout.
 
-特性：
-  1. 项导向（item-based）：每项是独立渲染单元
-  2. 自动换行流式布局：固定列数 或 自适应列数
-  3. 自定义 item renderer：每个项完全自由渲染
-  4. 虚拟渲染：仅渲染可见项，支持海量数据
-  5. 等宽/等高 或 自适应项尺寸
-  6. 内边距 + 间距控制
-  7. 单选/多选
-  8. 垂直/水平滚动
+Features:
+  1. Item-based: each item is an independent render unit
+  2. Auto-wrapping flow layout: fixed or adaptive column count
+  3. Custom item renderer: each item is rendered completely freely
+  4. Virtual rendering: only visible items are rendered, supporting huge data
+  5. Equal width/height or adaptive item sizes
+  6. Padding + spacing control
+  7. Single/multi selection
+  8. Vertical/horizontal scrolling
 
-继承链：dgsElement → dgsElement2D → dgsGridView
-类型名: "dgs-gridview"
+Inheritance chain: dgsElement → dgsElement2D → dgsGridView
+Type name: "dgs-gridview"
 
-使用示例:
+Usage example:
   local gv = dgsGridView(parent, 10, 10, 400, 300)
-  gv:setColumns(5)                    -- 固定5列
-  gv:setItemSize(72, 88)              -- 每项 72x88
-  gv:setSpacing(8, 8)                 -- 间距
+  gv:setColumns(5)                    -- fixed 5 columns
+  gv:setItemSize(72, 88)              -- each item 72x88
+  gv:setSpacing(8, 8)                 -- spacing
   gv:setItemRenderer(function(gv, item, x, y, w, h, index, state)
-      -- 选中高亮
+      -- selection highlight
       if state.selected then
           dxDrawRectangle(x, y, w, h, tocolor(60, 100, 160, 200))
       end
-      -- 图标
+      -- icon
       if item.icon then
           dxDrawImage(x+4, y+4, w-8, h-28, item.icon)
       end
-      -- 名称
+      -- name
       dxDrawText(item.name or "", x+2, y+h-22, x+w-2, y+h-4,
           tocolor(255,255,255,255), 0.8, 0.8, "default", "center", "center", ...)
   end)
@@ -54,12 +54,12 @@ local dxGetTextWidth = dxGetTextWidth
 local dxGetFontHeight = dxGetFontHeight
 local getTickCount = getTickCount
 
--- @dgsLazy 首次调用才加载本文件（tools/scan_lazy.py 扫描生成 wake）
+-- @dgsLazy this file is loaded only on first call (tools/scan_lazy.py scans to generate wake)
 class "dgsGridView" { extends = {dgsElement2D},
 
 --[[
 ================================================================================
-构造函数
+Constructor
 ================================================================================
 ]]
     dgsGridView = function(self, parent, x, y, w, h)
@@ -67,25 +67,25 @@ class "dgsGridView" { extends = {dgsElement2D},
 
         x = x or 0; y = y or 0; w = w or 400; h = h or 300
 
-        -- ==================== 布局配置 ====================
-        self.dt._columns = 5                    -- 列数（nil=自适应, number=固定）
-        self.dt._itemWidth = 72                 -- 项宽度（nil=自适应）
-        self.dt._itemHeight = 88                -- 项高度（nil=自适应）
-        self.dt._spacingX = 8                   -- 水平间距
-        self.dt._spacingY = 8                   -- 垂直间距
+        -- ==================== Layout configuration ====================
+        self.dt._columns = 5                    -- Columns (nil=adaptive, number=fixed)
+        self.dt._itemWidth = 72                 -- Item width (nil=adaptive)
+        self.dt._itemHeight = 88                -- Item height (nil=adaptive)
+        self.dt._spacingX = 8                   -- Horizontal spacing
+        self.dt._spacingY = 8                   -- Vertical spacing
         self.dt._padding = { left = 4, top = 4, right = 4, bottom = 4 }
 
-        -- ==================== 计算后的布局数据 ====================
-        self.dt._computedCols = 5               -- 实际计算的列数
+        -- ==================== Computed layout data ====================
+        self.dt._computedCols = 5               -- Actual computed column count
         self.dt._computedItemW = 72
         self.dt._computedItemH = 88
-        self.dt._computedRows = 0               -- 总行数
+        self.dt._computedRows = 0               -- Total rows
 
-        -- ==================== 数据 ====================
+        -- ==================== Data ====================
         self.dt._dataSource = {}
         self.dt._dataLength = 0
 
-        -- ==================== 外观 ====================
+        -- ==================== Appearance ====================
         self.dt.bgColor = tocolor(30, 30, 30, 255)
         self.dt._itemBgColor = tocolor(45, 45, 45, 255)
         self.dt._itemHoverColor = tocolor(65, 65, 80, 255)
@@ -94,12 +94,12 @@ class "dgsGridView" { extends = {dgsElement2D},
         self.dt.font = "default"
         self.dt.clip = true
 
-        -- ==================== 选择 ====================
+        -- ==================== Selection ====================
         self.dt._selectionMode = "single"       -- "single" | "multi" | "none"
         self.dt._selectedIndices = {}           -- {[index] = true}
         self.dt._lastSelected = -1
 
-        -- ==================== 滚动 ====================
+        -- ==================== Scrolling ====================
         self.dt._scrollOffsetY = 0
         self.dt._scrollSensitivity = 40
         self.dt._scrollBarThick = 10
@@ -107,12 +107,12 @@ class "dgsGridView" { extends = {dgsElement2D},
         self.dt._scrollBarDragStartY = 0
         self.dt._scrollBarDragStartOffset = 0
 
-        -- ==================== 渲染器 ====================
-        -- 内置默认渲染器
-        self.dt._itemRenderer = nil             -- nil = 使用内置默认
-        -- 注：如果外面调用了 setItemRenderer，这里会被覆盖
+        -- ==================== Renderers ====================
+        -- Built-in default renderer
+        self.dt._itemRenderer = nil             -- nil = use the built-in default
+        -- Note: if setItemRenderer is called from outside, this is overridden
 
-        -- 鼠标状态
+        -- Mouse state
         self.dt._mouse = {
             hoverIndex = -1,
             isDown = false,
@@ -121,7 +121,7 @@ class "dgsGridView" { extends = {dgsElement2D},
             lastClickIndex = -1,
         }
 
-        -- 滚动条可见性
+        -- Scrollbar visibility
         self.dt._scrollBarVisible = false
 
         self:setPosition(x, y)
@@ -134,12 +134,12 @@ class "dgsGridView" { extends = {dgsElement2D},
 
 --[[
 ================================================================================
-布局配置 API
+Layout configuration API
 ================================================================================
 ]]
-    -- 设置列数 (nil = 自适应, number = 固定)
+    -- Set columns (nil = adaptive, number = fixed)
     setColumns = function(self, cols)
-        self.dt._columns = cols  -- nil 或 number
+        self.dt._columns = cols  -- nil or number
         self:markDirty()
         return true
     end,
@@ -148,7 +148,7 @@ class "dgsGridView" { extends = {dgsElement2D},
         return self.dt._columns
     end,
 
-    -- 设置项尺寸 (nil = 自适应)
+    -- Set item size (nil = adaptive)
     setItemSize = function(self, w, h)
         self.dt._itemWidth = w
         self.dt._itemHeight = h
@@ -160,7 +160,7 @@ class "dgsGridView" { extends = {dgsElement2D},
         return self.dt._itemWidth, self.dt._itemHeight
     end,
 
-    -- 设置间距
+    -- Set spacing
     setSpacing = function(self, x, y)
         self.dt._spacingX = tonumber(x) or 8
         self.dt._spacingY = tonumber(y) or self.dt._spacingX
@@ -172,7 +172,7 @@ class "dgsGridView" { extends = {dgsElement2D},
         return self.dt._spacingX, self.dt._spacingY
     end,
 
-    -- 设置内边距
+    -- Set padding
     setPadding = function(self, left, top, right, bottom)
         self.dt._padding = {
             left = tonumber(left) or 0,
@@ -191,7 +191,7 @@ class "dgsGridView" { extends = {dgsElement2D},
 
 --[[
 ================================================================================
-数据 API
+Data API
 ================================================================================
 ]]
     setDataSource = function(self, dataSource, preserveSelection)
@@ -218,7 +218,7 @@ class "dgsGridView" { extends = {dgsElement2D},
         return self.dt._dataSource[index]
     end,
 
-    -- 添加项
+    -- Add an item
     addItem = function(self, itemData, index)
         index = index or (self.dt._dataLength + 1)
         table.insert(self.dt._dataSource, math.min(index, self.dt._dataLength + 1), itemData)
@@ -227,13 +227,13 @@ class "dgsGridView" { extends = {dgsElement2D},
         return math.min(index, self.dt._dataLength)
     end,
 
-    -- 删除项
+    -- Remove an item
     removeItem = function(self, index)
         if index < 1 or index > self.dt._dataLength then return false end
         table.remove(self.dt._dataSource, index)
         self.dt._dataLength = #self.dt._dataSource
         self.dt._selectedIndices[index] = nil
-        -- 调整后面选中索引
+        -- Adjust later selected indices
         local newSel = {}
         for idx in pairs(self.dt._selectedIndices) do
             if idx > index then newSel[idx - 1] = true
@@ -245,7 +245,7 @@ class "dgsGridView" { extends = {dgsElement2D},
         return true
     end,
 
-    -- 清空
+    -- Clear
     clear = function(self)
         self.dt._dataSource = {}
         self.dt._dataLength = 0
@@ -257,10 +257,10 @@ class "dgsGridView" { extends = {dgsElement2D},
 
 --[[
 ================================================================================
-渲染器 API
+Renderer API
 ================================================================================
 ]]
-    -- 设置自定义项渲染器
+    -- Set a custom item renderer
     -- fn(gv, itemData, x, y, w, h, index, state)
     -- state: { hovered, selected, pressed }
     setItemRenderer = function(self, renderFn)
@@ -276,7 +276,7 @@ class "dgsGridView" { extends = {dgsElement2D},
 
 --[[
 ================================================================================
-选择 API
+Selection API
 ================================================================================
 ]]
     setSelectionMode = function(self, mode)
@@ -339,7 +339,7 @@ class "dgsGridView" { extends = {dgsElement2D},
 
 --[[
 ================================================================================
-外观 API
+Appearance API
 ================================================================================
 ]]
     setItemBgColor = function(self, color) self.dt._itemBgColor = color; self:markDirty() end,
@@ -347,7 +347,7 @@ class "dgsGridView" { extends = {dgsElement2D},
     setItemSelectedColor = function(self, color) self.dt._itemSelectedColor = color; self:markDirty() end,
     setScrollSensitivity = function(self, px) self.dt._scrollSensitivity = tonumber(px) or 40 end,
 
-    -- 滚动到指定项
+    -- Scroll to a given item
     scrollToItem = function(self, index)
         if self.dt._computedCols <= 0 then return end
         local cols = self.dt._computedCols
@@ -371,43 +371,43 @@ class "dgsGridView" { extends = {dgsElement2D},
 
 --[[
 ================================================================================
-内部：布局计算
+Internal: layout calculation
 ================================================================================
 ]]
     _computeLayout = function(self, viewW, viewH)
         local pad = self.dt._padding
         local availW = viewW - pad.left - pad.right
 
-        -- 计算列数
+        -- Compute column count
         local cols = self.dt._columns
         if self.dt._itemWidth then
-            -- 固定项宽：计算能放多少列
+            -- Fixed item width: compute how many columns fit
             local itemW = self.dt._itemWidth + self.dt._spacingX
             local computedCols = math.floor((availW + self.dt._spacingX) / itemW)
             computedCols = math.max(1, computedCols)
             if cols then
-                -- 用户指定了列数 → 取最小值
+                -- User specified a column count → take the minimum
                 computedCols = math.min(computedCols, cols)
             end
             self.dt._computedCols = computedCols
             self.dt._computedItemW = self.dt._itemWidth
         elseif cols then
-            -- 固定列数：计算项宽
+            -- Fixed column count: compute item width
             local totalSpacing = self.dt._spacingX * (cols - 1)
             self.dt._computedItemW = math.floor((availW - totalSpacing) / cols)
             self.dt._computedCols = cols
         else
-            -- 完全自适应：默认4列
+            -- Fully adaptive: default 4 columns
             local c = 4
             local totalSpacing = self.dt._spacingX * (c - 1)
             self.dt._computedItemW = math.floor((availW - totalSpacing) / c)
             self.dt._computedCols = c
         end
 
-        -- 计算项高度
-        self.dt._computedItemH = self.dt._itemHeight or self.dt._computedItemW  -- 默认正方形
+        -- Compute item height
+        self.dt._computedItemH = self.dt._itemHeight or self.dt._computedItemW  -- Square by default
 
-        -- 计算总行数
+        -- Compute total rows
         if self.dt._computedCols > 0 then
             self.dt._computedRows = math.ceil(self.dt._dataLength / self.dt._computedCols)
         else
@@ -417,7 +417,7 @@ class "dgsGridView" { extends = {dgsElement2D},
 
 --[[
 ================================================================================
-内部：获取项在视图中的位置
+Internal: get item position in the view
 ================================================================================
 ]]
     _getItemRect = function(self, index)
@@ -474,7 +474,7 @@ class "dgsGridView" { extends = {dgsElement2D},
 
 --[[
 ================================================================================
-update() - 计算布局
+update() - compute layout
 ================================================================================
 ]]
     update = function(self)
@@ -485,7 +485,7 @@ update() - 计算布局
 
 --[[
 ================================================================================
-render() - 主渲染
+render() - main rendering
 ================================================================================
 ]]
     render = function(self)
@@ -498,7 +498,7 @@ render() - 主渲染
 
         local dataLen = self.dt._dataLength
         if dataLen == 0 then
-            -- 空状态提示
+            -- Empty state message
             dxDrawRectangle(x, y, w, h, self.dt.bgColor, self.dt.postGUI)
             local emptyText = self.dt._emptyText or "(无数据)"
             local tw = dxGetTextWidth(emptyText, 1, "default", false)
@@ -510,19 +510,19 @@ render() - 主渲染
             return
         end
 
-        -- 背景
+        -- Background
         dxDrawRectangle(x, y, w, h, self.dt.bgColor, self.dt.postGUI)
 
-        -- 可见范围
+        -- Visible range
         local firstIdx, lastIdx = self:_getVisibleRange()
         local scrollY = self.dt._scrollOffsetY
 
-        -- 鼠标状态
+        -- Mouse state
         local mx = gInputState and gInputState.mousePos and gInputState.mousePos.x or 0
         local my = gInputState and gInputState.mousePos and gInputState.mousePos.y or 0
         local hoverIdx = -1
 
-        -- 确定鼠标悬停项
+        -- Determine hovered item
         if mx >= x and mx <= x + w and my >= y and my <= y + h then
             local relX = mx - x
             local relY = my - y + scrollY
@@ -550,14 +550,14 @@ render() - 主渲染
         end
         self.dt._mouse.hoverIndex = hoverIdx
 
-        -- 渲染可见项
+        -- Render visible items
         local renderer = self.dt._itemRenderer or self._defaultItemRenderer
         for idx = firstIdx, lastIdx do
             if idx >= 1 and idx <= dataLen then
                 local itemX, itemY, itemW, itemH = self:_getItemRect(idx)
                 if itemX then
                     local drawY = y + itemY - scrollY
-                    -- 检查是否在可视区域内
+                    -- Check whether inside the visible area
                     if drawY + itemH >= y and drawY <= y + h then
                         local itemData = self.dt._dataSource[idx]
                         local isSelected = self.dt._selectedIndices[idx] == true
@@ -581,18 +581,18 @@ render() - 主渲染
             end
         end
 
-        -- 滚动条
+        -- Scrollbar
         self:_renderScrollBar(x + w - self.dt._scrollBarThick, y,
             self.dt._scrollBarThick, h)
     end,
 
 --[[
 ================================================================================
-内置默认项渲染器
+Built-in default item renderer
 ================================================================================
 ]]
     _defaultItemRenderer = function(gv, item, x, y, w, h, index, state)
-        -- 背景
+        -- Background
         local bgColor
         if state.pressed then
             bgColor = gv.dt._itemSelectedColor
@@ -605,13 +605,13 @@ render() - 主渲染
         end
         dxDrawRectangle(x, y, w, h, bgColor, gv.dt.postGUI)
 
-        -- 边框（选中）
+        -- Border (selected)
         if state.selected then
             dxDrawRectangle(x, y, w, 2, tocolor(255, 255, 255, 200), gv.dt.postGUI)
             dxDrawRectangle(x, y + h - 2, w, 2, tocolor(255, 255, 255, 200), gv.dt.postGUI)
         end
 
-        -- 文本（默认用 item 的 text/name 字段，或 item 本身如果是字符串）
+        -- Text (by default uses the item's text/name field, or the item itself if it is a string)
         local displayText = item
         if type(item) == "table" then
             displayText = item.text or item.name or item.title or tostring(index)
@@ -631,7 +631,7 @@ render() - 主渲染
 
 --[[
 ================================================================================
-内部：滚动条
+Internal: scrollbar
 ================================================================================
 ]]
     _renderScrollBar = function(self, sbX, sbY, sbW, sbH)
@@ -650,11 +650,11 @@ render() - 主渲染
         local scrollRatio = self.dt._scrollOffsetY / maxScroll
         local thumbY = sbY + thumbTravel * scrollRatio
 
-        -- 轨道
+        -- Track
         dxDrawRectangle(sbX, sbY, sbW, sbH,
             tocolor(25, 25, 25, 180), self.dt.postGUI)
 
-        -- 滑块
+        -- Thumb
         local thumbColor = self.dt._scrollBarDragging
             and tocolor(150, 150, 150, 255)
             or tocolor(90, 90, 90, 255)
@@ -664,7 +664,7 @@ render() - 主渲染
 
 --[[
 ================================================================================
-事件处理
+Event handling
 ================================================================================
 ]]
     onMouseDown = function(self, button, absX, absY)
@@ -675,7 +675,7 @@ render() - 主渲染
         local x, y = cache.position.x, cache.position.y
         local w, h = cache.size.w, cache.size.h
 
-        -- 滚动条拖动
+        -- Scrollbar dragging
         local sbX = x + w - self.dt._scrollBarThick
         if self.dt._scrollBarVisible and absX >= sbX and absX <= sbX + self.dt._scrollBarThick
             and absY >= y and absY <= y + h then
@@ -685,13 +685,13 @@ render() - 主渲染
             return
         end
 
-        -- 点击项
+        -- Item click
         local hoverIdx = self.dt._mouse.hoverIndex
         if hoverIdx >= 1 then
             self.dt._mouse.isDown = true
             self.dt._mouse.clickIndex = hoverIdx
 
-            -- 双击检测
+            -- Double-click detection
             local now = getTickCount()
             if hoverIdx == self.dt._mouse.lastClickIndex
                 and now - self.dt._mouse.lastClickTime < 400 then
@@ -701,13 +701,13 @@ render() - 主渲染
             self.dt._mouse.lastClickTime = now
             self.dt._mouse.lastClickIndex = hoverIdx
 
-            -- 选择处理
+            -- Selection handling
             local mode = self.dt._selectionMode
             if mode == "single" then
                 self.dt._selectedIndices = { [hoverIdx] = true }
                 self.dt._lastSelected = hoverIdx
             elseif mode == "multi" then
-                -- 切换选中
+                -- Toggle selection
                 if self.dt._selectedIndices[hoverIdx] then
                     self.dt._selectedIndices[hoverIdx] = nil
                 else
@@ -752,7 +752,7 @@ render() - 主渲染
 
 --[[
 ================================================================================
-覆盖 isHit - 整个视图区域可交互
+Override isHit - the whole view area is interactive
 ================================================================================
 ]]
     isHit = function(self, mouseX, mouseY)
@@ -766,7 +766,7 @@ render() - 主渲染
 
 --[[
 ================================================================================
-销毁
+Destroy
 ================================================================================
 ]]
     destroy = function(self)

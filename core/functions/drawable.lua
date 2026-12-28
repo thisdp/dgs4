@@ -1,46 +1,46 @@
 --[[
 ================================================================================
-DGS4 可绘制对象层（通用底层 L1）
+DGS4 drawable object layer (shared low-level layer L1)
 ================================================================================
 
-职责：统一回答两个问题——
-  1. "这个句柄是什么？"（是 DGS 实例？原生 MTA 资源？还是插件对象？）
-  2. "该用什么函数把它画出来？"
+Responsibility: answer two questions uniformly —
+  1. "What is this handle?" (a DGS instance? a native MTA resource? or a plugin object?)
+  2. "Which function should draw it?"
 
-DGS 里能被画到屏幕上的东西分四类：
+Things in DGS that can be drawn to the screen fall into four categories:
 
-  1. DGS 实例          —— 有自己的 render() 方法，由渲染树直接调用
-  2. 原生 MTA 资源      —— shader / texture / material / renderTarget / screenSource
-                          dxDrawImage / dxDrawImageSection 可直接吃
-  3. 图集切片表         —— {texture, u, v, w, h}，由 dxDrawImageSection 处理
-  4. 插件对象          —— 第三方注册的自定义可绘制类型，需要查注册表
+  1. DGS instances        —— have their own render() method, called directly by the render tree
+  2. Native MTA resources  —— shader / texture / material / renderTarget / screenSource
+                          dxDrawImage / dxDrawImageSection can consume them directly
+  3. Atlas section tables  —— {texture, u, v, w, h}, handled by dxDrawImageSection
+  4. Plugin objects       —— custom drawable types registered by third parties, need a registry lookup
 
-第 4 类需要一张"插件名 -> 绘制函数"的注册表。老版本这张表叫 dgsCustomTexture，
-元素数据叫 dgsElementData（以 MTA element 为键的全局表）。老设计有两个毛病：
+Category 4 needs a "plugin name -> draw function" registry. The old version called this table dgsCustomTexture,
+and element data dgsElementData (a global table keyed by MTA element). The old design had two problems:
 
-  a) dgsElementData 与元素自身数据重复存储，元素销毁时容易漏清，长跑必泄漏；
-  b) 类型名和字段名散落在各处、没有单一真相源 —— 本次修复的
-     "dgs-dxcustomrenderer" 就是对不上新类型名 "dgs-customrenderer" 的后果，
-     而且它失败得静默：dgsDrawImage 直接对 nil 取索引，只在真正画图时才炸。
+  a) dgsElementData duplicated the element's own data; easy to miss on destroy, so long runs must leak;
+  b) type and field names were scattered with no single source of truth — the "dgs-dxcustomrenderer"
+     fixed this round was a mismatch against the new type name "dgs-customrenderer",
+     and it failed silently: dgsDrawImage indexed nil directly and only blew up when actually drawing.
 
-新设计：
-  - 元素数据一律走 instance.dt（唯一真相源），不再有第二张表
-  - 插件注册表为 gDGSCustomTexture，只能用 dgsRegisterCustomTexture 写
-  - 元素用 dt.asPlugin 声明自己的插件名
-  - 解析走 dgsResolveDrawableInstance（严格版，见下）
+New design:
+  - element data always goes through instance.dt (single source of truth), no second table
+  - the plugin registry is gDGSCustomTexture, writable only via dgsRegisterCustomTexture
+  - elements declare their plugin name in dt.asPlugin
+  - resolution goes through dgsResolveDrawableInstance (strict version, see below)
 ]]
 
--- ==================== 插件注册表 ====================
+-- ==================== Plugin registry ====================
 
--- 插件名 -> 绘制函数
--- 绘制函数签名（与老版本 dgsCustomTexture 保持一致，便于旧插件迁移）：
+-- plugin name -> draw function
+-- Draw function signature (same as old dgsCustomTexture, for easy migration of old plugins):
 --   function(posX, posY, width, height, _, _, _, _, drawable,
 --            rotation, rotationX, rotationY, color, postGUI, isInRndTgt)
 gDGSCustomTexture = {}
 
--- 注册一个自定义可绘制类型。
--- pluginName: 唯一名字，元素通过 dt.asPlugin = pluginName 使用它
--- drawFunction: 见上方签名
+-- Register a custom drawable type.
+-- pluginName: unique name; elements use it via dt.asPlugin = pluginName
+-- drawFunction: see the signature above
 function dgsRegisterCustomTexture(pluginName, drawFunction)
 	if type(pluginName) ~= "string" then return false end
 	if type(drawFunction) ~= "function" then return false end
@@ -55,30 +55,30 @@ function dgsUnregisterCustomTexture(pluginName)
 	return true
 end
 
--- 取插件绘制函数；未注册返回 nil（调用方据此回退到原生绘制）
+-- Get the plugin draw function; nil if unregistered (caller falls back to native drawing)
 function dgsGetCustomTextureDrawer(pluginName)
 	if type(pluginName) ~= "string" then return nil end
 	return gDGSCustomTexture[pluginName]
 end
 
--- ==================== 句柄解析 ====================
+-- ==================== Handle resolution ====================
 
--- 严格解析：只认"这个句柄自己就是 DGS 实例"，不沿父链上溯。
+-- Strict resolution: only accepts "this handle is itself a DGS instance", no walk up the parent chain.
 --
--- 与 dgsResolveInstance 的差别在这里是本质的，不是风格问题：
--- 绘制时若沿父链上溯，一个恰好被 setElementParent 挂到 DGS 元素下的
--- 原生 shader 会被误判成那个 DGS 实例，于是本该走 dxDrawImage 的
--- 走成了自定义绘制 —— 表现为"图像画错/画不出来"，且极难定位。
--- 事件的语义是"冒泡"，父链上溯是对的；绘制的语义是"它自己是什么"，不对。
+-- The difference from dgsResolveInstance is fundamental here, not a style issue:
+-- during drawing, walking the parent chain would make a native shader that happens to be parented under a DGS element
+-- via setElementParent be misjudged as that DGS instance, so what should go through dxDrawImage
+-- goes through custom drawing instead — showing up as "image drawn wrong/not drawn", and extremely hard to locate.
+-- Event semantics are "bubbling", so walking the parent chain is right; draw semantics are "what is it itself", so it is not.
 --
--- 实现放在 function.lua 的 dgsResolveInstanceStrict：属性系统需要同一语义，
--- 两处各写一份迟早会漂移。这里保留这个名字作为【调用点标记】——
--- 看到 dgsResolveDrawableInstance 就知道此处必须严格解析，不能换成上溯版。
+-- The implementation lives in dgsResolveInstanceStrict in function.lua: the property system needs the same semantics,
+-- and two copies would drift sooner or later. This name is kept as a [call-site marker] —
+-- seeing dgsResolveDrawableInstance tells you strict resolution is required here and cannot be swapped for the walking version.
 dgsResolveDrawableInstance = dgsResolveInstanceStrict
 
--- 取句柄的插件类型名。
--- 与老版本 dgsGetPluginType 语义一致：元素声明了 asPlugin 就用它，
--- 否则退回 dgsTypeOf（原生资源会得到 "shader"/"texture"/... 等）。
+-- Get the handle's plugin type name.
+-- Same semantics as old dgsGetPluginType: if the element declared asPlugin use it,
+-- otherwise fall back to dgsTypeOf (native resources get "shader"/"texture"/... etc.).
 function dgsGetPluginType(mixed)
 	local instance = dgsResolveDrawableInstance(mixed)
 	if instance and instance.dt.asPlugin then
@@ -87,17 +87,17 @@ function dgsGetPluginType(mixed)
 	return dgsTypeOf(mixed)
 end
 
--- 该可绘制对象是否禁用了自定义绘制（禁用后回退到 dxDrawImage）
+-- Whether this drawable has custom drawing disabled (falls back to dxDrawImage)
 function dgsIsCustomTextureDisabled(mixed)
 	local instance = dgsResolveDrawableInstance(mixed)
 	return (instance and instance.dt.disableCustomTexture) and true or false
 end
 
--- ==================== 自检 ====================
+-- ==================== Self-check ====================
 
--- 把某个可绘制句柄的解析结果摊平成一条可读信息，供 /dgsdebugdraw 之类的命令使用。
--- 这类"解析结果可见"的工具是刻意提供的：本轮多个 bug 都属于
--- "解析失败但无人察觉"，让解析过程随时可打印，比事后加日志便宜得多。
+-- Flatten the resolution result of a drawable handle into one readable line, for commands like /dgsdebugdraw.
+-- Such "resolution result visible" tools are provided deliberately: many bugs this round were
+-- "resolution failed but nobody noticed"; printing the process anytime is far cheaper than adding logs afterward.
 function dgsDescribeDrawable(mixed)
 	local instance = dgsResolveDrawableInstance(mixed)
 	local pluginType = dgsGetPluginType(mixed)
@@ -111,8 +111,8 @@ function dgsDescribeDrawable(mixed)
 		instance and "yes" or "no")
 end
 
--- 这个东西要用注册的画法吗？普通贴图返回 nil。每次画图都会问，所以先挡掉最常见的情况。
--- 别处（兼容层）还有自己的一套登记时，放进 gDrawerFinders。
+-- Should this thing use a registered draw method? Normal textures return nil. Asked on every draw, so reject the most common case first.
+-- When other places (compat layer) also have their own registrations, put them in gDrawerFinders.
 gDrawerFinders = {}
 function dgsFindDrawer(image)
 	local instance = type(image) == "table" and image or gElementsByMTAElement[image]
