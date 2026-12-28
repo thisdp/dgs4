@@ -48,6 +48,13 @@ local M = {
     nothing = { ["()"] = true, ["(nil)"] = true, ["(false)"] = true },      -- 没有返回值、nil、false 都算“没有”
 
     tabOrder = "按 Tab 时 EditPreSwitch/Focus/Switched 顺序有意不同；需要精确场景才能归一。",
+    paneScrollbarFocus = "点滚动面板内置滚动条时，DGS3 焦点事件来自滚动条，DGS4 来自面板；按所属面板归一。",
+    paneRestack = "滚动面板 changeOrder=false；DGS3 提升子控件时仍带动面板。计划显式只提升子控件。",
+    idleScrollbar = "点独立滚动条滑块、位置没变，只有 DGS3 也发 Scroll；仍比真实的滚动。",
+    negativeSize = "DGS3 反画负尺寸窗口和图片；5107 证明进度条也反画。计划不生成这些负尺寸。",
+    shorterEdit = "5131：用短字替换输入框内容时，DGS3 保留旧负 showPos，DGS4 重新夹到可显示范围。仅记录画面原因，不跳过文本比较。",
+    gridEase = "5185：同一滚动百分比的短期插值不同，停稳以后都选第 3 行；不屏蔽点选事件。",
+
     cancellation = "两版取消时的区别有意保留；生成器不安装取消处理函数。",
 }
 function M.combo(a, b, order, event)
@@ -118,7 +125,8 @@ function M.mute(key, action, left, right, reparented, dragged)
     if key == "event:onDgsComboBoxStateChange" and action == "call" and left == "" then return { key } end      -- 藏起来的下拉框：dgs4 会收起
     -- 选择器只在按下时换；拖出去再松手，dgs3 不算点了
     if action == "drag" and (key == "event:onDgsSelectorSelect" or key:match("^get:Selector:")) then return { "^event:onDgsSelectorSelect$", "^get:Selector:" } end
-    -- 整段设文字：dgs4 从头看起，dgs3 停在最底下
+    -- 整段设文字：dgs4 光标和画面都留在原位，dgs3 放到最后（thisdp 定的）
+    if action == "call" and key == "get:Memo:dgsMemoGetCaretPosition" then return { "^get:Memo:", "^event:onDgsElementScroll$" } end
     if action == "call" and key:match("^get:Memo:dgsMemoGet%a*ScrollPosition") then return { "^get:Memo:dgsMemoGet%a*ScrollPosition", "^event:onDgsElementScroll$" } end
     -- 从文本框拖出去选字：dgs3 出了框就不再跟
     if dragged and key:match("^get:Memo:") then return { "^get:Memo:", "^event:onDgsTextChange$" } end
@@ -130,6 +138,17 @@ function M.mute(key, action, left, right, reparented, dragged)
         and math.abs((tonumber(left:match("%d+")) or 99) - (tonumber(right:match("%d+")) or -99)) == 1) then
         return { "^get:Edit:", "^event:onDgsTextChange$" }
     end
+end
+function M.eventSource(name, src, pane, kind, args, context, version)
+    if pane and (name == "onDgsFocus" or name == "onDgsBlur") then
+        return pane
+    end
+    if name == "onDgsElementScroll" and kind == "ScrollBar" and version == 3
+        and (context == "click" or context == "drag") and type(args[2]) == "number" and args[2] == args[3]
+        and type(args[4]) == "number" and args[4] == args[5] then
+        return nil
+    end
+    return src
 end
 function M.event(name, src, args, context, target)
     if name == "onDgsCursorTypeChange" then return false end

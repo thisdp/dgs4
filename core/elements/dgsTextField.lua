@@ -418,13 +418,16 @@ class "dgsTextField" { extends = { dgsElement2D },
         local old = not dt.multiline and self:getInputText() or nil
         -- 单行框里文字没变：光标不动，也不发事件
         if text == old and not spans and not dt.paragraphs[1].spans then return true end
+        local oldL, oldC = dt.cl, dt.cc
         dt.paragraphs = { dgsParagraph("") }
         local l, c = self:replaceRange(1, 0, 1, 0, text, spans)
-        if dt.caretAtStart then l, c = 1, 0 end
+        -- 多行框：光标留在原来的位置，新文字没有那么长就停在最后
+        if dt.multiline then l, c = self:clampPosition(oldL, oldC) end
         dt.cl, dt.cc, dt.al, dt.ac = l, c, l, c
         dt.goalX, dt.caretEnd = nil, nil
         dt.undoHistory, dt.redoHistory = {}, {}
         self:textChanged(old)
+        if dt.multiline and l == oldL and c == oldC then dt.followCaret = false end     -- 光标没动，画面也不动
         return true
     end,
 

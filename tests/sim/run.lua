@@ -21,7 +21,7 @@ local dir = scenario:match("^(.*)/") or "."
 local env = Sim.load("test", dir, {scripts = {}})
 env.Sim, env.version, env.arg = Sim, version, arg
 local shots, notes = {}, {}
-function env.shot(name) Sim.step(1) Sim.keepFrames = Sim.keepFrames or {} Sim.keepFrames[Sim.frame] = name shots[#shots + 1] = {name = name, frame = Sim.frame} end
+function env.shot(name, frames) Sim.step(frames or 1) Sim.keepFrames = Sim.keepFrames or {} Sim.keepFrames[Sim.frame] = name shots[#shots + 1] = {name = name, frame = Sim.frame} end
 function env.note(name, ...)
 	local parts = {}
 	for i = 1, select("#", ...) do

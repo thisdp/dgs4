@@ -41,7 +41,7 @@ end
   { image = , width = , height = , color = , alt = 取回纯文本时代替它的文字 }
 颜色可以是数字，也可以是 "#FF0000"、"rgba(…)"。coded 为 true 时段里的 #RRGGBB 当颜色码。
 ]]
-local function colorOf(value) return type(value) == "string" and dgsCSSParseColor(value) or value end
+local colorOf = dgsReadColor
 local FONTS = { default = "default-bold" }          -- 自带字体里只有它有粗体
 function dgsParseRichText(value, coded)
     if type(value) ~= "table" then return tostring(value == nil and "" or value) end

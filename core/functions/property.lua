@@ -312,6 +312,7 @@ function dgsBuildPropertyIndex(typeName)
 		if desc and type(desc.properties) == "table" then
 			for propName, entry in pairs(desc.properties) do
 				index[propName] = entry
+				if entry.plain and (propName:find("[cC]olor") or propName == "textBackground") then entry.isColor = true end		-- "#73E2C9", "gold" etc. are accepted
 			end
 		end
 	end
@@ -553,6 +554,10 @@ function dgsSetProperty(handle, propName, ...)
 	local entry = index[propName]
 	if entry and entry.plain then
 		local value, old = (...), dt[propName]
+		if entry.isColor and type(value) ~= "number" and value ~= nil then
+			value = dgsReadColor(value)
+			if value == nil then return false end
+		end
 		if sameValue(value, old) then return true end
 		dt[propName] = value
 		if entry.changed then entry.changed(instance, value, old) end
@@ -592,6 +597,10 @@ function dgsSetProperty(handle, propName, ...)
 		-- 先校验输入（第一个参数），再交给 onSet —— 校验的是"调用方给的值"，
 		-- 而不是 onSet 落地后的形态（后者由元素自己负责）。
 		local firstArg = ...
+		if entry.type == "color" and type(firstArg) == "string" then
+			local color = dgsReadColor(firstArg)
+			return color ~= nil and dgsSetProperty(instance, propName, color)
+		end
 		if firstArg ~= nil then
 			local valid, reason = dgsCheckPropertyValue(firstArg, entry.type)
 			if not valid then

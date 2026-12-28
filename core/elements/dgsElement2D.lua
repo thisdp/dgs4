@@ -117,6 +117,7 @@ class "dgsElement2D" { extends = {dgsElement},
 ]]
 
     setColor = function(self, r, g, b, a)
+        if type(r) == "string" then r = dgsReadColor(r) end
         if type(r) == "number" and type(g) == "number" and type(b) == "number" then
             a = a or 255
             self.dt.color = tocolor(r, g, b, a)

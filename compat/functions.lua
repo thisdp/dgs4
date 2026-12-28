@@ -190,7 +190,17 @@ setter("dgsSetVisible", function(instance, visible) instance:setVisible(visible 
 function dgsGetVisible(handle, selfOnly)
     local instance = need(handle, "dgsGetVisible")
     if selfOnly then return instance.dt.visible end
-    return instance:isVisible()
+    -- 页签的可见标志也用于页眉，不能随选中项覆盖。这里只算内容的有效可见性，
+    -- 直接看已选页而不是下一帧才更新的 slot.hidden。页眉本身仍可见。
+    local target = instance
+    while instance do
+        if not instance.dt.visible then return false end
+        local parent = instance.parent
+        if instance ~= target and instance.dt.type == "dgs-tab" and parent and parent.dt.type == "dgs-tabpanel"
+            and parent:getActiveTab() ~= instance then return false end
+        instance = parent
+    end
+    return true
 end
 
 setter("dgsSetEnabled", function(instance, enabled) instance:setEnabled(enabled) end)

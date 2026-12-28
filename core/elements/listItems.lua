@@ -123,6 +123,7 @@ end
 -- 三态的颜色参数：一个颜色、{ 平常, 悬停, 选中 }，或 r, g, b, a
 function dgsListItems.colorArguments(a, b, c, d)
     if b and c then a = tocolor(a, b, c, d or 255) end
+    a = dgsReadColor(a)
     if type(a) == "table" then return { a[1], a[2] or a[1], a[3] or a[1] } end
     return a and { a, a, a } or nil
 end

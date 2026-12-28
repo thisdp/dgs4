@@ -19,7 +19,7 @@ local function world(version)
     local env = S.load("fuzz", basedir, {scripts={}})
     assert(S.run(env, 'loadstring(exports.dgs:dgsImportFunction())()'))
     env.E, env.Sim = {}, S
-    local test = { S=S, env=env, res=res, ids={}, events={}, kinds={}, cache={}, errorCount=0, stepErrors={} }
+    local test = { S=S, env=env, res=res, ids={}, events={}, kinds={}, cache={}, errorCount=0, stepErrors={}, paneBars={}, version=version }
     local originalLog = S.log
     S.log = function(level, msg, context)
         if level == 1 then
@@ -101,6 +101,12 @@ local function world(version)
         local ok, result = S.run(env,fn)
         if action=="create" and ok and S.isElement(result[1]) then
             env.E[id], test.ids[result[1]], test.kinds[id] = result[1], id, op[3]
+            if op[3] == "ScrollPane" then
+                local bars = env.dgsScrollPaneGetScrollBar(result[1])
+                if type(bars) == "table" then
+                    for _,bar in ipairs(bars) do test.paneBars[bar] = "E"..id end
+                end
+            end
         end
         if action=="create" then S.step(2) end      -- 新元素要过一两帧才能点到、指到
         return ok and test.tuple(result) or err("lua"), test.events, test.errorCount>prev
@@ -125,7 +131,8 @@ local function eventList(w, ev, common, context, target)
     local by, order = {}, {}
     for _,e in ipairs(ev) do
         local name, src, args = e[1], w.handle(e[2]), e[3]
-        if common[name] and K.event(name,src,args,context,target) then
+        src = K.eventSource(name,src,w.paneBars[e[2]],w.kinds[w.ids[e[2]]],args,context,w.version)
+        if src and common[name] and K.event(name,src,args,context,target) then
             if not by[name] then by[name]={} end
             local row = src..w.tuple(args)
             -- dgs3 点别处时会对同一个元素连发两次 Blur
@@ -145,11 +152,21 @@ local function difference(plan, screens, only)
     local common = {}
     for ev in pairs(a.S.events or {}) do common[ev]=true end
     local groups, checked, muted, reparented, dragged, wheeled = {},0,{},false,false,false
+    local mutedSet, reasons = {}, {}
+    local function saveScreens(beforeA,beforeB)
+        export(a.S,{{frame=beforeA,name="last"}},screens.."_dgs3")
+        export(b.S,{{frame=beforeB,name="last"}},screens.."_dgs4")
+    end
     for i,op in ipairs(plan) do
         local action, id = op[1], op[2]
         reparented, dragged = reparented or action=="parent", dragged or action=="drag"
         wheeled = wheeled or action=="wheel"
         local opName = action=="call" and op[3] or action=="create" and ("create:"..op[3]) or action
+        local beforeA,beforeB = a.S.frame,b.S.frame
+        -- Sim.step may prune old draw lists during a multi-frame input operation.
+        if screens and #muted==0 then
+            a.S.keepFrames,b.S.keepFrames = {[beforeA]=true},{[beforeB]=true}
+        end
         local ra, ea, xa = a.step(op)
         local rb, eb, xb = b.step(op)
         local found
@@ -165,13 +182,28 @@ local function difference(plan, screens, only)
             end
             for _,p in ipairs(muted) do if k==p or k:match(p) then return end end
             local known = K.mute(k,action,l,r,reparented,dragged)
-            if known then for _,p in ipairs(known) do muted[#muted+1]=p end; return end
+            if known then
+                local fresh=false
+                for _,p in ipairs(known) do
+                    if not mutedSet[p] then
+                        mutedSet[p]=true
+                        muted[#muted+1]=p
+                        fresh=true
+                    end
+                end
+                if fresh then reasons[#reasons+1] = opName..": "..k end
+                return
+            end
             if only and (only.key~=k or only.a~=l or only.b~=r or only.op~=opName or only.target~=target) then return end
             if not groups[k] then groups[k] = {key=k,a=l,b=r,i=i,target=target,query=q,op=opName} end
             found=true
         end
         if xa and not xb and K.dgs3OnlyError(a.stepErrors) then     -- dgs3 自己出错，后面的画面和事件都不可信
-            return groups, checked
+            if screens and #muted==0 then
+                saveScreens(beforeA,beforeB)
+                return groups,checked,"before-dgs3-error",a.stepErrors[1],i-1
+            end
+            return groups,checked,"dgs3-error",a.stepErrors[1]
         elseif xa~=xb then add("error:"..opName,tostring(xa),tostring(xb))
         else add("return:"..opName,ra,rb) end
         local av, ao = eventList(a,ea,common,action,"E"..tostring(id))
@@ -230,13 +262,26 @@ local function difference(plan, screens, only)
         end
         if found and only then return groups,checked end
     end
-    if screens and #muted==0 then
-        for v,w in ipairs({a,b}) do
+    if screens then
+        if #muted > 0 then return groups,checked,"known-state",table.concat(reasons,"; ") end
+        local beforeA,beforeB=a.S.frame,b.S.frame
+        a.S.keepFrames,b.S.keepFrames={[beforeA]=true},{[beforeB]=true}
+        local errors = {a.errorCount,b.errorCount}
+        for _,w in ipairs({a,b}) do
+            w.stepErrors={}
             w.S.step(60)            -- 等滚动停下来
-            export(w.S,{{frame=w.S.frame,name="last"}},screens.."_dgs"..(v+2))
         end
+        if a.errorCount > errors[1] and b.errorCount == errors[2] then
+            saveScreens(beforeA,beforeB)
+            return groups,checked,"before-dgs3-error",a.stepErrors[1],#plan
+        end
+        if b.errorCount > errors[2] then
+            groups["error:settle"] = {i=#plan,a=tostring(a.errorCount>errors[1]),b="true",op="settle"}
+        end
+        saveScreens(a.S.frame,b.S.frame)
+        return groups,checked,"ready"
     end
-    return groups,checked
+    return groups,checked,"not-requested"
 end
 
 -- ddmin keeps the same typed left/right difference, not just any failure.
@@ -280,7 +325,7 @@ local function emitScene(path,plan,symptom,seed)
         local expr=P.expression(op)
         local action,id=op[1],op[2]
         if action=="create" then
-            local stmt=("E[%d] = %s"):format(id,expr)
+            local stmt=("E[%d] = %s; Sim.step(2)"):format(id,expr)
             if op[4]~=0 then stmt=("if isElement(E[%d]) then %s end"):format(op[4],stmt) end
             f:write(stmt,"\n")
         else
@@ -302,7 +347,12 @@ local function emitScene(path,plan,symptom,seed)
     elseif symptom.key=="order" then
         f:write("note('order',table.concat(events,','))\n")
     end
-    f:write("note('sim errors',Sim.errors or 0)\nshot('last')\n")
+    if symptom.currentFrame then
+        f:write("note('sim errors',Sim.errors or 0)\nshot('last', 0)\n")
+    else
+        if symptom.settle then f:write("Sim.step(59)\n") end
+        f:write("note('sim errors',Sim.errors or 0)\nshot('last')\n")
+    end
     f:close()
 end
 
@@ -311,11 +361,11 @@ if out == "--library" then
 end
 local singleKey = arg[6]
 for seed=first,first+count-1 do
-    local plan=P.generate(seed)
+    local plan=P.generate(seed,arg[7])
     local path=out.."/"..seed
-    local groups,checked=difference(plan,graphics and path)
+    local groups,checked,status,detail=difference(plan,graphics and path)
     local f=assert(io.open(path..".tsv","w"))
-    f:write("seed\t",seed,"\tsteps\t",#plan,"\tprobes\t",checked,"\n")
+    f:write("seed\t",seed,"\tsteps\t",#plan,"\tprobes\t",checked,"\t",status or "not-requested","\t",safe(detail or ""), "\n")
     for _,key in ipairs(keys(groups)) do
         local g=groups[key]
         f:write(safe(key),"\t",g.i,"\t",safe(g.a),"\t",safe(g.b),"\t",g.op,"\n")

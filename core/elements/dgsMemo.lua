@@ -45,9 +45,7 @@ class "dgsMemo" { extends = { dgsTextField },
             return element
         end
         dt.scrollbars = { bar(false, "Vertical"), bar(true, "Horizontal") }
-        dt.caretAtStart = true          -- 一开始就给的文字从头看起，不要滚到最后
         if text and text ~= "" then self:setText(text) end
-        dt.caretAtStart = nil
         return self
     end,
 

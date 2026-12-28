@@ -29,7 +29,9 @@ local function define(name, signature, required, build)
             for i = 1, #names do a[names[i]] = (select(i, ...)) end
         end
         for i = 1, #names do
-            local expected = required[names[i]]
+            local name = names[i]
+            if name:find("[cC]olor") and type(a[name]) == "string" then a[name] = dgsReadColor(a[name]) end
+            local expected = required[name]
             if expected and type(a[names[i]]) ~= expected then error(dgsGenAsrt(a[names[i]], name, i, expected), 2) end
         end
         local creator = sourceResource

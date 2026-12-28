@@ -24,6 +24,7 @@ def main():
     cli.add_argument("seed", type=int)
     cli.add_argument("--sim-dir", type=Path, default=ROOT.parent/"sim")
     cli.add_argument("--out", type=Path)
+    cli.add_argument("--coverage", choices=("base","tabs-menu"), default="base")
     cli.add_argument("--budget", type=int, default=300, help="maximum candidate renders")
     a = cli.parse_args()
     if not 0<=a.seed<=2147483645 or a.budget<1:
@@ -49,6 +50,8 @@ def main():
         plan = directory/"ops.lua"
         plan.write_text("".join(lines),encoding="utf-8")
         run(lua("render",docker_path(plan),docker_path(directory/"image")),directory/"lua.log")
+        if not all((directory/f"image_dgs{v}/assets.json").is_file() for v in (3,4)):
+            return None       # 已知行为分叉或 DGS3 报错，不把它当作相同画面
         for v in (3,4):
             run([sys.executable,str(ROOT/"tests/sim/render.py"),str(directory/f"image_dgs{v}")],
                 directory/f"render-{v}.log",env=env)
@@ -57,11 +60,13 @@ def main():
             mask=diff.point(lambda intensity: 255 if intensity>6 else 0)
             return mask.getbbox(),mask.size,mask.tobytes()
 
-    run(lua("plan","/out/ops.lua"),out/"plan.log")
+    run(lua("plan","/out/ops.lua","",a.coverage),out/"plan.log")
     ops=(out/"ops.lua").read_text(encoding="utf-8").splitlines(keepends=True)
     original=out/"original"
     original.mkdir()
     target=draw(original,ops)
+    if target is None:
+        cli.error(f"seed {a.seed} has no comparable final frame")
     if target[0] is None:
         print(f"seed {a.seed}: no visible difference")
         return 0
@@ -95,7 +100,7 @@ def main():
         result=subprocess.run([sys.executable,str(sim/"cmp.py"),"image_dgs3","image_dgs4","last"],
                               cwd=directory,text=True,capture_output=True,check=True,timeout=90)
         (directory/"cmp.txt").write_text(result.stdout,encoding="utf-8")
-    run(lua("scene",docker_path(reduced/"ops.lua"),"/out/repro.lua"),out/"scene.log")
+    run(lua("scene",docker_path(reduced/"ops.lua"),"/out/repro.lua",docker_path(reduced/"image.status")),out/"scene.log")
     summary={"seed":a.seed,"original":len(ops),"reduced":len(subset),
              "attempts":runs,"one_minimal":complete,"bbox":target[0]}
     (out/"summary.json").write_text(json.dumps(summary,indent=2)+"\n",encoding="utf-8")

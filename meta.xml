@@ -86,6 +86,9 @@
 	<file src="styleManager/Default/Images/radiobutton/rbUnchecked.png" />
 	<file src="styleManager/Default/Images/radiobutton/rbUnchecked_s.png" />
 	<file src="styleManager/Default/Images/scrollbar/scrollbar_arrow.png" />
+	<!-- Files of your own styles go between the next two lines, updates keep them -->
+	<!--$Add Your Styles Here-->
+	<!--&Add Your Styles Here-->
 	<file src="core/functions/shadowSpec.lua" fileType="script" />
 	<file src="core/functions/blur.lua" fileType="script" />
 	<file src="core/functions/elementShadow.lua" fileType="script" />
@@ -235,6 +238,9 @@
 	<!--DGS Component End-->
 
 	<script src="bootloader.lua" type="client" />
+
+	<!-- Server side: looks for new versions, /updatedgs installs them -->
+	<script src="update.lua" type="server" />
 
 	<min_mta_version client="1.6.0-9.21938" server="1.6.0-9.21938" />
 	<aclrequest>
@@ -1076,5 +1082,14 @@
 	<export function="dgsWindowSetVerticalAlign" type="client" />
 	<!-- CMD 控制台配套导出（非 dgs 前缀） -->
 	<export function="outputCmdMessage" type="client" />
+
+	<settings>
+		<setting name="*updater" value="true" friendlyname="Enable Update System" group="Updater" accept="boolean" desc="Enable or disable the DGS update system." />
+		<setting name="*updateCheck" value="true" friendlyname="Enable Update Check" group="Updater" accept="boolean" desc="Look for a new version regularly. Only prints a message, never installs." />
+		<setting name="*updateCheckInterval" value="120" friendlyname="Update Check Interval" group="Updater" accept="number" desc="Minutes between update checks (at least 10)." />
+		<setting name="*updateCommand" value="updatedgs" friendlyname="Update Command" group="Updater" accept="string" desc="Command that installs the new version." />
+		<setting name="*updateBranch" value="main" friendlyname="Update Branch" group="Updater" accept="string" desc="GitHub branch to update from." />
+	</settings>
+
 	<download_priority_group>999</download_priority_group>
 </meta>

@@ -304,7 +304,9 @@ function dgsTextMethods(class)
     class.getTextSize = class.getTextSize or function(self) return self.dt.textSize[1], self.dt.textSize[2] end
     class.setTextColor = class.setTextColor or function(self, r, g, b, a)
         -- 旧版也接受 dgsLabelSetColor(元素, 颜色, true)：已经是合好的颜色
-        self.dt.textColor = type(r) == "number" and g and g ~= true and tocolor(r, g, b, a or 255) or r
+        local color = type(r) == "number" and g and g ~= true and tocolor(r, g, b, a or 255) or dgsReadColor(r)
+        if not color and r then return false end
+        self.dt.textColor = color
         self:markPaint()
         return true
     end
