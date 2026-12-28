@@ -100,6 +100,8 @@ function class(name)
                 if newInstance.dt and newInstance.dt.type and dgsIsPluginType and dgsRegisterPlugin and dgsIsPluginType(newInstance.dt.type) then
                     dgsRegisterPlugin(newInstance)
                 end
+                -- onDgsCreate 在构造完成后发（内部子元素也会发，和 DGS3 的 onDGSElementCreate 一样）
+                if dgsElementConstructed then dgsElementConstructed(newInstance) end
                 return newInstance
             end,
             __index = {
@@ -113,6 +115,7 @@ function class(name)
                     if newInstance.dt and newInstance.dt.type and dgsIsPluginType and dgsRegisterPlugin and dgsIsPluginType(newInstance.dt.type) then
                         dgsRegisterPlugin(newInstance)
                     end
+                    if dgsElementConstructed then dgsElementConstructed(newInstance) end
                     return newInstance
                 end,
                 -- 获取类名

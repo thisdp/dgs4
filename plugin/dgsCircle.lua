@@ -188,7 +188,7 @@ Render
         local r = getR(self.dt.color)
         local g = getG(self.dt.color)
         local b = getB(self.dt.color)
-        local a = math.floor(getA(self.dt.color) * self.dt.transparent)
+        local a = math.floor(getA(self.dt.color) * self.dt.cache.alpha)
         local color = tocolor(r, g, b, a)
 
         -- Compute absolute radius
@@ -212,7 +212,7 @@ Render
             local br = getR(self.dt.borderColor)
             local bg = getG(self.dt.borderColor)
             local bb = getB(self.dt.borderColor)
-            local ba = math.floor(getA(self.dt.borderColor) * self.dt.transparent)
+            local ba = math.floor(getA(self.dt.borderColor) * self.dt.cache.alpha)
             local bColor = tocolor(br, bg, bb, ba)
 
             local outerRadius = radius + borderW / 2
@@ -246,7 +246,6 @@ Render
             end
         end
 
-        gRenderStats.elementsRendered = gRenderStats.elementsRendered + 1
     end,
 }
 

@@ -1,152 +1,129 @@
 --[[
-DGS4 Button — uses dgsTextRenderer for ALL text.
-  setText("Click")     → auto-wraps
-  setText({{text="OK", color=green}})  → table segments
-  setText(dgsHTMLLoader.parse("<b>Bold</b>"))
+================================================================================
+DGS4 按钮
+================================================================================
 
-Three visual states: normal(1), hovering(2), clicked(3).
+color、image、textColor、textOffset 都可以给一个值，也可以给 { 平常, 悬停, 按下 }。
+  colorTransitionPeriod   状态变化时颜色渐变多久（毫秒）
+  clickOffset             按下时文字挪多少
+  iconImage 等            文字旁边（iconRelative = true）或按钮里（false）的小图标
 ]]
 
--- @dgsLazy 首次调用 dgsButton 才加载
-class "dgsButton" { extends = {dgsElement2D},
+local function place(align, near, inner, far, before, size)
+    if align == "left" or align == "top" then return near - before end
+    if align == "right" or align == "bottom" then return far end
+    return inner - size / 2
+end
+
+class "dgsButton" { extends = { dgsElement2D },
     dgsButton = function(self, parent, x, y, w, h, text, color)
         dgsElement2D.dgsElement2D(self, "dgs-button")
-        x = x or 0; y = y or 0; w = w or 100; h = h or 30
-        self:setPosition(x, y); self:setSize(w, h)
-
-        self.dt.bgColor = {
-            color or tocolor(100, 150, 200, 255),
-            tocolor(120, 170, 220, 255),
-            tocolor(80, 130, 180, 255),
-        }
-        self.dt.textColor = tocolor(255, 255, 255, 255)
-        self.dt.font = "default"
-        self.dt.textSize = {1, 1}
-        self.dt.alignment = {"center", "center"}
-        self.dt.state = 1
-        self.dt.focusable = true
-        self.dt._tr = dgsTextRenderer(nil, { width = w, height = h,
-            alignX = "center", alignY = "center" })
-
+        local style, owner = self:useStyle("button")
+        local dt = self.dt
+        local base = style.color or {}
+        dt.color = { color or base[1], base[2], base[3] }
+        local images = style.image or {}
+        local normal = dgsCreateTextureFromStyle(nil, owner, images[1])
+        dt.image = { normal, dgsCreateTextureFromStyle(nil, owner, images[2]) or normal,
+            dgsCreateTextureFromStyle(nil, owner, images[3]) or normal }
+        dt.textColor = style.textColor or 0xFFFFFFFF
+        dt.textSize = { style.textSize[1], style.textSize[2] }
+        dt.alignment = { "center", "center" }
+        dt.colorCoded = false
+        dt.textPadding, dt.clickOffset = { 0, 0, false }, { 0, 0 }
+        dt.colorTransitionPeriod = 0
+        dt.iconColor, dt.iconAlignment, dt.iconRelative = 0xFFFFFFFF, { "left", "center" }, true
+        dt.iconOffset, dt.iconSize = { 0, 0, false }, { 1, 1, "text" }
+        dt.focusable = true
+        dt.text = ""
+        self:setPosition(x or 0, y or 0)
+        self:setSize(w or 100, h or 30)
         self:setParent(parent)
+        dgsAttachToResourceTranslation(self)
         if text then self:setText(text) end
         return self
     end,
 
     destroy = function(self)
-        if self.dt._tr then self.dt._tr:destroy(); self.dt._tr = nil end
-        dgsElement2D.destroy(self)
+        dgsReleaseRichText(self)
+        return dgsElement2D.destroy(self)
     end,
 
-    setText = function(self, data)
-        -- 翻译入口：data 是翻译文本（{ "key", var = ... }）时翻译成 string，
-        -- 是分段文本（{ { text = ... } }）时原样放行。见 translation.lua。
-        local text = dgsTranslateSetText(self, data)
-        self.dt.text = text
-        self.dt._tr:setText(text, self.dt.textColor, self.dt.font, self.dt.textSize[1])
-        self:markDirty()
-        return true
-    end,
-    getText = function(self) return self.dt.text end,
-    getTextData = function(self) return self.dt._tr:getTextData() end,
-    getTextRenderer = function(self) return self.dt._tr end,
-
-    setTextColor = function(self, r, g, b, a)
-        if type(r) == "number" and g == nil then self.dt.textColor = r
-        else self.dt.textColor = tocolor(r, g, b, a or 255) end
-        self.dt._tr:setDefaultColor(self.dt.textColor)
-        self:markDirty()
-        return true
-    end,
-    getTextColor = function(self) return self.dt.textColor end,
-    setFont = function(self, f)
-        self.dt.font = dgsTranslateSetFont(self, f) or "default"
-        self.dt._tr:setDefaultFont(self.dt.font)
-        self:markDirty()
-        return true
-    end,
-    getFont = function(self) return self.dt.font end,
-    setTextSize = function(self, sx, sy)
-        sx = sx or 1
-        self.dt.textSize = {sx, sy or sx}
-        self.dt._tr:setDefaultScale(sx, sy or sx)
-        self:markDirty()
-        return true
-    end,
-    getTextSize = function(self) return self.dt.textSize[1], self.dt.textSize[2] end,
     setBgColor = function(self, r, g, b, a, state)
-        state = state or 1
-        self.dt.bgColor[state] = type(r) == "number" and g and tocolor(r, g, b, a or 255) or r
-        self:markDirty()
+        local color = type(r) == "number" and g and tocolor(r, g, b, a or 255) or r
+        local old = self.dt.color
+        if type(old) ~= "table" then old = { old, old, old } end
+        local new = { old[1], old[2], old[3] }
+        new[state or 1] = color
+        self.dt.color = new
+        self:markPaint()
+        return true
+    end,
+
+    drawIcon = function(self, state, x, y, w, h, tox, toy, alpha)
+        local dt = self.dt
+        local image = dgsPickState(dt.iconImage, state)
+        if not image then return end
+        local iconSize, align, iconAlign = dt.iconSize, dt.alignment, dt.iconAlignment
+        local textW = dt.text ~= "" and dgsMeasureElementText(self, w) or 0
+        local lineH = self:getFontHeight()
+        local iw, ih = iconSize[1], iconSize[2]
+        if iconSize[3] == "text" then iw, ih = lineH * iw, lineH * ih elseif iconSize[3] == true then iw, ih = w * iw, h * ih end
+        local ix, iy
+        if dt.iconRelative then
+            local left = align[1] == "left" and 0 or align[1] == "right" and w - textW or (w - textW) / 2
+            local top = align[2] == "top" and 0 or align[2] == "bottom" and h - lineH or (h - lineH) / 2
+            ix = tox + place(iconAlign[1], left, left + textW / 2, left + textW, iw, iw)
+            iy = toy + place(iconAlign[2], top, top + lineH / 2, top + lineH, ih, ih)
+        else
+            ix = iconAlign[1] == "right" and w - iw or iconAlign[1] == "center" and (w - iw) / 2 or 0
+            iy = iconAlign[2] == "bottom" and h - ih or iconAlign[2] == "center" and (h - ih) / 2 or 0
+        end
+        if type(dt.iconOffset) == "table" then
+            local ox, oy = dgsResolvePair(dt.iconOffset, w, h)
+            ix, iy = ix + ox, iy + oy
+        end
+        ix, iy = x + ix, y + iy
+        local shadow = dt.iconShadow
+        if shadow and shadow[1] and shadow[3] then
+            local tint = applyColorAlpha(shadow[3], alpha)
+            dgsDrawFill(image, ix + shadow[1], iy + shadow[2], iw, ih, tint, dt.postGUI)
+            if shadow[4] then
+                dgsDrawFill(image, ix - shadow[1], iy + shadow[2], iw, ih, tint, dt.postGUI)
+                dgsDrawFill(image, ix - shadow[1], iy - shadow[2], iw, ih, tint, dt.postGUI)
+                dgsDrawFill(image, ix + shadow[1], iy - shadow[2], iw, ih, tint, dt.postGUI)
+            end
+        end
+        dgsDrawFill(image, ix, iy, iw, ih, applyColorAlpha(dgsPickState(dt.iconColor, state), alpha), dt.postGUI)
     end,
 
     render = function(self)
-        if not self:isVisible() then return end
-        local c = self.dt.cache
-        local x, y, w, h = c.position.x, c.position.y, c.size.w, c.size.h
-        if w <= 0 or h <= 0 then return end
-
-        local bg = self.dt.bgColor[self.dt.state or 1]
-        local a = getA(bg) * self.dt.transparent; a = a - a % 1
-        dxDrawRectangle(x, y, w, h, tocolor(getR(bg), getG(bg), getB(bg), a), self.dt.postGUI)
-
-        if self.dt._tr then
-            local tr = self.dt._tr
-            tr:setRenderArea(x, y, w, h)
-            tr:setAlignX(self.dt.alignment[1])
-            tr:setAlignY(self.dt.alignment[2])
-            -- 文字颜色/字体可能在 setText 之后才改，这里每帧同步默认值（内部有变更检查）
-            tr:setDefaultColor(self.dt.textColor)
-            tr:setDefaultFont(self.dt.font)
-            tr:setDefaultScale(self.dt.textSize[1], self.dt.textSize[2])
-            tr:setAlpha(self.dt.transparent or 1)
-            tr:setPostGUI(self.dt.postGUI)
-            tr:render(false)
+        local dt = self.dt
+        local c = dt.cache
+        local x, y, w, h, alpha = c.position.x, c.position.y, c.size.w, c.size.h, c.alpha
+        local state = dgsGetElementState(self)
+        local color = dgsPickState(dt.color, state) or 0
+        local textColor = dgsPickState(dt.textColor, state)
+        if dt.colorTransitionPeriod > 0 then
+            color = dgsTransitionColor(self, "color", color)
+            textColor = dgsTransitionColor(self, "textColor", textColor)
         end
-        gRenderStats.elementsRendered = gRenderStats.elementsRendered + 1
+        color = dgsDisabledColor(self, color)
+        dgsDrawFill(dgsPickState(dt.image, state), x, y, w, h, applyColorAlpha(color, alpha), dt.postGUI)
+
+        local tox, toy = dgsResolvePair(dt.textOffset, w, h)
+        if dt.iconImage then self:drawIcon(state, x, y, w, h, tox, toy, alpha) end
+        if dt.text ~= "" then
+            local px, py = dgsResolvePair(dt.textPadding, w, h)
+            if state == 3 then x, y = x + dt.clickOffset[1], y + dt.clickOffset[2] end
+            dgsDrawElementText(self, x + px, y + py, w - px * 2, h - py * 2, textColor, alpha)
+        end
     end,
 }
+dgsTextMethods(dgsButton)
 
--- 类型 schema：dgs-button（继承 dgs-element2d 的全部属性，这里只声明自己的）
-dgsRegisterProperties("dgs-button", {
-    text = {
-        type = "any",
-        onSet = function(instance, data) instance:setText(data) end,
-        onGet = function(instance) return instance.dt.text end,
-    },
-
-    textColor = {
-        type = "color", default = 0xFFFFFFFF,
-        onSet = function(instance, r, g, b, a) instance:setTextColor(r, g, b, a) end,
-    },
-
-    textSize = {
-        onSet = function(instance, sx, sy) instance:setTextSize(sx, sy) end,
-        onGet = function(instance)
-            local t = instance.dt.textSize
-            return t[1], t[2]
-        end,
-    },
-
-    font = {
-        type = "any", default = "default",
-        onSet = function(instance, value) instance:setFont(value) end,
-    },
-
-    -- bgColor 是"按状态分的三个颜色"：{正常, 悬停, 按下}。
-    -- onSet 因此要认两种输入：整表替换，或 setBgColor(r,g,b,a,state) 形式。
-    bgColor = {
-        type = "any",
-        onSet = function(instance, a, b, c, d, e)
-            if type(a) == "table" then
-                instance.dt.bgColor = a
-                instance:markDirty()
-            else
-                instance:setBgColor(a, b, c, d, e)
-            end
-        end,
-        onGet = function(instance) return instance.dt.bgColor end,
-    },
-
-    alignment = { type = "table", default = { "center", "center" } },
-})
+dgsRegisterProperties("dgs-button", dgsMergeProperties(dgsTextProperties(),
+    dgsPlainProperties("paint", "color", "image", "textPadding", "clickOffset", "iconImage", "iconColor", "iconAlignment",
+        "iconRelative", "iconOffset", "iconSize", "iconShadow"),
+    dgsPlainProperties("none", "colorTransitionPeriod", "imageTransformTime"),
+    { bgColor = { alias = "color" }, textOffset = { plain = "paint", default = function() return { 0, 0, false } end } }))

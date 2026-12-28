@@ -225,7 +225,6 @@ Render
         local texture = self.dt.sourceTexture
         if not isElement(texture) then
             -- No texture set, draw nothing
-            gRenderStats.elementsRendered = gRenderStats.elementsRendered + 1
             return
         end
 
@@ -233,7 +232,6 @@ Render
         local th = self.dt.textureResolution.h
 
         if tw <= 0 or th <= 0 then
-            gRenderStats.elementsRendered = gRenderStats.elementsRendered + 1
             return
         end
 
@@ -241,7 +239,7 @@ Render
         local r = getR(self.dt.color)
         local g = getG(self.dt.color)
         local b = getB(self.dt.color)
-        local a = math_floor(getA(self.dt.color) * self.dt.transparent)
+        local a = math_floor(getA(self.dt.color) * self.dt.cache.alpha)
         local color = tocolor(r, g, b, a)
 
         -- Render the 9-slice grid
@@ -250,7 +248,6 @@ Render
             self.dt.sliceR, self.dt.sliceB,
             color, self.dt.postGUI)
 
-        gRenderStats.elementsRendered = gRenderStats.elementsRendered + 1
     end,
 }
 

@@ -78,6 +78,8 @@ local function createDtTable(instance)
         -- 缓存（存储计算结果，不直接修改）
         cache = {
             visible = true,
+            enabled = true,
+            alpha = 1,
             isDirty = true
         }
     }
@@ -91,7 +93,8 @@ class "dgsElement" {
 ================================================================================
 ]]
 
-    dgsElement = function(self, instanceType)
+    -- element：已经有现成的 MTA 元素时用它（浏览器），不写就新建一个
+    dgsElement = function(self, instanceType, element)
         -- 初始化数据表
         self.dt = createDtTable(self)
 
@@ -108,10 +111,13 @@ class "dgsElement" {
         
         -- 统一创建 MTA Element
         -- 优势：代码简洁、行为一致、利用MTA原生事件系统
-        self.dt.element = createElement(self.dt.type)
+        self.dt.element = element or createElement(dgsLegacyTypeName(self.dt.type))
 
         -- 建立 MTA Element -> 实例 的反查（旧版 API 与事件回调依赖它）
         gElementsByMTAElement[self.dt.element] = self
+
+        -- 是谁创建的：那个资源停止时，这个元素要跟着销毁
+        dgsBindToResource(self, sourceResource or resource)
 
         -- 初始化销毁列表（用于管理附属对象）
         self.dt.destructionList = nil
@@ -140,12 +146,26 @@ class "dgsElement" {
 ]]
 
     destroy = function(self)
+        local dt = self.dt
         -- 1. 防止重复销毁
-        if not self.dt.valid then return false end
-        self.dt.valid = false
+        if not dt.valid then return false end
+        if isElement(dt.element) and not self.noLifeEvents then
+            -- 和 DGS3 一样，销毁前先失去焦点、离开鼠标：靠这两个事件收起提示的脚本才收得到
+            local state = gElementState
+            if state.focused then dgsBlurInside(self) end
+            if state.hovered == self then
+                state.hovered = nil
+                dgsTriggerEvent("onDgsMouseLeave", self)
+            end
+            if not dt.valid then return false end
+            dgsTriggerEvent("onDgsDestroy", self)
+        end
+        if not dt.valid then return false end      -- 事件里又销毁了一次
+        dt.valid = false
+        dgsForgetElement(self)
         
         -- 2. 从全局元素表中移除
-        gElements[self.dt.uid] = nil
+        gElements[dt.uid] = nil
         
         -- 3. 从根元素列表中清除
         if not self.parent then
@@ -157,6 +177,7 @@ class "dgsElement" {
             local childIdx = table.find(self.parent.children, self)
             if childIdx then
                 table.remove(self.parent.children, childIdx)
+                if self.parent.dt.valid and self.parent.onChildRemoved then self.parent:onChildRemoved(self) end
             end
         end
 
@@ -168,11 +189,19 @@ class "dgsElement" {
         end
 
         -- 6. 销毁待销毁列表中的元素
-        if self.dt.destructionList then
-            for _, instance in ipairs(self.dt.destructionList) do
+        if dt.destructionList then
+            for _, instance in ipairs(dt.destructionList) do
                 if instance and instance:isValid() then
                     instance:destroy()
                 end
+            end
+        end
+
+        -- 跟着这个元素一起销毁的贴图、着色器、声音等（dgsAttachToAutoDestroy）
+        local autoDestroyList = dt.autoDestroyList
+        if autoDestroyList then
+            for _, item in pairs(autoDestroyList) do
+                if isElement(item) then destroyElement(item) end
             end
         end
 
@@ -183,9 +212,10 @@ class "dgsElement" {
         end
 
         -- 7. 销毁 MTA Element
-        if isElement(self.dt.element) then
-            gElementsByMTAElement[self.dt.element] = nil
-            destroyElement(self.dt.element)
+        local handle = dt.element
+        if handle then
+            gElementsByMTAElement[handle] = nil
+            if not dt.nativeDestroying and isElement(handle) then destroyElement(handle) end
         end
 
         return true
@@ -246,11 +276,14 @@ MTA Element 访问接口
         end
         
         -- 从旧父元素的子列表中移除
+        gTreeChanged = true
+        if not self.parent then dgsRemoveRootElement(self) end
         if self.parent and self.parent.children then
             local oldChildIdx = table.find(self.parent.children, self)
             if oldChildIdx then
                 table.remove(self.parent.children, oldChildIdx)
             end
+            if self.parent.onChildRemoved then self.parent:onChildRemoved(self) end
         end
         
         -- 设置新父元素
@@ -262,10 +295,15 @@ MTA Element 访问接口
                 parent.children = {}
             end
             table.insert(parent.children, self)
+            if parent.onChildAdded then parent:onChildAdded(self) end
         else
             -- 添加为根元素
             dgsAddRootElement(self)
         end
+
+        -- MTA 元素的父子关系保持一致：事件会沿着它往上冒泡，
+        -- 于是在面板上挂一个 onDgsMouseClickUp，就能收到里面所有按钮的点击（source 是按钮）。
+        setElementParent(self.dt.element, parent and parent.dt.element or resourceRoot)
         
         return true
     end,
@@ -296,6 +334,13 @@ MTA Element 访问接口
         
         -- 调用全局脏标记函数
         dgsMarkElementAsDirty(self)
+        local parent = self.parent
+        if parent and parent.onChildDirty then parent:onChildDirty(self) end      -- 布局容器要重新排
+    end,
+
+    -- 只有外观变了（颜色、文字、图片），位置和大小没变：不用重新布局
+    markPaint = function(self)
+        if self.dt.valid then dgsMarkElementPaint(self) end
     end,
 
 
@@ -379,8 +424,24 @@ MTA Element 访问接口
     setVisible = function(self, visible)
         if self.dt.visible ~= visible then
             self.dt.visible = visible
+            gTreeChanged = true
+            self:markDirty()
+            if not visible then dgsBlurInside(self) end
+        end
+    end,
+
+    -- 停用的元素（和它里面的元素）不响应鼠标，点击会落到它下面的元素上
+    setEnabled = function(self, enabled)
+        enabled = enabled and true or false
+        if self.dt.enabled ~= enabled then
+            self.dt.enabled = enabled
+            gHoverStale = true
             self:markDirty()
         end
+    end,
+
+    getEnabled = function(self)
+        return self.dt.enabled
     end,
 
     getVisible = function(self)
@@ -522,9 +583,14 @@ dgsRegisterProperties("dgs-element", {
         type = "boolean",
         default = true,
         onSet = function(instance, value) instance:setVisible(value and true or false) end,
+        onGet = function(instance) return instance.dt.visible end,
     },
 
-    enabled = { type = "boolean", default = true },
+    enabled = {
+        type = "boolean", default = true,
+        onSet = function(instance, value) instance:setEnabled(value) end,
+        onGet = function(instance) return instance.dt.enabled end,
+    },
 
     -- 故意不接入渲染树的辅助对象（文本分段 / 文本渲染器）。
     -- internal = true：它是内部约定，不该出现在公共属性枚举里。

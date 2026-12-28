@@ -1,6 +1,6 @@
 --[[
 ================================================================================
-dgsBlur — 可分离高斯模糊（shader + 共享临时 RT）
+dgsBlurFilter — 可分离高斯模糊（shader + 共享临时 RT）
 ================================================================================
 
 用途：元素 box-shadow / 文本 shadow 的"可调模糊"。多次 dxDraw 偏移做不到模糊，
@@ -8,12 +8,12 @@ dgsBlur — 可分离高斯模糊（shader + 共享临时 RT）
 
 流程（调用方视角）：
 
-    local sil = dgsBlur.getSilhouette(w, h)   -- 共享临时 RT
+    local sil = dgsBlurFilter.getSilhouette(w, h)   -- 共享临时 RT
     dxSetRenderTarget(sil, true)
     ... 把要模糊的形状/文字用实色画进去 ...
     dxSetRenderTarget()
 
-    local blurred = dgsBlur.blur(sil, w, h, radius)   -- 内部横+纵两 pass
+    local blurred = dgsBlurFilter.blur(sil, w, h, radius)   -- 内部横+纵两 pass
     -- blurred 是另一张共享 RT；直接 dxDrawImage(blurred) 或合成到自己的缓存 RT
 
 资源策略：
@@ -26,7 +26,7 @@ dgsBlur — 可分离高斯模糊（shader + 共享临时 RT）
 ================================================================================
 ]]
 
-dgsBlur = {
+dgsBlurFilter = {
     enabled = true,
     -- "mip"      降采样链 + 逐级放大（默认，无 shader，最便宜）
     -- "gaussian" 两 pass 9-tap shader（质量更好，GPU 更贵）
@@ -52,7 +52,7 @@ local MAX_DIM = 4096
 --------------------------------------------------------------------------------
 
 local function ensureShader()
-    if not dgsBlur.enabled then return nil end
+    if not dgsBlurFilter.enabled then return nil end
     if isElement(shader) then return shader end
     if shaderTried then return nil end
     shaderTried = true
@@ -70,11 +70,11 @@ local function ensureShader()
     return shader
 end
 
-function dgsBlur.isAvailable()
+function dgsBlurFilter.isAvailable()
     return ensureShader() ~= nil
 end
 
-function dgsBlur.getShader()
+function dgsBlurFilter.getShader()
     return ensureShader()
 end
 
@@ -102,7 +102,7 @@ local function ensureScratch(slot, w, h)
 end
 
 -- 给调用方画"待模糊的剪影"用
-function dgsBlur.getSilhouette(w, h)
+function dgsBlurFilter.getSilhouette(w, h)
     return ensureScratch(scratch.silhouette, w, h)
 end
 
@@ -144,18 +144,18 @@ local function ensureMipSlot(index, w, h)
 end
 
 -- 半径 → 降采样级数：1 级≈1px，2 级≈3px，3 级≈7px
-dgsBlur.mipRatio = 0.75   -- mip 缩放倍率：0.5 快，0.75/0.85 过渡更连续
+dgsBlurFilter.mipRatio = 0.75   -- mip 缩放倍率：0.5 快，0.75/0.85 过渡更连续
 
-function dgsBlur.setMipRatio(ratio)
+function dgsBlurFilter.setMipRatio(ratio)
     ratio = tonumber(ratio) or 0.5
     if ratio < 0.5 then ratio = 0.5 elseif ratio > 0.9 then ratio = 0.9 end
-    dgsBlur.mipRatio = ratio
+    dgsBlurFilter.mipRatio = ratio
 end
 
 local function mipLevelsFor(radius, w, h)
     -- 按半径取层数：每层缩小一倍，半径越大需要越小的 mip 才能形成足够宽的过渡。
     -- 半径 2→1 层，4→2，8~15→3，16+→4（上限 4，再多对视觉提升很小）。
-    local ratio = dgsBlur.mipRatio or 0.5
+    local ratio = dgsBlurFilter.mipRatio or 0.5
     local base = math.floor(math.log(radius) / math.log(2))
     if base < 1 then base = 1 end
     if base > 4 then base = 4 end
@@ -179,7 +179,7 @@ end
 返回一张含模糊结果的 RT（或 source 本身当 radius<=0）。
 不依赖 shader —— shader 编译失败也能用。
 ]]
-function dgsBlur.blurMip(source, w, h, radius)
+function dgsBlurFilter.blurMip(source, w, h, radius)
     if not isElement(source) then return nil end
     radius = tonumber(radius) or 0
     if radius <= 0 then return source end
@@ -204,7 +204,7 @@ function dgsBlur.blurMip(source, w, h, radius)
 
     -- 降采样
     for i = 1, levels do
-        local ratio = dgsBlur.mipRatio or 0.5
+        local ratio = dgsBlurFilter.mipRatio or 0.5
         local nw = math.max(1, math.floor(curW * ratio))
         local nh = math.max(1, math.floor(curH * ratio))
         local rt = ensureMipSlot(i, nw, nh)
@@ -238,7 +238,7 @@ end
 -- gaussian（可选的高质量后端）
 --------------------------------------------------------------------------------
 
-function dgsBlur.blurGaussian(source, w, h, radius)
+function dgsBlurFilter.blurGaussian(source, w, h, radius)
     local sh = ensureShader()
     if not sh then return nil end
     if not isElement(source) then return nil end
@@ -275,25 +275,92 @@ function dgsBlur.blurGaussian(source, w, h, radius)
 end
 
 --[[
-统一入口：按 dgsBlur.mode 选后端。
+统一入口：按 dgsBlurFilter.mode 选后端。
   "mip"      → 降采样链（默认；无 shader 依赖，填充量约为全尺寸的 1/2）
   "gaussian" → 两 pass 9-tap（质量更好；失败自动回退 mip）
   "none"     → 直接返回 source
 返回一张含模糊结果的 RT；完全失败返回 nil（调用方降级为无模糊）。
 ]]
-function dgsBlur.blur(source, w, h, radius)
-    if dgsBlur.mode == "none" then return source end
+function dgsBlurFilter.blur(source, w, h, radius)
+    if dgsBlurFilter.mode == "none" then return source end
 
-    if dgsBlur.mode == "gaussian" then
-        local result = dgsBlur.blurGaussian(source, w, h, radius)
+    if dgsBlurFilter.mode == "gaussian" then
+        local result = dgsBlurFilter.blurGaussian(source, w, h, radius)
         if result then return result end
         -- shader/RT 失败 → 回退到 mip 链
     end
 
-    return dgsBlur.blurMip(source, w, h, radius)
+    return dgsBlurFilter.blurMip(source, w, h, radius)
 end
 
-function dgsBlur.release()
+--[[
+模糊的文字阴影。draw() 在一张 w×h 的透明画布上画白字，返回模糊好的新贴图，由调用的一方销毁；做不了返回 nil。
+字的笔画细，用 shader/blurBox.fx 横竖各模糊一次，半径大时先缩小；intensity 越大阴影越浓。
+]]
+local textShaders = {}
+local function textBlurShaders(level)
+    local pair = textShaders[level]
+    if not pair then
+        pair = { dxCreateShader("shader/blurBox.fx", { MACRO_IsHorizontal = 1, MACRO_Level = level }), dxCreateShader("shader/blurBox.fx", { MACRO_Level = level }) }
+        textShaders[level] = pair
+    end
+    if isElement(pair[1]) and isElement(pair[2]) then return pair[1], pair[2] end
+end
+
+local function copyInto(target, w, h, source)
+    if not isElement(target) or not dxSetRenderTarget(target, true) then return false end
+    dxSetBlendMode("overwrite")
+    dxDrawImage(0, 0, w, h, source)
+    dxSetBlendMode("blend")
+    dxSetRenderTarget()
+    return true
+end
+
+local steps = {}        -- 逐级放大用的画布
+function dgsBlurText(w, h, radius, intensity, draw)
+    if intensity <= 0 then return nil end
+    local sheet = dgsBlurFilter.getSilhouette(w, h)
+    if not sheet or not dxSetRenderTarget(sheet, true) then return nil end
+    draw()
+    dxSetRenderTarget()
+
+    radius = math.min(math.max(1, radius), 112)
+    local shrink = 1            -- 缩小多少倍再模糊，每级 3/4
+    while shrink < 6 and radius / shrink > 14 do shrink = shrink * 4 / 3 end
+    local level = math.min(14, math.max(4, math.ceil(radius / shrink / 2) * 2))
+    local across, down = textBlurShaders(level)
+    if not across then return nil end
+    local gain = (radius > 8 and math.min(64, math.max(1, (radius / 12) ^ 2)) or 1) * intensity
+    gain = math.sqrt(math.min(256, gain))
+    local sw, sh = math.max(2, math.ceil(w / shrink)), math.max(2, math.ceil(h / shrink))
+    local ping, pong = ensureScratch(scratch.ping, sw, sh), ensureScratch(scratch.pong, sw, sh)
+    if not copyInto(ping, sw, sh, sheet) then return nil end
+    for _, shaderNow in ipairs({ across, down }) do
+        dgsSetShaderValueNow(shaderNow, "tapStep", math.min(1, radius / (level * shrink)))
+        dgsSetShaderValueNow(shaderNow, "alphaGain", gain)
+    end
+    dgsSetShaderValueNow(across, "screenSource", ping)
+    if not copyInto(pong, sw, sh, across) then return nil end
+    dgsSetShaderValueNow(down, "screenSource", pong)
+    if not copyInto(ping, sw, sh, down) then return nil end
+
+    -- 一级一级放大回去，比一次放大平滑
+    local source, i = ping, 0
+    while shrink * 0.75 > 1.01 do
+        shrink, i = shrink * 0.75, i + 1
+        steps[i] = steps[i] or { w = 0, h = 0 }
+        local uw, uh = math.ceil(w / shrink), math.ceil(h / shrink)
+        local step = ensureScratch(steps[i], uw, uh)
+        if not copyInto(step, uw, uh, source) then return nil end
+        source = step
+    end
+    local out = dxCreateRenderTarget(w, h, true)
+    if not isElement(out) then return nil end
+    if not copyInto(out, w, h, source) then destroyElement(out) return nil end
+    return out
+end
+
+function dgsBlurFilter.release()
     for _, slot in pairs(scratch) do
         if isElement(slot.rt) then destroyElement(slot.rt) end
         slot.rt, slot.w, slot.h = nil, 0, 0
@@ -306,7 +373,7 @@ function dgsBlur.release()
     shader, shaderTried = nil, false
 end
 
-function dgsBlur.getStats()
+function dgsBlurFilter.getStats()
     local live, bytes = 0, 0
     local function count(slot)
         if isElement(slot.rt) then
@@ -316,5 +383,5 @@ function dgsBlur.getStats()
     end
     for _, slot in pairs(scratch) do count(slot) end
     for _, slot in pairs(mipSlots) do count(slot) end
-    return { textures = live, bytes = bytes, shader = isElement(shader), mode = dgsBlur.mode }
+    return { textures = live, bytes = bytes, shader = isElement(shader), mode = dgsBlurFilter.mode }
 end

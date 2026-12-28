@@ -119,9 +119,8 @@ DGS4 实现流程
 
 **输出物**：
 - `core/functions/renderer.lua` - 渲染器核心
-- `core/functions/rtCacheManager.lua` - RenderTarget缓存管理
 - `core/elements/dgsElement2D.lua` - 2D元素基类
-- `core/elements/text.lua` - 文本元素
+- `core/functions/textLayout.lua`、`core/functions/richText.lua` - 段落排版和富文本
 
 ---
 

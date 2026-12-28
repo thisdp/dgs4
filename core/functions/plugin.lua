@@ -31,6 +31,22 @@ DGS4 Plugin Runtime - 旧版插件运行时
 
 dgsPluginTable = dgsPluginTable or {}
 
+-- 类库在构造完一个元素后调用。核心元素（包括内部子元素）都发 onDgsCreate，和
+-- DGS3 的 onDGSElementCreate 一样；插件元素和 DGS3 一样不发 Create（改发
+-- onDgsPluginCreate）。兼容创建期间先排进 queue，由 compat/create.lua 在外层元素
+-- 发 Create 之前统一发，顺序和 DGS3 一样。
+function dgsElementConstructed(instance)
+    local dt = instance and instance.dt
+    if not dt or instance.noLifeEvents or not isElement(dt.element) then return end
+    if dt.asPlugin or (dgsIsPluginType and dgsIsPluginType(dt.type)) then return end
+    local queue = gDGSCompatCreateQueue
+    if queue then
+        queue[#queue + 1] = instance
+        return
+    end
+    triggerEvent("onDgsCreate", dt.element, sourceResource or resource)
+end
+
 -- 把插件实例登记进 dgsPluginTable，并广播 onDgsPluginCreate。
 -- 由 classlib 工厂函数在构造完成后调用；第三方也可手动调用。
 function dgsRegisterPlugin(handle)

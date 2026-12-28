@@ -6,46 +6,73 @@ DGS4 CustomCursor - 自定义光标
 customCursor 是【全局服务】（不是 DGS class），维护全局 CursorData 状态表 + 一组
 set/get API，让用户用自定义图片替代系统光标。
 
-相对老版 Core/customCursor.lua 的降级（依赖缺失，见 memory dgs4-port-gaps）：
-  1. styleManager 缺失：老版 dgsSetCustomCursorImage 无 cursorType 时从当前 style
-     遍历加载所有内置光标纹理（styleManager.styles + dgsCreateTextureFromStyle）。
-     新版无 styleManager，该路径降级返回 false，只支持显式传 image。
-  2. MouseData 缺失：老版 dgsGetCustomCursorType 返回 MouseData.cursorType（hover
-     状态追踪）。新版无鼠标 hover 追踪，降级返回 CursorData.currentType（占位）。
-  3. 渲染缺失：老版 client.lua 渲染循环每帧根据 CursorData.enabled +
-     CursorData[MouseData.cursorType] 画光标（setCursorAlpha(0) 隐藏系统光标 +
-     __dxDrawImage 画自定义光标）。新版 main.lua 尚无此绘制点，渲染留 TODO。
+光标类型现在由 input.lua 跟踪（arrow / text / pointer / sizing_* 等），只有鼠标下的
+元素、鼠标位置或拖动状态变化时才重算；main.lua 每帧调用 dgsDrawCustomCursor()，
+按 CursorData[currentType] 换图，并隐藏系统光标。
 
-状态 CursorData 是全局表（和 cursorTypesBuiltIn 一样），供未来渲染循环消费。
+dgsSetCustomCursorImage 不传类型时，和 DGS3 一样从当前 style 的 cursor 段遍历加载
+所有内置光标纹理；传了类型但没给 rotation/center/offset/scale 时，用该类型在样式里
+的默认值。
 ================================================================================
 ]]
+
+local function cursorStyleOf(style, cursorType)
+	local cursor = style and style.cursor
+	local entry = type(cursor) == "table" and cursor[cursorType]
+	return type(entry) == "table" and entry or nil
+end
+
+local function callerStyle()
+	local caller = sourceResource or resource
+	local owner = caller and caller ~= resource and caller or "global"
+	return owner, dgsStyleOf and dgsStyleOf(owner)
+end
 
 CursorData = {
 	size = 18,
 	enabled = false,
 	color = tocolor(255, 255, 255, 255),
-	-- 当前 hover 的光标类型（降级占位，未来 hover 层更新；老版在 MouseData.cursorType）
-	currentType = "arrow",
+	-- 当前光标类型；第一次计算前和 DGS3 的 MouseData.cursorType 一样是 false
+	currentType = false,
 }
 
 function dgsSetCustomCursorImage(cursorType, image, rotation, rotationCenter, offset, scale)
+	local owner, style = callerStyle()
 	if not cursorType then
-		-- 老版：从当前 style 加载所有内置光标纹理。新版无 styleManager，降级返回 false。
-		return false
+		-- 和 DGS3 一样：用当前样式里的光标图给每种类型各做一张
+		if not style then return false end
+		for kind in pairs(cursorTypesBuiltIn) do
+			local entry = cursorStyleOf(style, kind)
+			if entry then
+				local texture = dgsCreateTextureFromStyle and dgsCreateTextureFromStyle(nil, owner, entry.image)
+				if texture then
+					CursorData[kind] = {
+						texture,
+						entry.rotation or 0,
+						entry.rotationCenter or { 0, 0 },
+						entry.offset or { 0, 0 },
+						entry.scale or 1,
+						{ dxGetMaterialSize(texture) },
+					}
+				end
+			end
+		end
+		return true
 	end
 	if not (type(cursorType) == "string" and cursorTypesBuiltIn[cursorType]) then
 		error(dgsGenAsrt(cursorType, "dgsSetCustomCursorImage", 1, "string", nil, nil, "unsupported type"))
 	end
+	local entry = cursorStyleOf(style, cursorType)
 	if image then
 		if not isMaterial(image) then
 			error(dgsGenAsrt(image, "dgsSetCustomCursorImage", 2, "material"))
 		end
 		CursorData[cursorType] = {
 			image,
-			rotation or 0,
-			rotationCenter or { 0, 0 },
-			offset or { 0, 0 },
-			scale,
+			rotation or (entry and entry.rotation) or 0,
+			rotationCenter or (entry and entry.rotationCenter) or { 0, 0 },
+			offset or (entry and entry.offset) or { 0, 0 },
+			scale or (entry and entry.scale) or 1,
 			{ dxGetMaterialSize(image) },
 		}
 	else
@@ -86,7 +113,7 @@ function dgsGetCustomCursorSize()
 end
 
 function dgsGetCustomCursorType()
-	-- 老版返回 MouseData.cursorType（hover 状态）；新版无 hover 追踪，降级返回 currentType。
+	-- 和新版鼠标层算出的 currentType 一致；还没算出来时和 DGS3 的 MouseData.cursorType 一样是 false，返回 arrow
 	return CursorData.currentType or "arrow"
 end
 
@@ -101,3 +128,40 @@ end
 function dgsGetCustomCursorColor()
 	return CursorData.color
 end
+
+-- 每帧画一次自定义光标（类型由 input.lua 计算）。没有当前类型的图就让系统光标出来。
+function dgsDrawCustomCursor()
+	if not CursorData.enabled then return end
+	if not isCursorShowing() then return end
+	local cursorType = CursorData.currentType
+	local cData = cursorType and CursorData[cursorType]
+	if not cData then
+		setCursorAlpha(255)
+		return
+	end
+	local image = cData[1]
+	if not isElement(image) then
+		CursorData[cursorType] = nil
+		setCursorAlpha(255)
+		return
+	end
+	local rotation = cData[2] or 0
+	local rotCenter = cData[3] or { 0, 0 }
+	local offset = cData[4] or { 0, 0 }
+	local scale = cData[5] or 1
+	local materialSize = cData[6] or { dxGetMaterialSize(image) }
+	local cursorSize = CursorData.size or 18
+	local cursorW = materialSize[1] / materialSize[2] * cursorSize * scale
+	local cursorH = cursorSize * scale
+	local mouse = gInputState and gInputState.mousePos
+	local screenX, screenY = mouse and mouse.screenX, mouse and mouse.screenY
+	if not screenX then return end
+	local cursorX, cursorY = screenX + offset[1] * cursorW, screenY + offset[2] * cursorH
+	setCursorAlpha(0)
+	dxDrawImage(cursorX, cursorY, cursorW, cursorH, image, rotation, rotCenter[1], rotCenter[2], CursorData.color, true)
+end
+
+-- 停掉 DGS 时把系统光标还回来，不然重启后光标看不见
+addEventHandler("onClientResourceStop", resourceRoot, function()
+	if CursorData.enabled then setCursorAlpha(255) end
+end)

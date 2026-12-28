@@ -30,7 +30,7 @@ DGS4 多语言系统（翻译系统）
     切语言就会自动重译，无需再写 per-type 回调。
 
 翻译文本与分段文本的区分（新版独有，老版没有分段概念）：
-    新版文本渲染器（dgsTextRenderer）支持分段 table：
+    文字可以是分段的 table：
         setText({{ text = "OK", color = green }})
     它的第一个元素是 table。而翻译文本的第一个元素是翻译键（string）：
         setText({ "health", health = 50 })
@@ -235,6 +235,13 @@ function dgsAttachToTranslation(handle, name)
     return true
 end
 
+-- 元素创建时用：创建它的资源当时设了资源级翻译表，就绑到那张表（DGS3 的做法）。
+-- 之后资源再换表不影响已经建好的元素；没设表的资源只是一次查询，不建绑定表。
+function dgsAttachToResourceTranslation(instance)
+    local name = resourceTranslation[instance.dt.ownerResource or sourceResource or resource]
+    if name then dgsAttachToTranslation(instance, name) end
+end
+
 function dgsDetachFromTranslation(handle)
     local instance = dgsResolveInstanceStrict(handle)
     if not instance then return false end
@@ -315,7 +322,7 @@ function dgsGetTranslationFont(handle, fontTable, sourceResource)
     local font = translation and LanguageTranslation[translation]
         and LanguageTranslation[translation][fontTable[1]] or fontTable[1]
 
-    local fontType = dgsGetType(font)
+    local fontType = dgsTypeOf(font)
     if fontType == "dx-font" then
         return font
     elseif fontType == "string" then

@@ -507,27 +507,78 @@ dgsGetProperty 再从 onGet 或实例字段读回来。
 
 宽松模式下（类型还没声明 schema）直接写入 dt.props，保持既有代码可用。
 ]]
+-- 数组里每一项都一样就不算变化：界面脚本常常每帧传一张内容相同的新表进来
+local function sameValue(a, b)
+	if a == b then return true end
+	if type(a) ~= "table" or type(b) ~= "table" or a.dt or b.dt or #a ~= #b or #a == 0 then return false end
+	for i = 1, #a do
+		if a[i] ~= b[i] then return false end
+	end
+	return a[#a + 1] == b[#b + 1] and next(a, #a) == nil and next(b, #b) == nil
+end
+
+-- 有人监听这个属性（dgsAddPropertyListener）时通知一声
+local function notify(instance, propName, value, old)
+	local listened = instance.dt.listenedProperties
+	if listened and listened[propName] then
+		dgsTriggerEvent("onDgsPropertyChange", instance, propName, value, old)
+	end
+end
+
+-- 改之前读一次、改完再读一次，真的变了才通知（onSet 会自己换算，不能拿传进来的值比）
+local function readListened(instance, propName, resolvedName)
+	local listened = instance.dt.listenedProperties
+	if listened and listened[propName] then return true, dgsGetProperty(instance, resolvedName) end
+end
+local function notifyChange(instance, propName, resolvedName, old)
+	if not instance.dt.valid then return end
+	local value = dgsGetProperty(instance, resolvedName)
+	if not sameValue(old, value) then notify(instance, propName, value, old) end
+end
+
 function dgsSetProperty(handle, propName, ...)
 	local instance = dgsResolveInstanceStrict(handle)
-	if not instance then return false end
 	if type(propName) ~= "string" then return false end
+	if not instance then
+		if type(handle) ~= "table" then return false end
+		for _, item in pairs(handle) do dgsSetProperty(item, propName, ...) end     -- 一次设一组元素
+		return true
+	end
 
-	local typeName = instance.dt.type
+	local dt = instance.dt
+	local typeName = dt.type
 	local index = dgsGetPropertyIndex(typeName)
-	local entry, resolvedName = dgsGetTypeProperty(typeName, propName)
+
+	-- 大多数属性走这里：值直接存在 dt 里，没变就什么都不做
+	local entry = index[propName]
+	if entry and entry.plain then
+		local value, old = (...), dt[propName]
+		if sameValue(value, old) then return true end
+		dt[propName] = value
+		if entry.changed then entry.changed(instance, value, old) end
+		if entry.plain == "paint" then instance:markPaint() elseif entry.plain == "layout" then instance:markDirty() end
+		if dt.listenedProperties then notify(instance, propName, value, old) end
+		return true
+	end
+
+	local resolvedName
+	entry, resolvedName = dgsGetTypeProperty(typeName, propName)
+	if resolvedName ~= propName and entry and entry.plain then return dgsSetProperty(instance, resolvedName, ...) end
 	local strict = isStrict(index)
 
-	-- 未声明的属性
+	-- 未声明的属性：
+	--   · 别的资源传进来的，当作它自己存在元素上的数据（旧版一直允许这么用）
+	--   · DGS 自己的代码里，多半是写错了名字：拒绝并报错
 	if not entry then
-		if strict then
+		if strict and not sourceResource then
 			recordViolation(instance, propName, "未在类型 '"..tostring(typeName).."' 的 schema 中声明")
 			outputDebugString("[DGS4] 未知属性 '"..propName.."' @ "..tostring(typeName), 2)
 			return false
 		end
-		-- 宽松：保持老行为（存进 dt.props），但留下痕迹便于事后发现拼写错误
 		if select("#", ...) ~= 1 then return false end
-		instance.dt.props[resolvedName] = ...
-		instance:markDirty()
+		local old = dt.props[resolvedName]
+		dt.props[resolvedName] = ...
+		if not sameValue(old, (...)) then notify(instance, propName, (...), old) end
 		return true
 	end
 
@@ -549,6 +600,7 @@ function dgsSetProperty(handle, propName, ...)
 				return false
 			end
 		end
+		local listened, old = readListened(instance, propName, resolvedName)
 		local ok, err = pcall(entry.onSet, instance, ...)
 		if not ok then
 			recordViolation(instance, resolvedName, "onSet 抛错: "..tostring(err))
@@ -556,6 +608,7 @@ function dgsSetProperty(handle, propName, ...)
 			return false
 		end
 		if entry.dirty ~= false then instance:markDirty() end
+		if listened then notifyChange(instance, propName, resolvedName, old) end
 		return true
 	end
 
@@ -573,8 +626,10 @@ function dgsSetProperty(handle, propName, ...)
 	-- 这必须走一条单独的路：dgsCheckPropertyValue(nil, "function") 会判失败，
 	-- 于是"清空 hitFunction"这种合法操作会被校验挡住。
 	if value == nil then
+		local listened, old = readListened(instance, propName, resolvedName)
 		instance.dt.props[resolvedName] = nil
 		if entry.dirty ~= false then instance:markDirty() end
+		if listened then notifyChange(instance, propName, resolvedName, old) end
 		return true
 	end
 
@@ -585,8 +640,10 @@ function dgsSetProperty(handle, propName, ...)
 		return false
 	end
 
+	local listened, old = readListened(instance, propName, resolvedName)
 	instance.dt.props[resolvedName] = value
 	if entry.dirty ~= false then instance:markDirty() end
+	if listened then notifyChange(instance, propName, resolvedName, old) end
 	return true
 end
 

@@ -63,8 +63,8 @@ function BuiltinRenderers.text(tbl, cellData, x, y, w, h, rowIdx, colIdx, state)
     local alignY = "center"
     local color = colDef.textColor or tocolor(255, 255, 255, 255)
     local font = colDef.font or tbl.dt.font or "default"
-    local scaleX = colDef.textScaleX or tbl.dt.textScale[1] or 1
-    local scaleY = colDef.textScaleY or tbl.dt.textScale[2] or 1
+    local scaleX = colDef.textScaleX or tbl.dt.textSize[1] or 1
+    local scaleY = colDef.textScaleY or tbl.dt.textSize[2] or 1
 
     -- 应用选择/悬停颜色
     if state.selected and tbl.dt._selTextColor then
@@ -285,12 +285,6 @@ class "dgsTable" { extends = {dgsElement2D},
         self:setSize(w, h)
         self:setParent(parent)
 
-        -- 事件绑定
-        self:addEventListener("onDgsMouseDown", self._onMouseDown)
-        self:addEventListener("onDgsMouseUp", self._onMouseUp)
-        self:addEventListener("onDgsMouseWheel", self._onMouseWheel)
-        self:addEventListener("onDgsMouseEnter", self._onMouseEnter)
-        self:addEventListener("onDgsMouseLeave", self._onMouseLeave)
 
         return self
     end,
@@ -1252,7 +1246,7 @@ render() - 主渲染
 事件处理
 ================================================================================
 ]]
-    _onMouseDown = function(self, button, absX, absY)
+    onMouseDown = function(self, button, absX, absY)
         if button ~= "left" then return end
         if not self:isVisible() then return end
 
@@ -1334,40 +1328,29 @@ render() - 主渲染
         end
     end,
 
-    _onMouseUp = function(self, button, absX, absY)
+    onMouseUp = function(self, button, absX, absY)
         if button == "left" and self.dt._scrollBarDragging then
             self.dt._scrollBarDragging = false
         end
         self.dt._mouse.isDown = false
     end,
 
-    _onMouseWheel = function(self, direction)
-        if not self:isVisible() then return end
-
-        -- 检查鼠标是否在表格上方
-        local cache = self.dt.cache
-        local x, y = cache.position.x, cache.position.y
-        local w, h = cache.size.w, cache.size.h
-
-        local mx = gInputState and gInputState.mousePos and gInputState.mousePos.x or 0
-        local my = gInputState and gInputState.mousePos and gInputState.mousePos.y or 0
-
-        if mx >= x and mx <= x + w and my >= y and my <= y + h then
-            local delta = self.dt._scrollSensitivity
-            if direction == "up" then delta = -delta end
-            self.dt._scrollOffsetY = math.max(0, math.min(
-                self:_getMaxScrollY(),
-                self.dt._scrollOffsetY + delta
-            ))
-            self:markDirty()
-        end
+    onScroll = function(self, down)
+        if not self:isVisible() then return false end
+        local maxScroll = self:_getMaxScrollY()
+        if maxScroll <= 0 then return false end
+        local delta = self.dt._scrollSensitivity
+        if not down then delta = -delta end
+        self.dt._scrollOffsetY = math.max(0, math.min(maxScroll, self.dt._scrollOffsetY + delta))
+        self:markDirty()
+        return true
     end,
 
-    _onMouseEnter = function(self)
+    onMouseEnter = function(self)
         -- 可触发 onDgsTableHover 事件
     end,
 
-    _onMouseLeave = function(self)
+    onMouseLeave = function(self)
         self.dt._mouse.hoverRow = -1
         self.dt._mouse.hoverCol = -1
         self:markDirty()

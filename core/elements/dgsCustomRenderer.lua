@@ -279,7 +279,6 @@ class "dgsCustomRenderer" { extends = {dgsElement2D},
         -- backEndFunc is called separately by the framework after all elements are rendered
 
         -- 更新统计
-        gRenderStats.elementsRendered = gRenderStats.elementsRendered + 1
     end,
 
     -- 后端渲染入口（由框架在每帧主渲染后调用）

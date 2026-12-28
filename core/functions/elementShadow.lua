@@ -7,12 +7,12 @@ CSS 对应：`box-shadow: [inset] offset-x offset-y blur [spread] color`，
 逗号分隔可写多条。
 
 与 text-shadow 的分工：
-  · text-shadow → dgsTextRenderer（对"文字剪影"做模糊）
+  · text-shadow → richText.lua（对"文字剪影"做模糊）
   · box-shadow  → 本文件（对元素的圆角矩形盒子做阴影）
 
 实现：
   · blur == 0  → 直接画偏移/内缩的圆角矩形（S0，无缓存，1 次绘制）
-  · blur > 0   → 形状 → 临时 RT → dgsBlur（mip 链默认） → 缓存 RT；之后每帧贴图
+  · blur > 0   → 形状 → 临时 RT → dgsBlurFilter（mip 链默认） → 缓存 RT；之后每帧贴图
   · inset      → 用"整块白 + 抠洞"得到内阴影环，模糊后裁在盒子内
 
 缓存键：形状尺寸/圆角/模糊/spread/inset（外阴影不含颜色与位置；
@@ -133,7 +133,7 @@ local function buildOuter(sw, sh, radius, blur)
     local tw, th = mathceil(sw) + pad * 2, mathceil(sh) + pad * 2
     if tw <= 0 or th <= 0 or tw > 4096 or th > 4096 then return nil end
 
-    local sil = dgsBlur.getSilhouette(tw, th)
+    local sil = dgsBlurFilter.getSilhouette(tw, th)
     if not sil then return nil end
 
     if not dxSetRenderTarget(sil, true) then
@@ -145,7 +145,7 @@ local function buildOuter(sw, sh, radius, blur)
     dxSetBlendMode("blend")
     dxSetRenderTarget()
 
-    local blurred = dgsBlur.blur(sil, tw, th, blur)
+    local blurred = dgsBlurFilter.blur(sil, tw, th, blur)
     if not blurred then return nil end
 
     local rt = dxCreateRenderTarget(tw, th, true)
@@ -168,7 +168,7 @@ local function buildInset(w, h, radius, blur, spread, ox, oy)
     w, h = mathceil(w), mathceil(h)
     if w <= 0 or h <= 0 or w > 4096 or h > 4096 then return nil end
 
-    local sil = dgsBlur.getSilhouette(w, h)
+    local sil = dgsBlurFilter.getSilhouette(w, h)
     if not sil then return nil end
 
     if not dxSetRenderTarget(sil, true) then
@@ -185,7 +185,7 @@ local function buildInset(w, h, radius, blur, spread, ox, oy)
     dxSetBlendMode("blend")
     dxSetRenderTarget()
 
-    local blurred = dgsBlur.blur(sil, w, h, blur)
+    local blurred = dgsBlurFilter.blur(sil, w, h, blur)
     if not blurred then return nil end
 
     local rt = dxCreateRenderTarget(w, h, true)
@@ -286,7 +286,7 @@ function dgsElementShadow.draw(element, x, y, w, h)
     if not list or #list == 0 then return false end
 
     local radius = tonumber(dt.borderRadius) or 0
-    local alpha = dt.transparent or 1
+    local alpha = dt.cache.alpha or 1
     local postGUI = dt.postGUI
 
     -- CSS：先声明的阴影画在上层 → 倒序绘制

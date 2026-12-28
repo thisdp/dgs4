@@ -1,504 +1,190 @@
 --[[
 ================================================================================
-DGS4 浏览器元素 - dgsBrowser
+DGS4 网页浏览器
 ================================================================================
 
-内置网页浏览器，使用 MTA CEF Browser 渲染网页内容。
+  local browser = dgsBrowser(父元素, x, y, 宽, 高, 是不是本地网页, 背景透明)
+  browser:navigate("http://mta/local/index.html")       还没建好时先记着，建好马上打开
 
-继承链：dgsElement -> dgsElement2D -> dgsBrowser
-类型名: "dgs-browser"
+元素本身就是 MTA 的浏览器（webbrowser），所以 loadBrowserURL、executeBrowserJavascript 等函数和
+onClientBrowserCreated、onClientBrowserDocumentReady 等事件都可以直接用在它上面。
+玩家关掉了“允许远程网页”时，createBrowser 对远程网页返回 false，这里会报错，用 pcall 或先建本地的。
 
-功能：
-  - URL 导航: navigate(url)
-  - 前进/后退: goBack() / goForward()
-  - 刷新: refresh()
-  - 加载状态检测: isLoading()
-  - 网页渲染到纹理，通过 dxDrawImage 显示
-  - 鼠标事件转发到 CEF browser
-  - 键盘事件自动处理（focusBrowser 后 CEF 接管）
-  - JavaScript 执行: executeJS(jsCode)
-  - browser 大小自动匹配元素大小
-  - 触发 onDgsBrowserNavigate 事件
+网页的大小跟着元素走（大小停下来以后才改，免得动画每一帧都重新排版）；写了分辨率就固定，画的时候再缩放。
+看不见时让网页暂停绘制，省 CPU；网页里的声音不受影响。不想暂停就设 pauseWhenHidden = false。
 ]]
 
--- Localize MTA functions
-local createBrowser = createBrowser
-local loadBrowserURL = loadBrowserURL
-local focusBrowser = focusBrowser
-local resizeBrowser = resizeBrowser
-local injectBrowserMouseMove = injectBrowserMouseMove
-local injectBrowserMouseDown = injectBrowserMouseDown
-local injectBrowserMouseUp = injectBrowserMouseUp
-local injectBrowserMouseWheel = injectBrowserMouseWheel
-local navigateBrowserBack = navigateBrowserBack
-local navigateBrowserForward = navigateBrowserForward
-local reloadBrowserPage = reloadBrowserPage
-local executeBrowserJavascript = executeBrowserJavascript
-local isBrowserLoading = isBrowserLoading
-local getBrowserTitle = getBrowserTitle
-local getBrowserURL = getBrowserURL
-local getBrowserProperty = getBrowserProperty
-local setBrowserProperty = setBrowserProperty
-local isElement = isElement
-local destroyElement = destroyElement
+local max, floor = math.max, math.floor
+local isElement, getTickCount = isElement, getTickCount
+local SETTLE = 120          -- 大小多少毫秒不变才改网页的大小
+local WHEEL = 40            -- 滚轮一格
 
--- Localize dx functions
-local dxDrawImage = dxDrawImage
-local dxDrawRectangle = dxDrawRectangle
-
--- @dgsLazy 首次调用才加载本文件（tools/scan_lazy.py 扫描生成 wake）
-class "dgsBrowser" { extends = {dgsElement2D},
---[[
-================================================================================
-构造函数
-================================================================================
-]]
-    dgsBrowser = function(self, parent, x, y, w, h, isLocal, isTransparent)
-        dgsElement2D.dgsElement2D(self, "dgs-browser")
-
-        x = x or 0
-        y = y or 0
-        w = w or 800
-        h = h or 600
-        isLocal = isLocal or false
-        isTransparent = isTransparent or false
-
-        -- 浏览器配置
-        self.dt.isLocal = isLocal
-        self.dt.isTransparent = isTransparent
-        self.dt.browserSize = {w = w, h = h}  -- CEF 内部渲染分辨率
-
-        -- 导航状态
-        self.dt.currentURL = ""
-        self.dt.currentTitle = ""
-        self.dt.loading = false
-        self.dt.canGoBack = false
-        self.dt.canGoForward = false
-        self.dt.navigateHistory = {}    -- {url1, url2, ...}
-        self.dt.navigateIndex = 0
-
-        -- 鼠标状态
-        self.dt._mouseX = 0
-        self.dt._mouseY = 0
-
-        -- 设置位置和大小
-        self:setPosition(x, y)
-        self:setSize(w, h)
-
-        -- 创建 CEF Browser
-        -- createBrowser 参数: width, height, isLocal, isTransparent
-        local browser = createBrowser(w, h, isLocal, isTransparent)
+class "dgsBrowser" { extends = { dgsElement2D },
+    dgsBrowser = function(self, parent, x, y, w, h, isLocal, isTransparent, resX, resY)
+        w, h = w or 800, h or 600
+        local browser = createBrowser(resX or max(1, floor(w)), resY or max(1, floor(h)), isLocal and true or false, isTransparent and true or false)
         if not isElement(browser) then
-            outputDebugString("[DGS4] dgsBrowser: createBrowser failed! CEF may not be initialized.", 2)
-            self.dt.browser = nil
-            return self
+            error(dgsGenAsrt(browser, "dgsCreateBrowser", nil, nil, nil, nil, "Failed to create browser (createBrowser returned false)"), 3)
         end
-        self.dt.browser = browser
-
-        -- 初始化浏览器分辨率为元素大小
-        resizeBrowser(browser, w, h)
-        self.dt.browserSize.w = w
-        self.dt.browserSize.h = h
-
-        -- 注册 CEF 浏览器事件监听
-        addEventHandler("onClientBrowserNavigate", browser,
-            function(url, isMain)
-                if self:isValid() then
-                    self:_onBrowserNavigate(url, isMain)
-                end
-            end, false)
-
-        addEventHandler("onClientBrowserDocumentReady", browser,
-            function(url)
-                if self:isValid() then
-                    self.dt.loading = false
-                    self.dt.currentURL = url
-                    self:_updateNavState()
-                    self:triggerEvent("onDgsBrowserDocumentReady", url)
-                end
-            end, false)
-
-        addEventHandler("onClientBrowserLoadingStart", browser,
-            function(url, isMain)
-                if self:isValid() then
-                    self.dt.loading = true
-                    self:triggerEvent("onDgsBrowserLoadingStart", url)
-                end
-            end, false)
-
-        addEventHandler("onClientBrowserCreated", browser,
-            function()
-                if self:isValid() then
-                    self:triggerEvent("onDgsBrowserCreated")
-                end
-            end, false)
-
-        -- 注册 DGS 鼠标事件转发
-        self:addEventListener("onDgsMouseMove", function(mx, my)
-            if not self:isValid() then return end
-            self:_forwardMouseMove(mx, my)
-        end)
-
-        self:addEventListener("onDgsMouseClick", function(button, state, mx, my)
-            if not self:isValid() then return end
-            self:_forwardMouseClick(button, state)
-        end)
-
-        self:addEventListener("onDgsMouseWheel", function(delta)
-            if not self:isValid() then return end
-            self:_forwardMouseWheel(delta)
-        end)
-
-        self:addEventListener("onDgsFocus", function()
-            if not self:isValid() then return end
-            if isElement(self.dt.browser) then
-                focusBrowser(self.dt.browser)
-            end
-        end)
-
-        self:addEventListener("onDgsBlur", function()
-            if not self:isValid() then return end
-            focusBrowser(nil)
-        end)
-
+        dgsElement2D.dgsElement2D(self, "dgs-browser", browser)
+        local dt = self.dt
+        dt.isLocal, dt.isTransparent = isLocal and true or false, isTransparent and true or false
+        dt.resolution = resX and resY and { resX, resY } or false
+        dt.color, dt.pauseWhenHidden = 0xFFFFFFFF, true
+        self.pageW, self.pageH = 0, 0
+        addEventHandler("onClientBrowserCreated", browser, function() if dt.valid then self:onCreated() end end, false)
+        self:setPosition(x or 0, y or 0)
+        self:setSize(w, h)
         self:setParent(parent)
-
         return self
     end,
 
---[[
-================================================================================
-URL 导航
-================================================================================
-]]
-    navigate = function(self, url)
-        if not self:isValid() then return false end
-        if not isElement(self.dt.browser) then return false end
-        if type(url) ~= "string" then return false end
-
-        -- 记录导航历史
-        self.dt.navigateIndex = self.dt.navigateIndex + 1
-        -- 清除当前位置之后的历史
-        for i = self.dt.navigateIndex, #self.dt.navigateHistory do
-            self.dt.navigateHistory[i] = nil
+    onCreated = function(self)
+        self.created, self.paused = true, false
+        self.pageW, self.pageH = 0, 0                   -- 建好之前改大小不一定起作用，再来一次
+        if self.dt.cache.exactW then self:fitPage() end
+        self:updatePaused()
+        if self.page then
+            local page = self.page
+            self.page = nil
+            loadBrowserURL(self.dt.element, unpack(page, 1, 3))
         end
-        self.dt.navigateHistory[self.dt.navigateIndex] = url
-        self.dt.currentURL = url
-        self.dt.loading = true
+    end,
 
-        loadBrowserURL(self.dt.browser, url)
-        self:_updateNavState()
-        self:triggerEvent("onDgsBrowserNavigate", url)
+    destroy = function(self)
+        if isBrowserFocused(self.dt.element) then focusBrowser() end
+        return dgsElement2D.destroy(self)
+    end,
+
+    -- ==================== 大小 ====================
+
+    getResolution = function(self)
+        local resolution, cache = self.dt.resolution, self.dt.cache
+        if resolution then return resolution[1], resolution[2] end
+        return max(1, floor(cache.exactW or 1)), max(1, floor(cache.exactH or 1))
+    end,
+    setResolution = function(self, w, h)
+        self.dt.resolution = w and { w, h or w } or false
+        self:fitPage()
         return true
     end,
 
-    getURL = function(self)
-        if not self:isValid() then return nil end
-        if isElement(self.dt.browser) then
-            return getBrowserURL(self.dt.browser) or self.dt.currentURL
-        end
-        return self.dt.currentURL
+    fitPage = function(self)
+        local w, h = self:getResolution()
+        self.resizeAt = nil
+        if w == self.pageW and h == self.pageH then return end
+        self.pageW, self.pageH = w, h
+        resizeBrowser(self.dt.element, w, h)
     end,
 
-    getTitle = function(self)
-        if not self:isValid() then return nil end
-        if isElement(self.dt.browser) then
-            return getBrowserTitle(self.dt.browser) or self.dt.currentTitle
-        end
-        return self.dt.currentTitle
-    end,
-
---[[
-================================================================================
-导航控制：前进/后退/刷新
-================================================================================
-]]
-    goBack = function(self)
-        if not self:isValid() then return false end
-        if not isElement(self.dt.browser) then return false end
-        if not self.dt.canGoBack then return false end
-
-        navigateBrowserBack(self.dt.browser)
-        self.dt.navigateIndex = math.max(1, self.dt.navigateIndex - 1)
-        self:_updateNavState()
-        return true
-    end,
-
-    goForward = function(self)
-        if not self:isValid() then return false end
-        if not isElement(self.dt.browser) then return false end
-        if not self.dt.canGoForward then return false end
-
-        navigateBrowserForward(self.dt.browser)
-        self.dt.navigateIndex = math.min(#self.dt.navigateHistory, self.dt.navigateIndex + 1)
-        self:_updateNavState()
-        return true
-    end,
-
-    refresh = function(self, ignoreCache)
-        if not self:isValid() then return false end
-        if not isElement(self.dt.browser) then return false end
-
-        reloadBrowserPage(self.dt.browser, ignoreCache and true or false)
-        return true
-    end,
-
-    canGoBack = function(self)
-        return self.dt.canGoBack
-    end,
-
-    canGoForward = function(self)
-        return self.dt.canGoForward
-    end,
-
---[[
-================================================================================
-加载状态
-================================================================================
-]]
-    isLoading = function(self)
-        if not isElement(self.dt.browser) then return false end
-        return isBrowserLoading(self.dt.browser)
-    end,
-
---[[
-================================================================================
-JavaScript 执行
-================================================================================
-]]
-    executeJS = function(self, jsCode)
-        if not self:isValid() then return false end
-        if not isElement(self.dt.browser) then return false end
-        if type(jsCode) ~= "string" then return false end
-
-        return executeBrowserJavascript(self.dt.browser, jsCode)
-    end,
-
---[[
-================================================================================
-浏览器属性
-================================================================================
-]]
-    setBrowserProperty = function(self, key, value)
-        if not isElement(self.dt.browser) then return false end
-        return setBrowserProperty(self.dt.browser, key, value)
-    end,
-
-    getBrowserProperty = function(self, key)
-        if not isElement(self.dt.browser) then return nil end
-        return getBrowserProperty(self.dt.browser, key)
-    end,
-
---[[
-================================================================================
-内部方法：更新导航状态
-================================================================================
-]]
-    _updateNavState = function(self)
-        local idx = self.dt.navigateIndex
-        local total = #self.dt.navigateHistory
-        self.dt.canGoBack = idx > 1
-        self.dt.canGoForward = idx < total
-    end,
-
---[[
-================================================================================
-内部方法：浏览器导航事件处理
-================================================================================
-]]
-    _onBrowserNavigate = function(self, url, isMain)
-        if not isMain then return end
-        -- 如果 URL 与当前记录不同，则添加
-        if url ~= self.dt.currentURL then
-            self.dt.currentURL = url
-            self.dt.navigateIndex = self.dt.navigateIndex + 1
-            for i = self.dt.navigateIndex, #self.dt.navigateHistory do
-                self.dt.navigateHistory[i] = nil
-            end
-            self.dt.navigateHistory[self.dt.navigateIndex] = url
-            self:_updateNavState()
-        end
-        self:triggerEvent("onDgsBrowserNavigate", url)
-    end,
-
---[[
-================================================================================
-内部方法：鼠标事件转发
-================================================================================
-]]
-    _forwardMouseMove = function(self, mouseX, mouseY)
-        if not isElement(self.dt.browser) then return end
-
-        self.dt._mouseX = mouseX
-        self.dt._mouseY = mouseY
-
-        local c = self.dt.cache
-        if not c or not c.position or not c.size then return end
-
-        -- 将屏幕坐标转换为浏览器内部坐标
-        local localX = mouseX - c.position.x
-        local localY = mouseY - c.position.y
-
-        -- 缩放到浏览器内部分辨率
-        local browserW = self.dt.browserSize.w
-        local browserH = self.dt.browserSize.h
-        local elementW = c.size.w
-        local elementH = c.size.h
-
-        if elementW > 0 and elementH > 0 then
-            local browserX = (localX / elementW) * browserW
-            local browserY = (localY / elementH) * browserH
-            injectBrowserMouseMove(self.dt.browser, browserX, browserY)
-        end
-    end,
-
-    _forwardMouseClick = function(self, button, state)
-        if not isElement(self.dt.browser) then return end
-
-        -- 点击时强制获取焦点
-        focusBrowser(self.dt.browser)
-
-        -- 转换按钮名称为 MTA 按钮代码
-        local btn
-        if button == "left" then
-            btn = "left"
-        elseif button == "right" then
-            btn = "right"
-        elseif button == "middle" then
-            btn = "middle"
-        else
-            return
-        end
-
-        if state == "down" then
-            injectBrowserMouseDown(self.dt.browser, btn)
-        else
-            injectBrowserMouseUp(self.dt.browser, btn)
-        end
-    end,
-
-    _forwardMouseWheel = function(self, delta)
-        if not isElement(self.dt.browser) then return end
-
-        -- delta: 正数向上滚动，负数向下滚动
-        -- MTA 的 injectBrowserMouseWheel 使用像素值
-        local scrollAmount = (delta or 0) * 40
-        injectBrowserMouseWheel(self.dt.browser, scrollAmount, 0)
-    end,
-
---[[
-================================================================================
-命中测试：返回 true 以接收鼠标事件（browser 需要捕获鼠标）
-================================================================================
-]]
-    isHit = function(self, mouseX, mouseY)
-        if not self:isVisible() then return false end
-
-        local c = self.dt.cache
-        if not c or not c.position or not c.size then return false end
-
-        if mouseX >= c.position.x and mouseX <= c.position.x + c.size.w
-           and mouseY >= c.position.y and mouseY <= c.position.y + c.size.h then
-            return true
-        end
-
-        return false
-    end,
-
---[[
-================================================================================
-更新：同步浏览器位置和大小
-================================================================================
-]]
     update = function(self)
         dgsElement2D.update(self)
-
-        if not isElement(self.dt.browser) then return end
-
-        local c = self.dt.cache
-        local elementW = c.size.w
-        local elementH = c.size.h
-
-        -- 如果元素大小变化，调整浏览器内部分辨率
-        -- 保持浏览器分辨率和元素大小的比例
-        local browserW = self.dt.browserSize.w
-        local browserH = self.dt.browserSize.h
-
-        -- 检查缓存中的前一次大小
-        local prevSize = self.dt._prevCacheSize
-        if prevSize then
-            if math.abs(prevSize.w - elementW) > 0.5 or math.abs(prevSize.h - elementH) > 0.5 then
-                -- 元素大小变了，更新浏览器分辨率
-                resizeBrowser(self.dt.browser, elementW, elementH)
-                self.dt.browserSize.w = elementW
-                self.dt.browserSize.h = elementH
+        local w, h = self:getResolution()
+        if self.pageW == 0 then
+            self:fitPage()
+        elseif w ~= self.pageW or h ~= self.pageH then
+            if w ~= self.nextW or h ~= self.nextH then
+                self.nextW, self.nextH, self.resizeAt = w, h, getTickCount() + SETTLE
+                dgsRequestFrame(self)
             end
         else
-            -- 第一次更新
-            resizeBrowser(self.dt.browser, elementW, elementH)
-            self.dt.browserSize.w = elementW
-            self.dt.browserSize.h = elementH
+            self.resizeAt = nil
         end
-        self.dt._prevCacheSize = {w = elementW, h = elementH}
+        self:updatePaused()
     end,
 
---[[
-================================================================================
-渲染：将浏览器纹理绘制到屏幕
-================================================================================
-]]
+    onFrame = function(self, now)
+        if not self.resizeAt then return end
+        if now >= self.resizeAt then self:fitPage() else dgsRequestFrame(self) end
+    end,
+
+    updatePaused = function(self)
+        local visible = self.dt.cache.visible
+        if not visible and self.created and isBrowserFocused(self.dt.element) then focusBrowser() end
+        local pause = self.dt.pauseWhenHidden and not visible or false
+        if not self.created or pause == self.paused then return end
+        self.paused = pause
+        setBrowserRenderingPaused(self.dt.element, pause)
+    end,
+
+    -- ==================== 鼠标和键盘 ====================
+
+    onMouseMove = function(self, x, y)
+        local cache = self.dt.cache
+        local w, h = self:getResolution()
+        injectBrowserMouseMove(self.dt.element, floor((x - cache.position.x) / max(1, cache.size.w) * w), floor((y - cache.position.y) / max(1, cache.size.h) * h))
+    end,
+    onMouseLeave = function(self)
+        if not self.holding then injectBrowserMouseMove(self.dt.element, -1, -1) end
+    end,
+    onDrag = function(self, x, y)           -- 按住拖到外面也接着选文字
+        if gElementState.hovered ~= self then self:onMouseMove(x, y) end
+    end,
+    onMouseDown = function(self, button, x, y)
+        self.holding = button
+        focusBrowser(self.dt.element)
+        self:onMouseMove(x, y)
+        injectBrowserMouseDown(self.dt.element, button)
+    end,
+    onMouseUp = function(self, button)
+        injectBrowserMouseUp(self.dt.element, button)
+        if self.holding == button then self.holding = nil end
+        if gElementState.hovered ~= self then self:onMouseLeave() end
+    end,
+
+    -- 点过网页以后滚轮归网页，没点过时外面的滚动面板也一起滚
+    onScroll = function(self, down)
+        injectBrowserMouseWheel(self.dt.element, down and -WHEEL or WHEEL, 0)
+        return gElementState.focused == self
+    end,
+    onFocusChange = function(self, focused)
+        if focused then
+            focusBrowser(self.dt.element)
+        elseif isBrowserFocused(self.dt.element) then
+            focusBrowser()
+        end
+    end,
+
+    -- ==================== 网页 ====================
+
+    navigate = function(self, url, postData, urlEncoded)
+        if type(url) ~= "string" then return false end
+        if urlEncoded == nil then urlEncoded = true end
+        if not self.created then
+            self.page = { url, postData or "", urlEncoded }
+            return true
+        end
+        return loadBrowserURL(self.dt.element, url, postData or "", urlEncoded)
+    end,
+    getURL = function(self) return self.page and self.page[1] or getBrowserURL(self.dt.element) end,
+    getTitle = function(self) return getBrowserTitle(self.dt.element) end,
+    isLoading = function(self) return isBrowserLoading(self.dt.element) end,
+    canGoBack = function(self) return canBrowserNavigateBack(self.dt.element) end,
+    canGoForward = function(self) return canBrowserNavigateForward(self.dt.element) end,
+    goBack = function(self) return navigateBrowserBack(self.dt.element) end,
+    goForward = function(self) return navigateBrowserForward(self.dt.element) end,
+    reload = function(self, ignoreCache) return reloadBrowserPage(self.dt.element, ignoreCache and true or false) end,
+    executeJS = function(self, code) return executeBrowserJavascript(self.dt.element, code) end,        -- 只有本地网页能用
+    getVolume = function(self) return getBrowserVolume(self.dt.element) end,
+    setVolume = function(self, volume) return setBrowserVolume(self.dt.element, volume) end,
+
     render = function(self)
-        if not self:isVisible() then return end
-
-        local c = self.dt.cache
-        local x, y = c.position.x, c.position.y
-        local w, h = c.size.w, c.size.h
-
-        if not (x and y and w and h) then return end
-        if not isElement(self.dt.browser) then
-            -- 浏览器创建失败或无 browser，绘制占位矩形
-            local r = getR(self.dt.color)
-            local g = getG(self.dt.color)
-            local b = getB(self.dt.color)
-            local a = math.floor(getA(self.dt.color) * self.dt.transparent)
-            dxDrawRectangle(x, y, w, h, tocolor(r, g, b, a), self.dt.postGUI)
-            gRenderStats.elementsRendered = gRenderStats.elementsRendered + 1
-            return
-        end
-
-        -- 计算着色颜色
-        local r = getR(self.dt.color)
-        local g = getG(self.dt.color)
-        local b = getB(self.dt.color)
-        local a = math.floor(getA(self.dt.color) * self.dt.transparent)
-        local color = tocolor(r, g, b, a)
-
-        -- 将 CEF browser 作为纹理绘制
-        -- browser 元素本身可以作为 dxDrawImage 的纹理参数（类似旧 DGS 的做法）
-        dxDrawImage(x, y, w, h, self.dt.browser, 0, 0, 0, color, self.dt.postGUI)
-
-        gRenderStats.elementsRendered = gRenderStats.elementsRendered + 1
-    end,
-
---[[
-================================================================================
-销毁
-================================================================================
-]]
-    destroy = function(self)
-        -- 清除焦点
-        focusBrowser(nil)
-
-        -- 销毁 CEF Browser
-        if isElement(self.dt.browser) then
-            destroyElement(self.dt.browser)
-        end
-        self.dt.browser = nil
-
-        -- 清理数据
-        self.dt.navigateHistory = nil
-        self.dt._prevCacheSize = nil
-
-        dgsElement2D.destroy(self)
+        local dt, cache = self.dt, self.dt.cache
+        dxDrawImage(cache.position.x, cache.position.y, cache.size.w, cache.size.h, dt.element, 0, 0, 0, applyColorAlpha(dt.color, cache.alpha), dt.postGUI)
     end,
 }
+
+dgsRegisterProperties("dgs-browser", {
+    color = { plain = "paint" },
+    isLocal = { readOnly = true },
+    isTransparent = { readOnly = true },
+    pauseWhenHidden = { plain = "none", changed = function(self) self:updatePaused() end },
+    resolution = { dirty = false, onGet = function(self) return { self:getResolution() } end,
+        onSet = function(self, w, h)
+            if type(w) == "table" then w, h = w[1], w[2] end
+            self:setResolution(w, h)
+        end },
+    browserSize = { readOnly = true, onGet = function(self) return { self:getResolution() } end },
+    url = { dirty = false, onGet = function(self) return self:getURL() end, onSet = function(self, url) self:navigate(url) end },
+    volume = { dirty = false, onGet = function(self) return self:getVolume() end, onSet = function(self, volume) self:setVolume(volume) end },
+})

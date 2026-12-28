@@ -53,7 +53,7 @@ Constructor
         self.dt.center = {x = 0.5, y = 0.5}                  -- Radial gradient center (0-1 relative)
         self.dt.shader = nil                                  -- Cached shader
         self.dt.renderTarget = nil                            -- Cached render target
-        self.dt.shaderPath = "plugin/Gradient/gradient.fx"
+        self.dt.shaderPath = "compat/plugin/shaders/gradient.fx"
 
         self:setParent(parent)
 
@@ -224,7 +224,7 @@ Internal: Linear gradient fallback using segmented rectangles
 
         -- For simplicity, sample color horizontally when angle is near 0/180,
         -- vertically when near 90/270, otherwise use a diagonal approximation
-        local a = math_floor(getA(self.dt.color) * self.dt.transparent)
+        local a = math_floor(getA(self.dt.color) * self.dt.cache.alpha)
 
         -- Step direction perpendicular to gradient direction for band rendering
         local perpDx = -dy
@@ -290,7 +290,7 @@ Internal: Radial gradient fallback
 
         if maxDist <= 0 then maxDist = 1 end
 
-        local a = math_floor(getA(self.dt.color) * self.dt.transparent)
+        local a = math_floor(getA(self.dt.color) * self.dt.cache.alpha)
 
         -- Draw concentric rings
         for i = 0, segments - 1 do
@@ -364,11 +364,10 @@ Render
                      getB(stops[2][2])/255, getA(stops[2][2])/255})
                 dxSetShaderValue(shader, "rotation", self.dt.direction)
 
-                local a = math_floor(getA(self.dt.color) * self.dt.transparent)
+                local a = math_floor(getA(self.dt.color) * self.dt.cache.alpha)
                 local color = tocolor(255, 255, 255, a)
                 dxDrawImage(x, y, w, h, shader, 0, 0, 0, color, postGUI)
 
-                gRenderStats.elementsRendered = gRenderStats.elementsRendered + 1
                 return
             end
         end
@@ -380,7 +379,6 @@ Render
             self:_drawLinearFallback(x, y, w, h, postGUI)
         end
 
-        gRenderStats.elementsRendered = gRenderStats.elementsRendered + 1
     end,
 }
 

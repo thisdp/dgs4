@@ -2133,91 +2133,44 @@ ShaderPerformanceMonitor = {
 > 本轮实现。目标：`text` 的默认表示是富文本，但纯文本在内存和 CPU 上
 > **不比旧实现差**（旧实现每个分段一个 MTA Element）。
 
-### 11.1 两种形态（`utils/dgsTextUtils.lua` 的 `dgsText`）
+### 11.1 分工
 
-| 形态 | 存什么 | 何时产生 |
-|------|--------|----------|
-| `plain` | 一个 string | `setText("Hello")`、单段且无样式 |
-| `rich` | `runs` 数组（普通 Lua table） | 字符串含 `#RRGGBB`（**立即解析成 run**）、多字体/多字号/逐段背景/内联图片 |
+| 文件 | 管什么 |
+|------|--------|
+| `core/functions/common.lua` | `dgsDrawElementText`：能一次画完的直接 `dxDrawText`，不建任何表；其余交给下面 |
+| `core/functions/richText.lua` | 标签、按钮等元素的富文本：对齐、阴影、旋转、底色，每个元素一份 `dt.rich` |
+| `core/functions/textLayout.lua` | 段落排版：折行、混排方向、图片、光标位置。Edit、Memo、菜单、列表也用它 |
+| `utils/dgsBidi.lua` | 按 UAX#9 排方向，给阿拉伯文选连写后的字形 |
 
-关键约定：
+富文本是“文字 + 样式段”，一段是 `{ 从第几个字, 到第几个字, 样式 }`，不是 MTA 元素。
+样式只存明确写了的项：没写颜色就用元素的颜色，`setTextColor()` 不用重新解析。
 
-1. run 只存**显式设置**的样式；`color = nil` 表示"用渲染器默认色"。
-   因此 `setTextColor()` 改默认色不需要重新解析文本。
-2. 相邻同样式 run 自动合并 —— 颜色码展开、翻译拼接产生的边界不会变成多次绘制。
-3. run 不是元素：不再 `createElement`，也不进 `gElements`。
-4. **颜色码不在绘制端处理**：`#RRGGBB` 在 `set()` 时立即解析成 run。
-   原因是 MTA 的 `dxDrawText(colorCoded=true)` 限制太多（见 11.2），
-   自己解析虽然可能多几次绘制，但 clip/wordBreak/alpha/bidi 全部可控。
+### 11.2 什么时候要自己排
 
-### 11.2 三条绘制路径（`core/elements/text.lua` 的 `dgsTextRenderer`）
+* 分成几段的（多种颜色、字体、大小，段的底色、阴影，文字里的图片或动图）；
+* `#RRGGBB` 颜色码又要裁剪、折行，或者没说是不是颜色码：`dxDrawText` 的 `colorCoded` 会强制关掉 `clip` 和 `wordBreak`；
+* 阿拉伯文、希伯来文里夹着英文、数字或标点：`dxDrawText` 总把整段当成从左往右的，顺序不对；
+* CSS 阴影、标签的底色。
 
-| 路径 | 条件 | 代价 |
-|------|------|------|
-| `plain` | 单字体单色纯文本 | **1 次** `dxDrawText`，换行/裁剪/对齐/双向排序全交给 GDI |
-| `single` | 解析后只剩一个 run（如 `"#FF0000abc"`、单段带样式） | **1 次** `dxDrawText`，使用该 run 的颜色/字体/缩放 |
-| `flow` | 多个 run（多颜色/多字体/逐段背景/内联图片） | 自排版：断行 → bidi 分段 → 定序 → 逐段绘制 |
-
-**不使用 `colorCoded` 的理由**（来自 MTA 文档与实际限制）：
-
-* `colorCoded` 会**强制关闭** `clip` 与 `wordBreak`；
-* 不支持逐段 alpha（`#RRGGBBAA` 不生效）；
-* 不同字体/渲染路径下颜色码的表现不一致，且文本里出现字面 `#` 时无法转义。
-
-因此 DGS 一律先把颜色码解析成 run，再按 `single` / `flow` 绘制。
-`dgsText:toColorCodedString()` 只保留为**导出/调试**工具，渲染路径不再调用它。
-
-`flow` 模式的两点设计：
-
-* **空格折叠成 gap**：空格不单独绘制，而是变成相邻 atom 之间的间距，
-  少一次 `dxDrawText`（RTL 分组反转时空格跟着一起反转，位置仍然正确）。
-* **可见性剔除**：完全落在裁剪框外的 atom 直接跳过（`dxDrawText` 的
-  clip 只能裁自己的矩形，裁不到父框 —— 这是 MTA 的能力边界）。
+其余（包括纯阿拉伯文）都是一次 `dxDrawText`。空格照原样画，一个都不少。
 
 ### 11.3 阿拉伯文
 
-**基准事实（gold）**：一次 `dxDrawText` 画整句阿拉伯文，GDI/Uniscribe
-自己会做连写与双向排序 —— `example_richtext.lua` 里 [1] 就是这条基准。
-所以 DGS 不应该把文本转成 Presentation Forms 再反转（旧方案），那会破坏
-GDI 自己的 shaping。
+要拆开画的阿拉伯文先换成连写后的字形（Presentation Forms），按显示顺序排好，开头加零宽的 LRM，
+系统就不会再反过来排一次；量宽和画的是同一串，拆在词中间也接得上。
+字形表里没有的字母用原字。
 
-DGS 只需要在**必须拆成多次绘制**时补两件事：
+### 11.4 省在哪里
 
-1. **连写**：词内因样式被切开时，在边界两侧补 `ZWJ`（`dgsArabicCanJoin`）。
-   判定用连接类型（D/R/U/C/T），而不是字节猜测：
-   `("ال","رحمن")` → 连写；`("بسم ","الله")` → 空格边界不连写。
-   ZWJ 只加在**绘制串**上，模型里的文本保持干净（`getText()` 不会被污染）。
-2. **定序**（bidi-lite）：把一行拆成方向连续的段，RTL 段内逆序、RTL 段落
-   整体逆序。数字/空格跟随前一个强方向 —— 这样 `price 123 بسم USD`
-   得到与 UAX#9 一致的视觉顺序。
-
-已知边界（明确写下来，避免以后误判为 bug）：
-
-* 段内混排（`"بسم 123 الله"` 一段）交给 GDI 处理，是精确的；
-* 跨段混排是**近似** UAX#9（只做 level 0/1 两级），极端嵌套（RTL 里套 LTR
-  再套数字）不保证和 Uniscribe 完全一致；
-* 内联图片/嵌入元素所在的行**不做 bidi 重排**（保持逻辑顺序）；
-* 选择/光标只对 `flow` 行提供近似定位（`plain` 单次绘制不提供命中定位）。
-
-### 11.4 内存与性能对照
-
-| 场景 | 旧实现 | 现在 |
-|------|--------|------|
-| 纯文本 label | 元素 + renderer Element + segment Element（3 个 MTA 元素） | 元素 + 1 个 `dgsText` 表（0 个额外元素） |
-| 10 段富文本 label | 12 个 MTA 元素 | 1 个元素 + 10 个 run 表 |
-| 每帧纯文本 | updateLayout + 逐段绘制 | 1 次 `dxDrawText`，布局不重建 |
-| 颜色码文本 | 解析成段 + 逐段绘制 | 模型层解析成 run：单色仍 1 次，多色逐段（不用 colorCoded） |
-
-实测（`tests/test.lua`）：创建 20 个纯文本 label 只增加 20 个元素
-（旧实现是 60），且 `dgsText` 不产生任何 run。
+* 纯文字的标签只有元素自己，没有别的表；
+* 排好的行留着，文字、字体、宽度变了才重排；
+* 模糊阴影每条一张贴图，字变了才重做；做的时候用的画布大家共用。
 
 ### 11.5 API 兼容
 
 * `setText(string)` / `setText(segments)` / `setText(htmlLoader.parse(...))` 都可用；
-* `getText()` 返回**你传进去的形态**（string 仍是 string），
-  需要富文本对象时用 `getTextData()`；
-* 旧字段 `renderer.shaping` 保留（现在始终开启，写入无副作用）；
-* `needsDraw()` / `setBackgroundColor()` / `getBackgroundColor()` 等旧方法补齐。
+* `getText()` 返回**你传进去的形态**（string 仍是 string，table 仍是 table）；
+* `needsDraw()` / `setBackgroundColor()` / `getBackgroundColor()` 等旧方法都在。
 
 ---
 
@@ -2284,7 +2237,7 @@ DGS 只需要在**必须拆成多次绘制**时补两件事：
 | 层 | CSS 对应 | DGS3 能力 | DGS4 现状 |
 |----|----------|-----------|-----------|
 | 元素树 | DOM | 45 个元素类型 + 插件 | 已迁移核心/表单/导航/数据/3D + 25 个插件骨架 |
-| 盒模型/布局 | box model / flex | 手工坐标、layout 插件 | 坐标系统已支持 px/%/auto/fr/vw/vh/em/rem；**flex/grid 未实现** |
+| 盒模型/布局 | box model / flex | 手工坐标、layout 插件 | 坐标系统已支持 px/%/auto/fr/vw/vh/em/rem；flex / grid 见第 15 节 |
 | 样式 | CSS cascade | styleManager + 内联属性 | 属性 schema + 继承链已就绪；**选择器/伪类未实现** |
 | 文本 | text/typography | 分段文本、颜色码 | 本轮完成（富文本默认 + 阿拉伯文） |
 | 绘制 | background/border/shadow | 圆角/渐变/模糊/遮罩 shader | 形状/渐变/模糊/遮罩插件已有；**统一 shadow 未实现** |
@@ -2379,10 +2332,10 @@ dgsSetProperty(el, "boxShadow", "0 0 0 2px #fff, inset 0 0 4px 2px #000")
 
 ### 14.5 缓存
 
-* 文本：`core/functions/textCache.lua`（后端可切 `rt` / `atlas` / `texture`）；
+* 文字阴影：`core/functions/richText.lua`，每条模糊阴影一张贴图，字变了才重做；
 * 元素 shadow：按 `形状尺寸 + 圆角 + blur + spread + inset` 做键，复用同一套 RT 池；
 * 静态元素只重建一次；元素移动时平移缓存的贴图，不重画；
-* 上限 LRU（文本 64 / 元素阴影 48），超出释放最久未用的。
+* 元素阴影最多留 48 张，超出释放最久未用的；文字阴影跟着元素一起销毁。
 
 ### 14.6 降级与失败处理
 
@@ -2397,48 +2350,21 @@ dgsSetProperty(el, "boxShadow", "0 0 0 2px #fff, inset 0 0 4px 2px #000")
 
 ---
 
-## 15. dgsLayout 的 CSS flex 语义
+## 15. dgsLayout：DGS3 布局、CSS flex 和 grid
 
-`dgsLayout` 原本已有 `horizontal / vertical / grid / absolute` 四种手工布局；
-本轮补上 CSS 的 flex 子集，让它可以直接按 HTML/CSS 的心智模型使用。
+写法和每个属性的说明在 `core/elements/dgsLayout.lua` 开头，例子在 `tests/scenes/layout.lua`。
 
-### 15.1 API
+| CSS | DGS4 属性（都可以用 `dgsSetProperty`） |
+|-----|------|
+| `flex-direction` `flex-wrap` `justify-content` `align-items` `align-content` | `flexDirection` `flexWrap` `justifyContent` `alignItems` `alignContent` |
+| `gap` `padding` | `gap`（先行后列）`padding`；DGS3 的 `spacing` 仍可用 |
+| `grid-template-columns/rows` `justify-items` | `gridTemplateColumns/Rows`（支持 `fr`、`auto`、`repeat(3, 1fr)`、`repeat(auto-fill, 80px)`）`justifyItems` |
+| 子元素的 `flex` `align-self` `justify-self` `order` `margin` `grid-column/row` | `flex`（`flexGrow` `flexShrink` `flexBasis`）`alignSelf` `justifySelf` `order` `margin` `gridColumn` `gridRow` |
+| `position: absolute`、`display: none` | 子元素的 `ignoreLayout`；容器的 `hideInvisible` |
 
-| CSS | DGS4 | 说明 |
-|-----|------|------|
-| `display:flex; flex-direction` | `layout:setFlexDirection("row" \| "row-reverse" \| "column" \| "column-reverse")` | 同时把 layoutType 切到 `flex` |
-| `justify-content` | `layout:setJustifyContent(...)` | `flex-start` / `center` / `flex-end` / `space-between` / `space-around` / `space-evenly` |
-| `align-items` | `layout:setAlignItems(...)` | `flex-start` / `center` / `flex-end` / `stretch` |
-| `gap` | `layout:setGap(n)` | 主轴子元素间距 |
-| `flex-grow` | `layout:setChildWeight(child, w)` | 按权重分配主轴剩余空间 |
-
-`setLayoutType("row"/"column"/…)` 也可直接切 flex；旧名字
-`"horizontal"` / `"vertical"` 保持不变，避免破坏既有代码。
-
-### 15.2 语义细节
-
-* **主轴/交叉轴**：`row*` 主轴为 X，`column*` 主轴为 Y；交叉轴自动取另一条。
-* **reverse**：只反转放置顺序，起点边不变（与 CSS `row-reverse` 一致）。
-* **justify 的 space-\***：把剩余空间转成额外间距；
-  `space-around` 首尾各半份，`space-evenly` 含首尾等分。
-* **align: stretch**：把子元素交叉轴尺寸拉满内容区。
-* **flex-grow**：先扣掉固定尺寸子元素与 gap，再把剩余主轴空间按权重分给
-  有权重的子元素（与现有 `childWeights` 兼容）。
-* 子元素尺寸仍走 `resolveValue`，因此 `"50%"`、`"auto"`、函数等写法继续可用。
-
-### 15.3 尚未覆盖（后续）
-
-`flex-wrap`、`flex-shrink`、`order`、`align-self`、`flex-basis` 的独立语义。
-需要换行时目前仍建议用 `grid`，或在容器外再套一层 `dgsLayout`。
-
-### 15.4 验收
-
-`tests/test.lua`：8 条断言覆盖 row/column、start/center/space-*、
-reverse、stretch、flex-grow 与旧 API 兼容。
-
-
-
----
+* 排好的位置放在子元素的 `dt.place`，不改它自己的 position / size。容器要实现 `placeItems`，`getPlace` 才会去看。
+* 只有位置或大小真的变了的子元素会更新；子元素 `markDirty` 时通过 `onChildDirty` 通知容器。
+* 和 CSS 不同：默认不缩小（要写 `flexShrink`）；`*-reverse` 只反转先后，仍从左边、上边排；`stretch` 会拉满写了固定高度的元素。
 
 ## 16. Lua 性能约定（热路径必须遵守）
 

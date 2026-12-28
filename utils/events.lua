@@ -77,9 +77,6 @@ DGSEvents = {
 	-- ── 拖放 / 粘贴 / 表单 ──
 	"onDgsDrop", "onDgsDrag", "onDgsStart", "onDgsPaste", "onDgsFormSubmit",
 
-	-- ── 插件：浏览器 ──
-	"onDgsBrowserCreated", "onDgsBrowserDocumentReady",
-	"onDgsBrowserNavigate", "onDgsBrowserLoadingStart",
 
 	-- ── 插件：媒体 ──
 	"onDgsMediaPlay", "onDgsMediaPause", "onDgsMediaStop", "onDgsMediaEnd",
@@ -88,7 +85,8 @@ DGSEvents = {
 	-- ── 插件：调色板 / 远程资源 ──
 	"onDgsColorPickerSelect", "onDgsColorPickerChange",
 	"onDgsColorPickerComponentSelectorChange",
-	"onDgsRemoteImageLoad", "onDgsQRCodeLoad",
+	"onDgsRemoteImageLoad", "onDgsQRCodeLoad", "onDgsGIFPlay", "onDgsGIFStop",
+	"DGSI_onTrace", "DGSI_onDebugTracer",		-- 调试时追踪元素是哪一行创建的（compat/import.lua）
 }
 
 -- 内部事件：需要服务端触发，因此 allowRemoteTrigger = true。

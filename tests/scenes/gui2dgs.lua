@@ -1,0 +1,102 @@
+-- 旧版 GUI 转 DGS：dgsG2DLoadHooker() 返回一段源码，执行后 gui* 全局变成 DGS 版，
+-- 原生 gui 函数留在 _gui*，事件名和元素类型也按旧脚本习惯映射。
+-- 只测 DGS4（旧版 DGS3 自带 dgsG2DLoadHooker 实现）。
+if version ~= "dgs4" then return end
+local bad = 0
+local function eq(name, got, want)
+    if got ~= want then
+        bad = bad + 1
+        note("FAIL", name, tostring(got), "应为", tostring(want))
+    end
+end
+local function num(...)
+    local t = {}
+    for i = 1, select("#", ...) do t[i] = ("%g"):format(select(i, ...)) end
+    return table.concat(t, ",")
+end
+
+eq("hooker returns one value", select("#", exports.dgs:dgsG2DLoadHooker()), 1)
+local code = exports.dgs:dgsG2DLoadHooker()
+eq("hooker returned", type(code), "string")
+eq("hooker not empty", #code > 1000, true)
+if #code < 1000 then note("gui2dgs", bad .. " 项没过") return end
+local dgsResName = getResourceName(Sim.resources.dgs.handle)
+eq("DGS resource name substituted", code:find('exports%["' .. dgsResName .. '"%]:dgsImportFunction') ~= nil, true)
+local chunk, loadErr = loadstring(code)
+eq("hooker compiles", type(chunk), "function")
+if not chunk then note("gui2dgs", bad .. " 项没过") return end
+local ok, runErr = pcall(chunk)
+eq("hooker runs", ok, true)
+if not ok then note("gui2dgs", bad .. " 项没过", tostring(runErr)) return end
+
+eq("loadedG2D", loadedG2D, true)
+eq("orig guiCreateButton kept", type(_guiCreateButton), "function")
+eq("guiCreateButton replaced", guiCreateButton ~= _guiCreateButton, true)
+eq("guiGetScreenSize replaced", guiGetScreenSize == dgsGetScreenSize, true)
+-- 映射写错函数名时 gui* 会变成 nil，脚本一调用就报错
+local lost = {}
+for line in code:gmatch("[^\n]+") do
+    local gui, dgs = line:match("^%s*(gui%w+) = (dgs%w+)%s*$")
+    if gui and type(_G[gui]) ~= "function" then lost[#lost + 1] = gui .. "=" .. dgs end
+end
+eq("every gui function mapped", table.concat(lost, " "), "")
+
+-- guiCreateButton 现在创建 DGS 元素；getElementType 对外报旧的 gui-* 类型
+local b = guiCreateButton(10, 20, 100, 30, "G2D")
+eq("button element", isElement(b), true)
+eq("button raw type", _getElementType(b), "dgs-dxbutton")
+eq("button gui type", getElementType(b), "gui-button")
+eq("button text", guiGetText(b), "G2D")
+eq("button position", num(guiGetPosition(b)), "10,20")
+eq("button size", num(guiGetSize(b)), "100,30")
+guiSetPosition(b, 40, 50, false)
+guiSetSize(b, 120, 36, false)
+eq("button moved", num(guiGetPosition(b)), "40,50")
+eq("button sized", num(guiGetSize(b)), "120,36")
+guiSetText(b, "changed")
+eq("button text after set", guiGetText(b), "changed")
+
+-- 旧 guiSetFont 的老字体名要换成 DGS 认的名字
+guiSetFont(b, "default-small")
+eq("font mapping", guiGetFont(b), "arial")
+
+-- 旧 GUI 事件名映射到 DGS 事件
+local fired = 0
+addEventHandler("onClientGUIChanged", b, function() fired = fired + 1 end, false)
+guiSetText(b, "event")
+eq("changed event", fired, 1)
+
+-- 旧脚本常用的属性写法
+guiSetProperty(b, "Disabled", "True")
+eq("Disabled=True", guiGetEnabled(b), false)
+guiSetProperty(b, "Disabled", "False")
+eq("Disabled=False", guiGetEnabled(b), true)
+
+-- guiCreateWindow 关掉标题栏和关闭按钮
+local w = guiCreateWindow(300, 100, 200, 150, "W", false)
+eq("window gui type", getElementType(w), "gui-window")
+eq("window ignore title", dgsGetProperty(w, "ignoreTitle"), true)
+eq("window close disabled", dgsWindowGetCloseButtonEnabled(w), false)
+eq("window movable", guiWindowIsMovable(w), true)
+
+-- 组合框高度按旧版规则缩到 22，弹出的列表另算
+local combo = guiCreateComboBox(10, 220, 150, 30, "Combo", false)
+local _, comboHeight = guiGetSize(combo)
+eq("combo gui type", getElementType(combo), "gui-combobox")
+eq("combo height", comboHeight, 22)
+guiComboBoxAddItem(combo, "one")
+eq("combo count", guiComboBoxGetItemCount(combo), 1)
+eq("combo item", guiComboBoxGetItemText(combo, 0), "one")
+
+-- 表格：GUI 的行从 0 开始，DGS 的行从 1 开始（列两边都从 1 开始）
+local gl = guiCreateGridList(10, 300, 200, 80, false)
+guiGridListAddColumn(gl, "A", 0.5)
+guiGridListAddColumn(gl, "B", 0.5)
+eq("grid add row", guiGridListAddRow(gl, "a", "b"), 0)
+eq("grid rows", guiGridListGetRowCount(gl), 1)
+guiGridListSetItemText(gl, 0, 1, "A1", false, false)
+eq("grid cell", guiGridListGetItemText(gl, 0, 1), "A1")
+guiGridListSetSelectedItem(gl, 0, 1)
+eq("grid selected", num(guiGridListGetSelectedItem(gl)), "0,1")
+
+note("gui2dgs", bad == 0 and "全部通过" or (bad .. " 项没过"))

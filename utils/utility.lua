@@ -72,10 +72,12 @@ initDGSBuiltInTex()
 -------Material Type
 -- 可绘制素材类型。MTA 里 texture / render target / screen source 的 getElementType
 -- 都返回 "texture"，只有 shader 返回 "shader"；svg 是 MTA 原生 "svg"。
+-- 画布的类型名在有的地方是 "render-target-texture"，DGS3 的表里也有，一并认作贴图。
 dgsMaterialType = {
 	["shader"] = "shader",
 	["texture"] = "texture",
 	["svg"] = "texture",
+	["render-target-texture"] = "texture",
 }
 
 function DGSI_RegisterMaterialType(typeName, sort)
@@ -83,45 +85,8 @@ function DGSI_RegisterMaterialType(typeName, sort)
 end
 
 function isMaterial(ele)
-	local eleType = dgsGetType(ele)
+	local eleType = dgsTypeOf(ele)
 	return dgsMaterialType[eleType] or false
-end
-
--------DEBUG
-addCommandHandler("debugdgs",function(command,arg)
-	local enableDebug = getElementData(resourceRoot,"DGS-enableDebug")
-	if not enableDebug then return outputChatBox("[DGS]Debug Mode is #FF0000not enabled #FFFFFFon this server",255,255,255,true) end
-	if not arg or arg == "1" then
-		debugMode = (not getElementData(localPlayer,"DGS-DEBUG") or arg == "1") and 1 or false
-		setElementData(localPlayer,"DGS-DEBUG",debugMode,false)
-		checkDisabledElement = false
-		outputChatBox("[DGS]Debug Mode "..(debugMode and "#00FF00Enabled" or "#FF0000Disabled"),255,255,255,true)
-		if not debugMode then
-			setElementData(localPlayer,"DGS-DEBUG-C",comp,false)
-		end
-	elseif arg == "2" then
-		debugMode = 2
-		setElementData(localPlayer,"DGS-DEBUG",2,false)
-		checkDisabledElement = false
-		outputChatBox("[DGS]Debug Mode "..(debugMode and "#00FF00Enabled ( Mode 2 )"),255,255,255,true)
-	elseif arg == "3" then
-		debugMode = 3
-		setElementData(localPlayer,"DGS-DEBUG",3,false)
-		setElementData(localPlayer,"DGS-DebugTracer",true,false)
-		checkDisabledElement = true
-		outputChatBox("[DGS]Debug Mode "..(debugMode and "#00FF00Enabled ( Mode 3 )"),255,255,255,true)
-	elseif arg == "c" then
-		local comp = not getElementData(localPlayer,"DGS-DEBUG-C")
-		outputChatBox("[DGS]Debug Mode For Compatibility Check "..(comp and "#00FF00Enabled" or "#FF0000Disabled"),255,255,255,true)
-		setElementData(localPlayer,"DGS-DEBUG-C",comp,false)
-	end
-end)
-
-debugMode = getElementData(localPlayer,"DGS-DEBUG")
-checkDisabledElement = debugMode == 3
-
-function dgsSetDebugTracerEnabled(state)
-	return setElementData(localPlayer,"DGS-DebugTracer",state,false)
 end
 
 -- ==================== 元素工具 ====================
@@ -136,7 +101,7 @@ function dgsGenAsrt(x,funcName,argx,reqType,reqValueStr,appends,ends)
 	end
 	local argIndex = argx and (" at argument "..argx) or ""
 	local expected = reqType and " expected "..reqType..reqValue or ""
-	local got = reqType and " got "..dgsGetType(x).."("..inspectV..")" or ""
+	local got = reqType and " got "..dgsTypeOf(x).."("..inspectV..")" or ""
 	ends = ends and (" "..ends) or ""
 	local str = "Bad Argument @'"..funcName.."'"..appendInfo..expected..argIndex..","..got..ends
 	return str
@@ -334,7 +299,7 @@ function dgsAssignRTQueued(index)
 			local rt = dxCreateRenderTarget(w,h,true)
 			table.remove(rtAssignQueue,index)
 			if not rt then
-				outputDebugString("[DGS]Failed to create render target for "..dgsGetType(element).." (Expected:"..size.."MB/"..vmRemain.."MB)")
+				outputDebugString("[DGS]Failed to create render target for "..dgsTypeOf(element).." (Expected:"..size.."MB/"..vmRemain.."MB)")
 				RTState.state = 0
 				return false
 			end
@@ -350,7 +315,7 @@ end
 function dgsAssignRT(element,w,h)
 	local rt = dxCreateRenderTarget(w,h,true)
 	if not rt then
-		outputDebugString("[DGS]Failed to create render target for "..dgsGetType(element).." (Expected:"..size.."MB/"..vmRemain.."MB)")
+		outputDebugString("[DGS]Failed to create render target for "..dgsTypeOf(element).." (Expected:"..size.."MB/"..vmRemain.."MB)")
 		return false
 	end
 	--AssignFor, Render Target, width, height, last used tick

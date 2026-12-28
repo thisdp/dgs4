@@ -1,34 +1,5 @@
-function dgsListScriptFiles()
-    local xmlFile = xmlLoadFile("dgsComponents.xml")
-    if not xmlFile then
-        outputChatBox("Failed to load dgsComponents.xml")
-        return {}, {}
-    end
-    local wakeupList = {}
-    local immediateLoadList = {}
-    local children = xmlNodeGetChildren(xmlFile)
-    --outputDebugString("[DGS4 Boot] dgsComponents.xml children: "..#children, 3)
-    for i, child in ipairs(children) do
-        if xmlNodeGetName(child) == "script" then
-            local src = xmlNodeGetAttribute(child, "src")
-            local wakeup = xmlNodeGetAttribute(child, "wake")
-            if src then
-                if wakeup then
-                    for w in wakeup:gmatch("[^,]+") do
-                        if not wakeupList[w] then wakeupList[w] = {} end
-                        table.insert(wakeupList[w], src)
-                    end
-                else
-                    table.insert(immediateLoadList, src)
-                end
-            end
-        end
-    end
-    xmlUnloadFile(xmlFile)
-    local wakeCount = 0; for _ in pairs(wakeupList) do wakeCount = wakeCount + 1 end
-    --outputDebugString("[DGS4 Boot] Found "..#immediateLoadList.." immediate + "..wakeCount.." wake scripts", 3)
-    return immediateLoadList, wakeupList
-end
+-- 启动中加载失败的文件：{{path = , error = }, …}。不是空的就说明这次启动不完整
+gDGSBootErrors = {}
 
 -- 组件加载失败必须【响亮】。以前这里只有 outputDebugString(...,3)，
 -- 而 level 3 默认不会出现在任何日志里 —— 一个语法错误会让整个组件
@@ -37,13 +8,27 @@ function dgsBootError(scriptPath, err)
     local msg = "[DGS4 Boot] 组件加载失败: "..scriptPath.."\n  "..tostring(err)
     outputDebugString(msg, 1)      -- level 1 = 错误级，会进日志
     outputChatBox(msg, 255, 60, 60)
-    if gDGSBootErrors then
-        gDGSBootErrors[#gDGSBootErrors + 1] = {path = scriptPath, error = tostring(err)}
-    end
+    gDGSBootErrors[#gDGSBootErrors + 1] = {path = scriptPath, error = tostring(err)}
 end
 
--- 记录本次启动中所有加载失败的组件，供 /dgsboot 查询
-gDGSBootErrors = {}
+-- 读执行清单：立即加载的文件，和 函数名 -> 第一次调用它时才加载的文件
+function dgsListScriptFiles()
+    local eager, lazy = {}, {}
+    local list = xmlLoadFile("dgsComponents.xml", true)
+    for _, node in ipairs(list and xmlNodeGetChildren(list) or {}) do
+        local src, wake = xmlNodeGetAttribute(node, "src"), xmlNodeGetAttribute(node, "wake")
+        if xmlNodeGetName(node) == "script" and src then
+            if not wake then eager[#eager + 1] = src end
+            for name in (wake or ""):gmatch("[^,]+") do
+                lazy[name] = lazy[name] or {}
+                table.insert(lazy[name], src)
+            end
+        end
+    end
+    if list then xmlUnloadFile(list) end
+    if not eager[1] then dgsBootError("dgsComponents.xml", "the list of files is missing or empty") end
+    return eager, lazy
+end
 
 gMacroMs, gParseMs = 0, 0
 
@@ -64,10 +49,13 @@ function dgsLoadScript(scriptPath)
     end
     fileContent = replaced
 
-    if fileExists(scriptPath..".processed") then fileDelete(scriptPath..".processed") end
-    local nFile = fileCreate(scriptPath..".processed")
-    fileWrite(nFile,fileContent)
-    fileClose(nFile)
+    -- 想看宏展开后的样子时打开：每个文件旁边多写一份 .processed
+    if gDGSKeepProcessed then
+        if fileExists(scriptPath..".processed") then fileDelete(scriptPath..".processed") end
+        local nFile = fileCreate(scriptPath..".processed")
+        fileWrite(nFile,fileContent)
+        fileClose(nFile)
+    end
 
     local pt0 = os.clock()
     local scriptBlock,err = loadstring(fileContent, "@"..scriptPath)
@@ -79,24 +67,36 @@ function dgsLoadScript(scriptPath)
     return scriptBlock
 end
 
+-- 组件文件第一次用到时才加载：直接调用类名会触发，只想要类本身（继承、调用父类方法）时用 dgsNeed(类名)
+local wakers = {}
 function dgsGenWakeUp(scriptList)
     for wakeupFncName, files in pairs(scriptList) do
-        _G[wakeupFncName] = function(...)
+        local function wake()
+            wakers[wakeupFncName] = nil
             _G[wakeupFncName] = nil
             for k, v in ipairs(files) do
                 dgsLoadScript(v)()
             end
             assert(_G[wakeupFncName],"[DGS Error]Wakeup function '"..wakeupFncName.."' is not overwritten")
+        end
+        wakers[wakeupFncName] = wake
+        _G[wakeupFncName] = function(...)
+            if wakers[wakeupFncName] then wake() end
             return _G[wakeupFncName](...)
         end
     end
+end
+
+function dgsNeed(name)
+    if wakers[name] then wakers[name]() end
+    return _G[name]
 end
 
 function dgsImmediateLoad(scriptList)
     -- 单个组件在【运行时】抛错不应该让后面的组件全部不加载。
     -- 以前这里直接 fn()：一个文件运行时报错 → 后续所有组件消失，
     -- 而且错误只进控制台，表现为"某个功能莫名其妙没有"。
-    -- 现在 pcall 住并记进 gDGSBootErrors（/dgsboot 可查）。
+    -- 现在 pcall 住并记进 gDGSBootErrors（调试层里会写出来）。
     for index,src in ipairs(scriptList) do
         local fn = dgsLoadScript(src)
         if fn then
@@ -115,4 +115,4 @@ for _ in pairs(wakeupList) do wakeCount = wakeCount + 1 end
 local bootStart = os.clock()
 dgsGenWakeUp(wakeupList)
 dgsImmediateLoad(immediateLoadList)
-outputDebugString(("[DGS4 Boot] immediate %.1f ms (macro %.1f, parse %.1f), %d lazy, %d eager"):format((os.clock() - bootStart) * 1000, gMacroMs, gParseMs, wakeCount, #immediateLoadList), 1)
+outputDebugString(("[DGS4 Boot] immediate %.1f ms (macro %.1f, parse %.1f), %d lazy, %d eager"):format((os.clock() - bootStart) * 1000, gMacroMs, gParseMs, wakeCount, #immediateLoadList), 3)

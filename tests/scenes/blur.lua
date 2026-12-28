@@ -1,0 +1,7 @@
+local sw,sh=guiGetScreenSize()
+local b=dgsCreateBlurBox(sw,sh) dgsBlurBoxSetIntensity(b,2)
+local p=dgsCreateScrollPane(0,0,1,1,true)
+dgsSetProperty(p,"bgColor",tocolor(200,200,200,255)) dgsSetProperty(p,"bgImage",b)
+local q=dgsCreateBlurBox(300,200)
+dgsCreateImage(100,100,300,200,q,false,_,tocolor(255,0,0,255))
+Sim.step(5) shot("blur")

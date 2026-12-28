@@ -1,31 +1,29 @@
+<!DOCTYPE html>
 <html>
-	<meta charset="utf-8" />
-	<meta http-equiv="content-type" content="text/html; charset=utf-8"/>
-	<meta http-equiv="imagetoolbar" content="no"/>
-	<meta name="apple-mobile-web-app-capable" content="yes"/>
-	<meta http-equiv="X-UA-Compatible" content="IE=Edge">
-	<head>
-		<script type="text/javascript">
-		document.addEventListener("paste",function(e){
-			if (!(e.clipboardData&&e.clipboardData.items)){return}
-			for(var i=0,len=e.clipboardData.items.length;i<len;i++) {
-				var item = e.clipboardData.items[i]
-				if (item.kind === "string") {
-					item.getAsString(function(str) {
-						mta.triggerEvent("DGSI_Paste",str,"string")
-					})
-				}else if (item.kind === "file") {
-					var pasteFile = item.getAsFile()
-					var reader = new FileReader()
-					reader.readAsDataURL(pasteFile)
-					reader.onload = function(){
-						mta.triggerEvent("DGSI_Paste",reader.result,"file")
-					}
-				}
-			}
-		})
-		</script>
-	</head>
-	 <body>
-    </body>
+<head>
+<meta charset="utf-8">
+<script>
+// 玩家按 Ctrl+V 时，把剪贴板里的内容交给 dgsPasteHandler.lua。文件读成 data URL，再大的就不读了
+const LIMIT = 16 * 1024 * 1024
+const send = (data, kind, type) => mta.triggerEvent("DGSI_Paste", data, kind, type)
+
+document.addEventListener("paste", event => {
+	event.preventDefault()
+	for (const item of event.clipboardData ? event.clipboardData.items : []) {
+		const type = item.type		// 出了这个函数就读不到了
+		if (item.kind === "string") {
+			item.getAsString(text => send(text, "string", type))
+			continue
+		}
+		const file = item.getAsFile()
+		if (!file) continue
+		if (file.size > LIMIT) { send("", "tooLarge", type); continue }
+		const reader = new FileReader()
+		reader.onload = () => send(reader.result, "file", type)
+		reader.readAsDataURL(file)
+	}
+})
+</script>
+</head>
+<body></body>
 </html>

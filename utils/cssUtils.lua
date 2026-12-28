@@ -179,7 +179,7 @@ function dgsCSSParseUnit(value)
     local v = value:lower()
     if v == "auto" then return { u = 1 } end
 
-    local num, suffix = v:match("^([%d.]+)(%a*)$")
+    local num, suffix = v:match("^([%d.]+)([%a%%]*)$")
     if num then
         local n = tonumber(num)
         if suffix == "" or suffix == "px" then return { u = 3, v = n } end
@@ -192,4 +192,21 @@ function dgsCSSParseUnit(value)
     end
 
     return 0
+end
+
+-- ==================== CSS 通用字体名 ====================
+
+-- CSS 的通用字体名换成最接近的内置字体，大小写和首尾空格不影响判断，其它名字原样返回。
+-- MTA 没有适合正文的衬线体（diploma 是花体字，看不清），serif 也用 sans。
+-- 画每段文字都会来问，结果记下来，不重复处理字符串
+local cssFonts = setmetatable({}, { __index = function(known, font)
+    local name = font:match("^%s*(.-)%s*$"):lower()
+    if name == "sans-serif" or name == "serif" then name = "sans" elseif name == "monospace" then name = "unifont" else name = font end
+    known[font] = name
+    return name
+end })
+
+function dgsCSSResolveFont(font)
+    if type(font) ~= "string" then return font end
+    return cssFonts[font]
 end
