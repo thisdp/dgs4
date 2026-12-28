@@ -14,7 +14,7 @@
 - **只重画变化的部分**：每个元素会记下自己的绘制调用，内容不变就直接重复使用。
 - **CSS 写法**：位置和大小可以用 `%`、`vw`、`vh`、`em`、`rem`、`fr`；颜色可以写 `"#73E2C9"`、`"rgba(...)"`、`"gold"`；阴影用 `text-shadow` 和 `box-shadow` 的语法；布局支持 flex 和 grid。
 - **样式表**：用 CSS 规则写样式，支持类、`:hover`、变量和过渡；所有控件都能设圆角、边框和渐变。
-- **富文本**：一段文字里可以混用颜色、字体、大小、底色、阴影和图片。
+- **富文本**：一段文字里可以混用颜色、字体、大小、底色、阴影、图片和可点击的链接。
 - **阿拉伯文和双向文字**：连写和左右顺序由 DGS 处理，文字按正常顺序传入即可。
 - **用到才加载**：脚本第一次用到某个组件时，才执行它的代码。
 
@@ -54,6 +54,24 @@ dgsSetText(title, {
 })
 dgsSetProperty(title, "shadow", "0 2px 6px rgba(0, 0, 0, .8)")
 ```
+
+#### 链接
+
+```lua
+local help = dgsCreateLabel(400, 80, 320, 24, "", false)
+dgsSetText(help, {
+    { text = "打开" },
+    { text = "手册", link = "manual:start" },
+    { text = " 或 " },
+    { text = "按这里", link = "manual:keys" },
+})
+dgsSetProperty(help, "linkColor", "#73E2C9")    -- 也可以在样式表里写 link-color
+addEventHandler("onDgsTextLinkClick", help, function(target, mouseButton)
+    if mouseButton == "left" then dgsSetText(help, "点击了 " .. target) end
+end, false)
+```
+
+带 `link = "目标"` 的一段文字就是链接。鼠标移到上面时光标变成手形并显示下划线；点击会在该元素上触发 `onDgsTextLinkClick(target, mouseButton)`（`mouseButton` 是 `"left"`、`"right"` 或 `"middle"`）。自动换行后每一行的链接部分都能点，滚动面板里只有露出来的部分能点，阿拉伯语等从右到左的文字按和绘制相同的排版计算位置。链接自己设了 `color` 就用它，否则用元素的 `linkColor`（样式表写 `link-color`），再否则用普通文字颜色。`:link` 不是选择器——样式表设置的是元素的属性，请用 `link-color`（或在链接那段上设 `color`）。
 
 ### 颜色、阴影和单位
 

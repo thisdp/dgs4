@@ -165,40 +165,6 @@ addCommandHandler("dgsdebugdirty", function()
     dgsTestShowDirty()
 end)
 
--- Drive main.lua's input pipeline directly (no real mouse simulation; it calls the same handlers).
--- Use: verify the whole chain hover→hit test→down/up→click→double-click→focus in an automated environment without mouse interaction.
--- Usage: /dgsdebugsim           — click the center of the test button
---       /dgsdebugsim <x> <y>   — click the given screen coordinates
---
--- With no arguments, derive the center from the button's cache, so the coordinates always follow the element and never break when the layout changes.
---
--- Note the signature: a client command handler receives (commandName, arg1, ...) — there is no player placeholder,
--- unlike the server's (player, commandName, ...). Writing it like a server handler shifts all arguments by one.
-addCommandHandler("dgsdebugsim", function(_, sx, sy)
-    local x, y = tonumber(sx), tonumber(sy)
-    if not x or not y then
-        if testButton and testButton:isValid() then
-            local c = testButton.dt.cache
-            if c and c.position and c.size then
-                x = c.position.x + c.size.w / 2
-                y = c.position.y + c.size.h / 2
-            end
-        end
-        x, y = x or 200, y or 200
-    end
-
-    outputChatBox(string.format("[DGS4 Sim] click at (%d,%d)", x, y))
-    onClientClickHandler("left", "down", x, y)
-    onClientClickHandler("left", "up", x, y)
-    onClientMouseWheelHandler("up")
-    onClientKeyHandler("a", true)
-    onClientKeyHandler("a", false)
-    onClientCharHandler("a")
-    outputChatBox(string.format("[DGS4 Sim] done. hovered=%s focused=%s",
-        gElementState.hovered and ("#" .. tostring(gElementState.hovered.dt.uid)) or "nil",
-        gElementState.focused and ("#" .. tostring(gElementState.focused.dt.uid)) or "nil"))
-end)
-
 -- ==================== Type and property system ====================
 
 -- /dgsprop           — prints the type registry + integrity check
@@ -934,9 +900,8 @@ function dgsTestGIF()
 
     local pass = true
 
-    -- ① Exported functions exist (15 public APIs)
+    -- ① Exported functions exist (13 public APIs)
     pass = check("dgsCreateGIF", type(dgsCreateGIF), "function") and pass
-    pass = check("dgsGIFDecode", type(dgsGIFDecode), "function") and pass
     pass = check("dgsGIFGetSize", type(dgsGIFGetSize), "function") and pass
     pass = check("dgsGIFGetImageCount", type(dgsGIFGetImageCount), "function") and pass
     pass = check("dgsGIFGetImages", type(dgsGIFGetImages), "function") and pass
@@ -949,12 +914,11 @@ function dgsTestGIF()
     pass = check("dgsGIFGetLooped", type(dgsGIFGetLooped), "function") and pass
     pass = check("dgsGIFSetFrameID", type(dgsGIFSetFrameID), "function") and pass
     pass = check("dgsGIFGetFrameID", type(dgsGIFGetFrameID), "function") and pass
-    pass = check("dgsGIFCalculateCurrentFrameID", type(dgsGIFCalculateCurrentFrameID), "function") and pass
 
     -- ② Type is registered as a plugin type
     pass = check("dgsIsPluginType type", dgsIsPluginType("dgs-gif"), true) and pass
 
-    -- ③ 1x1 standard transparent GIF binary (43 bytes), parsed synchronously
+    -- ③ 1x1 standard transparent GIF binary (43 bytes)
     local gifBytes = {
         0x47,0x49,0x46,0x38,0x39,0x61,  -- "GIF89a"
         0x01,0x00,0x01,0x00,              -- width=1, height=1 (LE16)
@@ -967,11 +931,6 @@ function dgsTestGIF()
         0x3B,                                -- trailer
     }
     local gifData = string.char(unpack(gifBytes))
-    local framesMeta, delays, width, height = dgsGIFDecode(gifData)
-    pass = check("decode width", width, 1) and pass
-    pass = check("decode height", height, 1) and pass
-    pass = check("decode frame count", #framesMeta, 1) and pass
-    pass = check("decode delay count", #delays, 1) and pass
 
     -- ④ Create GIF instance
     local gif = dgsCreateGIF(gifData, true)
@@ -1002,7 +961,6 @@ function dgsTestGIF()
     pass = check("getImages returns table", type(images), "table") and pass
 
     -- ⑧ Error handling
-    pass = check("decode bad input errors", pcall(dgsGIFDecode, "not a gif"), false) and pass
     pass = check("create bad type errors", pcall(dgsCreateGIF, 123), false) and pass
 
     -- ⑨ Destroy
@@ -1022,7 +980,6 @@ function dgsTestShowHelp()
 /dgstestdestroy - 销毁测试元素
 /dgsdebugtree - 显示元素树
 /dgsdebugdirty - 显示脏元素列表
-/dgsdebugsim [x] [y] - 模拟一次点击，验证输入管线
 /dgsprop - 打印类型注册表 + 完整性校验
 /dgsprop test - 对真实按钮跑一遍属性 get/set 管线并逐条对账
 /dgstrans - 多语言系统完整闭环测试

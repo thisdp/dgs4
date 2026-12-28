@@ -130,7 +130,6 @@ mechanism of listening to 4 onDgs events and translating them to *-C is not need
 		end
 		guiGridListAddColumn = dgsGridListAddColumn
 		guiGridListInsertRowAfter = function(gl,row,...)
-			if column and dgsGridListGetColumnCount(gl) == 0 then return false end
 			local rowData = dgsGetProperty(gl,"rowData")
 			if isGUIGridList[gl] then
 				row = tonumber(row) or #rowData

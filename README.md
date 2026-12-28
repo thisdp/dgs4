@@ -14,7 +14,7 @@ A dxGUI library for [Multi Theft Auto: San Andreas](https://multitheftauto.com/)
 - **Only changes are redrawn**: an element records its draw calls and repeats them until something about it changes.
 - **CSS-like values**: positions and sizes in `%`, `vw`, `vh`, `em`, `rem` and `fr`; colors as `"#73E2C9"`, `"rgba(...)"` or `"gold"`; `text-shadow` and `box-shadow` syntax; flex and grid layouts.
 - **Style sheets**: CSS rules with classes, `:hover`, variables and transitions; rounded corners, borders and gradients on every control.
-- **Rich text**: color, font, size, background, shadow and images inside one text.
+- **Rich text**: color, font, size, background, shadow, images and clickable links inside one text.
 - **Arabic and bidirectional text**: letters are joined and ordered by DGS. Pass the text in its normal order.
 - **Loaded when needed**: a component's code runs the first time a script uses it.
 
@@ -54,6 +54,24 @@ dgsSetText(title, {
 })
 dgsSetProperty(title, "shadow", "0 2px 6px rgba(0, 0, 0, .8)")
 ```
+
+#### Links
+
+```lua
+local help = dgsCreateLabel(400, 80, 320, 24, "", false)
+dgsSetText(help, {
+    { text = "Open " },
+    { text = "the manual", link = "manual:start" },
+    { text = " or " },
+    { text = "press here", link = "manual:keys" },
+})
+dgsSetProperty(help, "linkColor", "#73E2C9")    -- or `link-color` in a style sheet
+addEventHandler("onDgsTextLinkClick", help, function(target, mouseButton)
+    if mouseButton == "left" then dgsSetText(help, "Clicked " .. target) end
+end, false)
+```
+
+A segment with `link = "target"` is a link. While the mouse is over it the cursor is the hand pointer and the link is underlined; clicking it fires `onDgsTextLinkClick(target, mouseButton)` on that element (`mouseButton` is `"left"`, `"right"` or `"middle"`). Wrapped links work on every line, scroll panes only accept clicks on the visible part, and right-to-left text uses the same layout as drawing. A link keeps its own `color` when it has one; otherwise it uses the element's `linkColor` (CSS `link-color`), or the normal text color. `:link` is not a selector — a style sheet sets element properties, so use `link-color` on the label or `color` on the link segment.
 
 ### Colors, shadows and units
 

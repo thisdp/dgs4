@@ -32,6 +32,31 @@ local function runFile(path)
     return chunk()
 end
 
+-- Static check for globals that are read but never defined (tests/globals.lua).
+local function undefinedGlobals()
+    local globals = runFile("tests/globals.lua")
+    local files = { "main.lua", "bootloader.lua", "update.lua" }
+    for _, dir in ipairs({ "core", "utils", "compat", "plugin", "preprocessor" }) do
+        for _, path in ipairs(globals.findLua(dir)) do files[#files + 1] = path end
+    end
+    table.sort(files)
+    return globals.scan({
+        files = files,
+        metaFiles = { "meta.xml" },
+        componentFiles = { "dgsComponents.xml" },
+        builtinFile = "tests/sim/builtin.lua",
+        allowlistFile = "tests/globals_allowlist.lua",
+    })
+end
+
+local function reportUndefinedGlobals(findings)
+    for _, finding in ipairs(findings) do
+        for _, where in ipairs(finding.locations) do
+            io.write("       undefined global '" .. finding.name .. "' at " .. where .. "\n")
+        end
+    end
+end
+
 local mode = (arg and arg[1]) or "assert"
 
 if mode == "compile" then
@@ -106,8 +131,17 @@ for _, path in ipairs(files) do
     end
 end
 
+local globalFindings = undefinedGlobals()
+if #globalFindings > 0 then
+    io.write("\nundefined global variables:\n")
+    reportUndefinedGlobals(globalFindings)
+end
+
 io.write(string.format("\n%d files ok, %d failed (of %d)\n", okCount, failCount, #files))
-if failCount > 0 then os.exit(1) end
+if #globalFindings > 0 then
+    io.write(string.format("%d undefined global variable(s)\n", #globalFindings))
+end
+if failCount > 0 or #globalFindings > 0 then os.exit(1) end
 
 elseif mode == "bench" then
 --[[
@@ -326,6 +360,34 @@ else
 local eq, near, truthy, test = H.eq, H.near, H.truthy, H.test
 local ZWJ = dgsZWJ
 
+test("no undefined global variables", function()
+    local findings = undefinedGlobals()
+    if #findings > 0 then
+        reportUndefinedGlobals(findings)
+        error(#findings .. " undefined global variable(s)", 0)
+    end
+end)
+
+test("undefined global check catches a missing name", function()
+    local globals = runFile("tests/globals.lua")
+    local path = os.tmpname()
+    local file = assert(io.open(path, "wb"))
+    file:write("local definedLocal = 1\nlocal value = definedLocal\nreturn undefinedGlobalProbe + value\n")
+    file:close()
+    local ok, findings = pcall(globals.scan, {
+        files = { path },
+        metaFiles = {},
+        componentFiles = {},
+        builtinFile = "tests/sim/builtin.lua",
+        allowlistFile = "tests/globals_allowlist.lua",
+    })
+    os.remove(path)
+    truthy(ok, tostring(findings))
+    eq(#findings, 1)
+    eq(findings[1].name, "undefinedGlobalProbe")
+    truthy(findings[1].locations[1]:find(path .. ":3", 1, true))
+end)
+
 --------------------------------------------------------------------------------
 -- Color macros (0xAARRGGBB)
 --------------------------------------------------------------------------------
@@ -528,6 +590,78 @@ test("layout is kept until the text changes", function()
     label:setText(source)
     label:render()
     eq(H.drawCalls[#H.drawCalls].text, "C", "同一张表改过以后再 setText 要生效")
+    label:destroy()
+end)
+
+test("links keep their target and one shared linkRef through color codes", function()
+    local text, spans = dgsParseRichText({
+        { text = "go " },
+        { text = "a#FF0000b#00FF00c", link = "manual:start" },
+        { text = " now", color = RED },
+    }, true)
+    eq(text, "go abc now")
+    local seen, ref = 0, nil
+    for _, span in ipairs(spans) do
+        local style = span[3]
+        if style.link then
+            seen = seen + 1
+            eq(style.link, "manual:start")
+            ref = ref or style.linkRef
+            eq(style.linkRef, ref, "all parts of one link share linkRef")
+        end
+    end
+    eq(seen, 3)
+    truthy(ref, "a link has a linkRef")
+end)
+
+test("link hit testing uses the laid-out runs, wrapping and bidi order", function()
+    local y = 20 + 7
+    local label = drawLabel({ { text = "go " }, { text = "here", link = "go" }, { text = " now" } })
+    eq((dgsTextLinkAt(label, 10 + H.textWidth("go ") + H.textWidth("here") / 2, y)), "go")
+    eq(dgsTextLinkAt(label, 10 + H.textWidth("go ") - 2, y), nil)
+    label:destroy()
+
+    local wrap = dgsLabel(nil, 10, 20, 30, 50)
+    wrap.dt.wordBreak = true
+    wrap:setText({ { text = "click here", link = "wrap" } })
+    wrap:update()
+    wrap:render()
+    truthy(wrap.dt.rich.paragraphs[1].lines[2], "the link wraps")
+    eq((dgsTextLinkAt(wrap, 25, y)), "wrap", "first line")
+    eq((dgsTextLinkAt(wrap, 25, 20 + 15 + 7)), "wrap", "second line")
+    wrap:destroy()
+
+    local rtl = drawLabel({ { text = "رابط", link = "ar" }, { text = " مرحبا" } })
+    local width = dgsMeasureElementText(rtl)
+    eq((dgsTextLinkAt(rtl, 10 + width - 2, y)), "ar", "right side in right-to-left text")
+    eq(dgsTextLinkAt(rtl, 12, y), nil, "left side is the other segment")
+    rtl:destroy()
+end)
+
+test("image links are clickable and are not underlined", function()
+    local label = dgsLabel(nil, 10, 20, 200, 40)
+    label:setText({ { image = { "dummy" }, width = 30, height = 20, link = "pic" } })
+    label:update()
+    label:render()
+    local target, ref = dgsTextLinkAt(label, 10 + 15, 20 + 10)
+    eq(target, "pic")
+    truthy(ref, "an image link has a linkRef")
+    dgsUpdateTextLinkHover(label, 10 + 15, 20 + 10)
+    label:render()
+    eq(#H.rects, 0, "no underline under an image link")
+    label:destroy()
+end)
+
+test("link hit testing allows visible overflow but respects clipping", function()
+    local label = dgsLabel(nil, 10, 20, 24, 40)
+    label:setText({ { text = "abcdef", link = "over" } })
+    label:update()
+    label:render()
+    truthy(H.textWidth("abcdef") > 24, "the text overflows the label")
+    eq((dgsTextLinkAt(label, 10 + 30, 20 + 7)), "over", "overflow inside the element")
+    label.dt.clip = true
+    label:render()
+    eq(dgsTextLinkAt(label, 10 + 30, 20 + 7), nil, "clipped overflow")
     label:destroy()
 end)
 

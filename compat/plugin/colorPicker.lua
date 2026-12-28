@@ -378,7 +378,7 @@ updateColorOnSelectorChange_EditLabel = function()
 	if not isElement(cp) then return dgsUnbindFromColorPicker(source) end
 	local colorType = dgsElementData[source].colorType
 	local colorAttribute = dgsElementData[source].colorAttribute
-	local colorValue = dgsGetProperty(source,changeProperty or "text")
+	local colorValue = dgsGetProperty(source,"text")
 	local value = tonumber(colorValue)
 	if value then
 		if colorAttribute == "A" then

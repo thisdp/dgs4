@@ -255,7 +255,7 @@ end
 function dgsTextProperties()
     return dgsMergeProperties(
         dgsPlainProperties("paint", "textColor", "clip", "colorCoded", "wordBreak", "shadow", "textOffset", "alignment",
-            "subPixelPositioning", "textRotation", "textRotationCenter", "textBackground", "textShadowIntensity"), {
+            "subPixelPositioning", "textRotation", "textRotationCenter", "textBackground", "textShadowIntensity", "linkColor"), {
         text = {
             onSet = function(instance, data) instance:setText(data) end,
             onGet = function(instance) return instance.dt.text end, dirty = false,

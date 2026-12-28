@@ -205,6 +205,7 @@ function dgsSetHoveredElement(target)
     if gStyleHook then gStyleHook("hover", target, old) end
     stayTick, stayed, hoverTick = getTickCount(), false, getTickCount()
     if valid(old) then
+        old.dt.linkHoverRef = nil
         repaint(old)
         if old.onMouseLeave then old:onMouseLeave() end
         local parent = old.parent
@@ -329,6 +330,12 @@ local function updateCursorType()
                 local at = dt.hoverPart
                 if at == 1 or at == 3 then base = "pointer" end
             end
+        end
+        if dt.rich and dt.rich.hasLink then
+            if dgsUpdateTextLinkHover(element, mouse.x, mouse.y) then base = "pointer" end
+        elseif dt.linkHoverRef then
+            dt.linkHoverRef = nil
+            element:markPaint()
         end
     end
     if not base then base = guiGetCursorType() or "arrow" end
@@ -481,6 +488,11 @@ function dgsHandleClick(element, button, press, x, y)
         end
         state.captured[button] = element
         state.clickCandidates[button] = element
+        state.linkPressed = nil
+        if element.dt.rich and element.dt.rich.hasLink then
+            local target, ref = dgsTextLinkAt(element, x, y)
+            if ref then state.linkPressed = { element = element, ref = ref, target = target, button = button } end
+        end
         if gStyleHook then gStyleHook("active", element) end
         repaint(element)
         if element.onMouseDown then element:onMouseDown(button, x, y) end
@@ -504,6 +516,15 @@ function dgsHandleClick(element, button, press, x, y)
             if element.onClick and allowed then element:onClick(button, x, y) end
             if valid(element) then dgsTriggerEvent("onDgsMouseClick", element, button, press, px, py, cooling) end
             if valid(element) then dgsTriggerEvent("onDgsMouseClickUp", element, button, press, px, py, cooling) end
+            if valid(element) then
+                local pressed = state.linkPressed
+                if pressed and pressed.element == element and pressed.button == button then
+                    local target, ref = dgsTextLinkAt(element, x, y)
+                    if ref and ref == pressed.ref then
+                        dgsTriggerEvent("onDgsTextLinkClick", element, target or pressed.target, button)
+                    end
+                end
+            end
         end
         if valid(element) then dgsTriggerEvent("onDgsMouseUp", element, button, px, py, cooling) end
     end
@@ -512,6 +533,7 @@ end
 
 local function release(button, x, y)
     cursorTypeDirty = true
+    if state.linkPressed and state.linkPressed.button == button then state.linkPressed = nil end
     local captured = state.captured[button]
     state.captured[button] = nil
     state.clickCandidates[button] = nil

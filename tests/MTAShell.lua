@@ -240,6 +240,14 @@ function dxDrawImage(x, y, w, h, texture, rot, rotCX, rotCY, color, postGUI)
     return true
 end
 
+function dxDrawImageSection(x, y, w, h, u, v, usize, vsize, texture, rot, rotCX, rotCY, color, postGUI)
+    H.drawImages[#H.drawImages + 1] = {
+        x = x, y = y, w = w, h = h, texture = texture, color = color,
+        postGUI = postGUI, target = H.currentTarget,
+    }
+    return true
+end
+
 function isTimer() return false end
 -- Minimal implementation of the MTA file API (headless uses io to read real files)
 function fileExists(path)

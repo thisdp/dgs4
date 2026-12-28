@@ -37,7 +37,7 @@ end
 
 --[[
 All rich-text forms are normalized to text + style runs. Each run can be a string, or
-  { text = , color = , font = , scale = (or scaleX, scaleY), background = , shadow = CSS shadow, bold = true }
+  { text = , color = , font = , scale = (or scaleX, scaleY), background = , shadow = CSS shadow, bold = true, link = target }
   { image = , width = , height = , color = , alt = text to use when extracting plain text }
 Colors can be numbers, or "#FF0000", "rgba(...)". When coded is true, #RRGGBB inside a run is treated as a color code.
 ]]
@@ -51,18 +51,21 @@ function dgsParseRichText(value, coded)
         local e = value[i]
         if type(e) ~= "table" then e = { text = e } end
         local image = e.image or e.texture
+        local link = e.link ~= nil and e.link ~= false and tostring(e.link) or nil
         local text = image and dgsObjectChar or tostring(e.text or e[1] or "")
         local count = image and 1 or dgsUtf8Length(text)
         local style
         if image then
-            style = { image = image, w = e.width or e.iw or 20, h = e.height or e.ih or 20, alt = e.alt, color = colorOf(e.color) }
+            style = { image = image, w = e.width or e.iw or 20, h = e.height or e.ih or 20, alt = e.alt, color = colorOf(e.color),
+                link = link, linkRef = link and {} or nil }
         else
             local font = e.bold and FONTS[e.font or "default"] or e.font
             font = dgsCSSResolveFont(font)
             local sx, sy = e.scaleX or e.scale, e.scaleY or e.scale
             local bg, shadow = e.bg or e.background or e.backgroundColor, e.shadow and dgsTextShadow.parseText(e.shadow) or nil
-            if e.color or font or sx or sy or bg or shadow then
-                style = { color = colorOf(e.color), font = font, scaleX = sx, scaleY = sy or sx, bg = colorOf(bg), shadow = shadow }
+            if e.color or font or sx or sy or bg or shadow or link then
+                style = { color = colorOf(e.color), font = font, scaleX = sx, scaleY = sy or sx, bg = colorOf(bg), shadow = shadow,
+                    link = link, linkRef = link and {} or nil }
             end
         end
         if coded and not image and find(text, "#%x%x%x%x%x%x") then
@@ -729,11 +732,14 @@ Draw a line. x, y are the line's top-left; L, T, R, B are the visible bounds. op
   rotation, cx, cy      rotate around this screen point; clipping is disabled then
   tint                  draw text only, all in this color (used for shadows)
   only                  draw only characters of this style; false draws only characters without their own shadow
+  linkColor             color for link runs without their own color
+  hoverLinkRef          link whose part is under the mouse; only that one is underlined
 ]]
 function dgsDrawLine(p, line, x, y, base, L, T, R, B, options)
     local runs = dgsLineRuns(p, line, base)
     local alpha, postGUI, shadow, tint, only = options.alpha or 1, options.postGUI, options.shadow, options.tint, options.only
     local rotation, cx, cy = options.rotation, options.cx, options.cy
+    local linkColor, hoverLink = options.linkColor, options.hoverLinkRef
     local normal = applyColorAlpha(tint or options.color, alpha)
     for r = 1, #runs do
         local run = runs[r]
@@ -750,7 +756,8 @@ function dgsDrawLine(p, line, x, y, base, L, T, R, B, options)
             else
                 local h = heightOf(style and style.font or base.font, style and style.scaleY or base.sy)
                 local ry = floor(y + (line.h - h) / 2)
-                local color = not tint and style and style.color and applyColorAlpha(style.color, alpha) or normal
+                local styleColor = style and (style.color or style.link and linkColor)
+                local color = not tint and styleColor and applyColorAlpha(styleColor, alpha) or normal
                 local function draw(dx, dy, c, other)
                     if not rotation then return drawRunText(p, run, rx + dx, ry + dy, h, L, T, R, B, c, base, postGUI, other) end
                     dxDrawText(run.text, rx + dx, ry + dy, rx + dx + run.w, ry + dy + h, c, style and style.scaleX or base.sx, style and style.scaleY or base.sy,
@@ -762,6 +769,16 @@ function dgsDrawLine(p, line, x, y, base, L, T, R, B, options)
                     for i = 1, #around, 2 do draw(shadow[1] * around[i], (shadow[2] or 0) * around[i + 1], dark, shadow[5]) end
                 end
                 draw(0, 0, color)
+                if hoverLink and style and style.linkRef == hoverLink then
+                    local thick = max(1, floor(h / 14))
+                    local uy = ry + h - thick
+                    if rotation then
+                        dxDrawImage(rx, uy, run.w, thick, DGSBuiltInTex.white_1x1, rotation, cx - rx - run.w / 2, cy - uy - thick / 2, color, postGUI)
+                    else
+                        local x1, y1, x2, y2 = max(rx, L), max(uy, T), min(rx + run.w, R), min(uy + thick, B)
+                        if x2 > x1 and y2 > y1 then dxDrawRectangle(x1, y1, x2 - x1, y2 - y1, color, postGUI) end
+                    end
+                end
             end
         end
     end

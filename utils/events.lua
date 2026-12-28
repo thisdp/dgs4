@@ -61,7 +61,7 @@ DGSEvents = {
 	"onDgsScroll", "onDgsElementScroll", "onDgsWindowClose",
 
 	-- ── Form controls ──
-	"onDgsTextChange", "onDgsStateChange",
+	"onDgsTextChange", "onDgsTextLinkClick", "onDgsStateChange",
 	"onDgsCheckBoxChange", "onDgsRadioButtonChange", "onDgsSwitchButtonStateChange",
 	"onDgsProgressBarChange", "onDgsComboBoxSelect", "onDgsComboBoxStateChange",
 	"onDgsSelectorSelect",
