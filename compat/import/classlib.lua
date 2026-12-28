@@ -1649,7 +1649,7 @@ class {
 				text = function(self,...) return dgsGetInstanceByType(dgsSVGCreateNode(self.dgsElement,"text",...),"dgs-dxsvgnode") end,
 			},
 			rect = {
-				move = function(self,...)
+				move = function(self,x,y)
 					self:setAttribute("x",x)
 					self:setAttribute("y",y)
 					return self

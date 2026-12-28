@@ -1,8 +1,8 @@
 dgsRegisterPluginType("dgs-dxgradient")
 
 function dgsCreateGradient(colorFrom,colorTo,rotation)
-	assert(type(colorFrom) == "number","Bad argument @dgsCreateGradient at argument 1, expect number got "..type(color1))
-	assert(type(colorTo) == "number","Bad argument @dgsCreateGradient at argument 2, expect number got "..type(color2))
+	assert(type(colorFrom) == "number","Bad argument @dgsCreateGradient at argument 1, expect number got "..type(colorFrom))
+	assert(type(colorTo) == "number","Bad argument @dgsCreateGradient at argument 2, expect number got "..type(colorTo))
 	rotation = rotation or 0
 	local shader = dxCreateShader("compat/plugin/shaders/gradient.fx")
 	dgsSetData(shader,"asPlugin","dgs-dxgradient")
@@ -29,7 +29,7 @@ end
 
 function dgsGradientGetColor(gradShader,rotation)
 	assert(dgsGetPluginType(gradShader) == "dgs-dxgradient","Bad argument @dgsGradientGetColors at argument 1, expect dgs-dxgradient got "..type(gradShader))
-	return dgsElementData[gradientShader].colorFrom,dgsElementData[gradientShader].colorTo
+	return dgsElementData[gradShader].colorFrom,dgsElementData[gradShader].colorTo
 end
 
 function dgsGradientSetRotation(gradShader,rotation)
@@ -41,7 +41,7 @@ end
 
 function dgsGradientGetRotation(gradShader)
 	assert(dgsGetPluginType(gradShader) == "dgs-dxgradient","Bad argument @dgsGradientGetRotation at argument 1, expect dgs-dxgradient got "..type(gradShader))
-	return dgsElementData[gradientShader].rotation
+	return dgsElementData[gradShader].rotation
 end
 
 function dgsGradientSetTexture(gradShader,texture)
