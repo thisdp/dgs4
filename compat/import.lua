@@ -33,7 +33,8 @@ if not dgsImportHead then
 			if not dgsImportHead then return nil end
 			if dgsImportHead.tracing then	-- tells DGS which line called it
 				local caller = debug.getinfo(2, "Sl")
-				triggerEvent("DGSI_onTrace", dgsRoot, caller.short_src .. ":" .. caller.currentline)
+				-- The first function of a coroutine has no caller
+				triggerEvent("DGSI_onTrace", dgsRoot, caller and caller.short_src .. ":" .. caller.currentline or nil)
 			end
 			return call(dgs, name, ...)
 		end

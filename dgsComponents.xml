@@ -12,8 +12,8 @@
      New files must be added to both manifests. Every src in this file must
      appear in the meta.xml download manifest, or bootloader's assert(fileExists) fails.
 
-     Entries with wake="function name" are not loaded immediately; they load on the first call of that function.
-     Used for infrequent components (avoids parsing all code at startup).
+     Entries with wake="function name" do not run immediately; they run on the first call of that function.
+     Used for infrequent components (they cost nothing until then). They are compiled at the start.
      ══════════════════════════════════════════════════════════════════════ -->
 
 	<!-- ═══ L0 macro definitions (must come first; all other files depend on these macros) ═══ -->

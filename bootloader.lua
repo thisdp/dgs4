@@ -11,14 +11,16 @@ function dgsBootError(scriptPath, err)
     gDGSBootErrors[#gDGSBootErrors + 1] = {path = scriptPath, error = tostring(err)}
 end
 
--- Read the execution manifest: eagerly loaded files, and function name -> files loaded on first call of that function
+-- Read the execution manifest: eagerly loaded files, function name -> files that run on the first call of that function,
+-- and those files once more as a plain list
 function dgsListScriptFiles()
-    local eager, lazy = {}, {}
+    local eager, lazy, later = {}, {}, {}
     local list = xmlLoadFile("dgsComponents.xml", true)
     for _, node in ipairs(list and xmlNodeGetChildren(list) or {}) do
         local src, wake = xmlNodeGetAttribute(node, "src"), xmlNodeGetAttribute(node, "wake")
         if xmlNodeGetName(node) == "script" and src then
             if not wake then eager[#eager + 1] = src end
+            if wake then later[#later + 1] = src end
             for name in (wake or ""):gmatch("[^,]+") do
                 lazy[name] = lazy[name] or {}
                 table.insert(lazy[name], src)
@@ -27,7 +29,7 @@ function dgsListScriptFiles()
     end
     if list then xmlUnloadFile(list) end
     if not eager[1] then dgsBootError("dgsComponents.xml", "the list of files is missing or empty") end
-    return eager, lazy
+    return eager, lazy, later
 end
 
 gMacroMs, gParseMs = 0, 0
@@ -67,7 +69,21 @@ function dgsLoadScript(scriptPath)
     return scriptBlock
 end
 
--- Component files load on first use: calling the class name directly triggers it; use dgsNeed(class name) when only the class itself is needed (inheritance, calling parent methods)
+--[[
+Files with a wake function run on first use, but they are compiled right at the start like all others.
+
+MTA hands every text given to loadstring to its network module (netc.dll). When the player had typed a command of DGS and
+that command was the first to need a file (/debugdgs), the module ended the game: exit code 0xC0000409, "terminated due
+to an integrity violation". So once DGS runs there must be nothing left to compile.
+]]
+local compiled = {}
+local function takeScript(path)
+    local fn = compiled[path] or dgsLoadScript(path)
+    compiled[path] = nil
+    return fn
+end
+
+-- Component files run on first use: calling the class name directly triggers it; use dgsNeed(class name) when only the class itself is needed (inheritance, calling parent methods)
 local wakers = {}
 function dgsGenWakeUp(scriptList)
     for wakeupFncName, files in pairs(scriptList) do
@@ -75,7 +91,7 @@ function dgsGenWakeUp(scriptList)
             wakers[wakeupFncName] = nil
             _G[wakeupFncName] = nil
             for k, v in ipairs(files) do
-                dgsLoadScript(v)()
+                takeScript(v)()
             end
             assert(_G[wakeupFncName],"[DGS Error]Wakeup function '"..wakeupFncName.."' is not overwritten")
         end
@@ -108,11 +124,12 @@ function dgsImmediateLoad(scriptList)
     end
 end
 
-local immediateLoadList,wakeupList = dgsListScriptFiles()
+local immediateLoadList,wakeupList,laterList = dgsListScriptFiles()
 local wakeCount = 0
 for _ in pairs(wakeupList) do wakeCount = wakeCount + 1 end
 
 local bootStart = os.clock()
 dgsGenWakeUp(wakeupList)
 dgsImmediateLoad(immediateLoadList)
+for _, path in ipairs(laterList) do compiled[path] = compiled[path] or dgsLoadScript(path) end
 outputDebugString(("[DGS4 Boot] immediate %.1f ms (macro %.1f, parse %.1f), %d lazy, %d eager"):format((os.clock() - bootStart) * 1000, gMacroMs, gParseMs, wakeCount, #immediateLoadList), 3)
