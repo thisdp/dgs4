@@ -888,7 +888,8 @@ function dgsTestCmd()
     outputDebugString("[DGS4] Cmd 测试: " .. (pass and "全部通过" or "有失败项"), 3)
 end
 
-addCommandHandler("dgscmd", dgsTestCmd)
+-- Not directly in the command: MTA ends the game when loadstring is called there (multitheftauto/mtasa-blue#5642)
+addCommandHandler("dgscmd", function() setTimer(dgsTestCmd, 10, 1) end)
 
 function dgsTestGIF()
     local function check(label, got, want)

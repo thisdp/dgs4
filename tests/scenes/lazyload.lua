@@ -7,8 +7,13 @@ local ok = true
 local function check(name, got, want) if got ~= want then ok = false note("FAIL " .. name, got, "wanted", want) end end
 
 check("not run yet", dgs.dgsMemo == nil or type(dgs.dgsMemo) == "function", true)
-Sim.command("debugdgs") Sim.step(3)
-Sim.command("dgscmd") Sim.step(3)
+-- The two commands themselves only start a timer
+for _, command in ipairs({"debugdgs", "dgscmd"}) do
+	local count = #late
+	Sim.command(command)
+	check("compiled inside /" .. command, #late - count, 0)
+	Sim.step(3)
+end
 local list = {}
 for name in pairs(Sim.resources.dgs.exports) do if name:find("^dgsCreate") then list[#list + 1] = name end end
 table.sort(list)

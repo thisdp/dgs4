@@ -57,12 +57,14 @@ function dgsRender()
     if gAfterRender then gAfterRender(replayAt - startedAt, getTickCount() - replayAt) end
 end
 
-local function setDebugMode(_, mode)
+local function setDebugMode(mode)
     mode = dgsSetDebugMode(mode)
     outputChatBox("[DGS 4]Debug Mode " .. (not mode and "#FF0000Disabled" or mode == "1" and "#00FF00Enabled" or "#00FF00Enabled ( Mode " .. mode .. " )"), 255, 255, 255, true)
 end
-addCommandHandler("debugdgs", setDebugMode)
-addCommandHandler("debugdgs4", setDebugMode)
+-- Not directly in the command: MTA ends the game when loadstring is called there (multitheftauto/mtasa-blue#5642)
+local function debugCommand(_, mode) setTimer(setDebugMode, 10, 1, mode) end
+addCommandHandler("debugdgs", debugCommand)
+addCommandHandler("debugdgs4", debugCommand)
 
 -- Bind the render event (called every frame). Priority can be changed with dgsSetRenderSetting("renderPriority", …).
 function dgsSetRenderPriority(priority)
