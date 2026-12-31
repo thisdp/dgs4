@@ -900,8 +900,10 @@ class "dgsGridList" { extends = { dgsScrollPane },
         local last = dt.lastSelected or {}
         dt.lastSelected = { r ~= -1 and r or last[1] or 0, c ~= -1 and c or last[2] or 1 }
         self:markPaint()
+        -- As in DGS 3. multiSelection: (row, column, old selection { [row] = { [column] = true } });
+        -- otherwise (row, column, old row, old columns { [column] = true }), both -1 when nothing was selected
         if dt.multiSelection then dgsTriggerEvent("onDgsGridListSelect", self, r, c, old)
-        else dgsTriggerEvent("onDgsGridListSelect", self, r, c, oldRow, oldColumn) end
+        else dgsTriggerEvent("onDgsGridListSelect", self, r, c, oldRow, old[oldRow] or -1) end
         if scrollTo and dt.valid then self:scrollTo(r, c) end
         return true
     end,

@@ -12,7 +12,6 @@ local M = {
         dgsScrollBarGetTroughClickAction = "DGS3 形参 scb，函数体读未定义的 scrollbar。",
     },
     cursor = "DGS4 在进入时当帧更新光标类型；DGS3 晚一帧（审查确认，事件顺序 6）。",
-    gridOldColumn = "GridListSelect 第四参 DGS3 为旧选中集合，DGS4 为旧列号（审查确认）。",
     dropExtra = "Drop 的 x/y/来源是 DGS4 加在 data 后面的参数（审查确认）。",
     pasteExtra = "Paste 的 mime 是 DGS4 加在 data/kind 后面的参数（审查确认）。",
     comboScrollbar = "属性审查 b813247 已接受 Combo 的额外滚动条，只归一已验证的内部生命周期序列。",
@@ -173,9 +172,7 @@ function M.event(name, src, args, context, target)
     while args.n > 0 and not args[args.n] do args.n = args.n - 1 end        -- 末尾的 false 和 nil 一样
     if not src:match("^E%d") and src ~= "root" and src ~= "dgs-root" then return false end     -- 内部零件自己的事件
     if name == "onDgsPositionChange" and context == "drag" and src == "dgs-dxbutton@Window" then return false end
-    if name == "onDgsGridListSelect" and (type(args[4]) == "table" or type(args[4]) == "number") then
-        args[4] = "@old-column"; args.n = math.max(4,args.n)
-    elseif name == "onDgsDrop" and args.n == 4 then
+    if name == "onDgsDrop" and args.n == 4 then
         args[2],args[3],args[4],args.n = nil,nil,nil,1
     elseif name == "onDgsPaste" and args.n == 3 then
         args[3],args.n = nil,2

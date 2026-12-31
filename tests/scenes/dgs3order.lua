@@ -27,4 +27,20 @@ addEventHandler("onDgsComboBoxStateChange", combo, cancel, false) dgsComboBoxSet
 local win = dgsCreateWindow(20, 250, 300, 200, "window", false) Sim.step(3)
 addEventHandler("onDgsPositionChange", win, function() log[#log + 1] = source == win and "window" or dgsGetType(source) end)
 dgsSetSize(win, 400, 250, false) Sim.step(3) flush("window resize moves")
+-- onDgsGridListSelect: what was selected before is a table, as several items may be selected
+local function text(value)
+    if type(value) ~= "table" then return tostring(value) end
+    local parts = {} for key, item in pairs(value) do parts[#parts + 1] = tostring(key) .. "=" .. text(item) end table.sort(parts)
+    return "{" .. table.concat(parts, ",") .. "}"
+end
+for _, multiple in ipairs({ false, true }) do
+    for mode = 1, 3 do
+        local list = dgsCreateGridList(450, 250, 200, 150, false) dgsGridListAddColumn(list, "a", 0.4) dgsGridListAddColumn(list, "b", 0.4)
+        for i = 1, 5 do dgsGridListAddRow(list, nil, "a" .. i, "b" .. i) end
+        dgsGridListSetSelectionMode(list, mode) dgsGridListSetMultiSelectionEnabled(list, multiple)
+        addEventHandler("onDgsGridListSelect", list, function(...) local got = {} for i = 1, select("#", ...) do got[i] = text((select(i, ...))) end log[#log + 1] = table.concat(got, ",") end, false)
+        dgsGridListSetSelectedItem(list, 2, 1) dgsGridListSetSelectedItem(list, 3, 2) dgsGridListSetSelectedItem(list, 4, 1) flush("select, mode " .. mode .. (multiple and " multiple" or ""))
+        destroyElement(list) Sim.step(1)
+    end
+end
 note("sim errors", Sim.errors or 0)
