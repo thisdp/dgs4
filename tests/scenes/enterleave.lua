@@ -1,4 +1,4 @@
--- enableFullEnterLeaveCheck：鼠标移到里面的按钮上仍算在面板里，移出面板才触发 Leave；没打开的元素不触发。
+-- enableFullEnterLeaveCheck: moving the mouse onto a button inside still counts as inside the panel; Leave triggers only when leaving the panel; elements with it off do not trigger.
 showCursor(true)
 local pane = dgsCreateScrollPane(100, 100, 300, 200, false)
 local button = dgsCreateButton(50, 50, 100, 40, "in", false, pane)

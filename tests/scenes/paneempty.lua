@@ -1,4 +1,4 @@
--- 滚动面板里的东西被删掉、藏起来、挪走后，滚动条要跟着收起来
+-- After items in a scroll pane are deleted, hidden or moved away, the scrollbar must shrink along
 showCursor(true)
 local function bars(pane)
 	local v, h = dgsScrollPaneGetScrollBar(pane)

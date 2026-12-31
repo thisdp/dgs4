@@ -1,7 +1,7 @@
--- 菜单在 3D 面板/缩放面板里时，翻边用的边界是所在画布的分辨率，不是面板在屏幕上的大小。
--- dgsScalePane 在屏幕上只有 300x200，但画布是 800x600；鼠标在画布 (500,300) 时，
--- 旧代码把菜单翻到 (400,232)，因为 getRoom 用了 dt.size。3D 面板两种写法都得到
--- 画布分辨率，这里放一起做回归（画布坐标由鼠标状态和菜单位置印证）。
+-- When a menu is inside a 3D panel/scale pane, the boundary used for flipping is the canvas resolution, not the panel's screen size.
+-- dgsScalePane is only 300x200 on screen, but its canvas is 800x600; when the mouse is at canvas (500,300),
+-- the old code flips the menu to (400,232) because getRoom used dt.size. For the 3D panel both approaches give
+-- the canvas resolution; these are put together here as a regression (canvas coordinates verified by mouse state and menu position).
 if version ~= "dgs4" then return end
 showCursor(true)
 local dgs = Sim.resources.dgs.env

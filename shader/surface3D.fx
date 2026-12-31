@@ -1,4 +1,4 @@
-// 把 3D 面板的画布贴到世界里。画布里的颜色已经乘过透明度，先还原；再除掉场景的滤色，界面颜色才准
+// Paste the 3D panel's canvas into the world. Canvas colors already have alpha multiplied in, so undo that first; then remove the scene's color filter so the UI colors are accurate
 float3 colorFilter = float3(1, 1, 1);
 texture sourceTexture;
 

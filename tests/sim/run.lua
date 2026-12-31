@@ -1,9 +1,9 @@
--- 用法（资源根目录）：lua5.1 tests/sim/run.lua 场景.lua [dgs3|dgs4] [输出目录]
--- 场景在名叫 test 的资源里执行，dgs 函数已经导入，还能用这些：
---   Sim（见 mta.lua）、shot(名称) 把这一帧画成图片、note(名称, 值…) 记下来供两个版本对比
+-- Usage (from the resource root): lua5.1 tests/sim/run.lua scene.lua [dgs3|dgs4] [output directory]
+-- The scene runs in a resource named test, with dgs functions already imported; these are also available:
+--   Sim (see mta.lua), shot(name) renders this frame to an image, note(name, values...) records it for comparison between the two versions
 local Sim = dofile("tests/sim/mta.lua")
 local scenario, version, out = arg[1], arg[2] or "dgs4", arg[3]
--- 独立随机用例可固定视口；没有此头部的原场景仍用默认分辨率。
+-- Independent random cases can pin the viewport; original scenes without this header still use the default resolution.
 local header = assert(io.open(scenario, "r"))
 local line = header:read("*l") or ""
 header:close()
@@ -21,7 +21,7 @@ local dir = scenario:match("^(.*)/") or "."
 local env = Sim.load("test", dir, {scripts = {}})
 env.Sim, env.version, env.arg = Sim, version, arg
 local shots, notes = {}, {}
-function env.shot(name) Sim.step(1) Sim.keepFrames = Sim.keepFrames or {} Sim.keepFrames[Sim.frame] = name shots[#shots + 1] = {name = name, frame = Sim.frame} end
+function env.shot(name, frames) Sim.step(frames or 1) Sim.keepFrames = Sim.keepFrames or {} Sim.keepFrames[Sim.frame] = name shots[#shots + 1] = {name = name, frame = Sim.frame} end
 function env.note(name, ...)
 	local parts = {}
 	for i = 1, select("#", ...) do

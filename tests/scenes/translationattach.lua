@@ -1,5 +1,5 @@
--- 资源翻译：12 种文字类元素在创建时绑定当时的资源级翻译表；之后资源换表
--- 不影响已建元素，表内容更新会重译；清单外的类型不绑定。
+-- Resource translation: 12 text-like element types bind to the resource-level translation table at creation; changing the resource table later
+-- does not affect already-created elements; updating table contents retranslates; types outside the list do not bind.
 local DGS = exports.dgs
 DGS:dgsSetTranslationTable("A", { hello = "A-Hello", world = "A-World" })
 DGS:dgsSetTranslationTable("B", { hello = "B-Hello", world = "B-World" })
@@ -62,7 +62,7 @@ local panelA = DGS:dgsCreateTabPanel(0, 0, 300, 200, false)
 local batchA = makeBatch(panelA)
 noteNames("A", batchA)
 
--- 清单外的类型：创建时不能绑
+-- Types outside the list: must not bind at creation
 local excluded = {
     { "memo", DGS:dgsCreateMemo(0, 0, 100, 60, "", false) },
     { "tabpanel", panelA },

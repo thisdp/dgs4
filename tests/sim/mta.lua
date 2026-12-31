@@ -1,19 +1,19 @@
 --[[
 ================================================================================
-MTA 客户端模拟器（无头）
+MTA client simulator (headless)
 ================================================================================
 
-在普通的 Lua 5.1 里跑完整的客户端资源：元素树、事件冒泡、资源隔离、exports、
-定时器、GUI 输入框、鼠标键盘，以及 dx 绘制。所有绘制都记成一条条指令，由
-render.py 交给真正的 D3D9 画成图片。
+Runs full client resources in plain Lua 5.1: element tree, event bubbling, resource isolation, exports,
+timers, GUI input fields, mouse and keyboard, and dx drawing. All drawing is recorded as instructions,
+which render.py hands to real D3D9 to make images.
 
-和真机一致的地方（行为都对照 mtasa-blue 源码）：
-  · 事件先从来源往父级冒泡，再往所有子元素传；propagate=false 只在来源就是自己时触发
-  · 没有 addEvent 过、也不是内置的事件，addEventHandler / triggerEvent 会报错并返回 false
-  · 跨资源传参会复制 table，函数和元表传不过去
-  · 调用真机上不存在的函数会报错；真机上有但这里没实现的，记在 Sim.missing 里
+Where it matches the real client (behavior checked against mtasa-blue source):
+  · Events bubble from the source up through parents, then to all child elements; propagate=false triggers only when the source is self
+  · For events not addEvent'ed and not built in, addEventHandler / triggerEvent error and return false
+  · Passed cross-resource arguments copy tables; functions and metatables do not cross
+  · Calling a function that does not exist on the real client errors; those that exist but are not implemented here are recorded in Sim.missing
 
-用法见 run.lua。
+See run.lua for usage.
 ================================================================================
 ]]
 
@@ -29,13 +29,13 @@ for _, name in ipairs(builtin.events) do isBuiltinEvent[name] = true end
 for _, name in ipairs(builtin.functions) do isClientFunction[name] = true end
 
 --------------------------------------------------------------------------------
--- 日志
+-- Logging
 --------------------------------------------------------------------------------
-function Sim.log(level, text, env)		-- level：1 错误，2 警告，3 信息
+function Sim.log(level, text, env)		-- level: 1 error, 2 warning, 3 info
 	Sim.messages[#Sim.messages + 1] = {level = level, text = tostring(text), resource = env and env.__resource and env.__resource.name}
 	if Sim.verbose or level == 1 then io.stderr:write(("[%s] %s\n"):format(level == 1 and "错误" or level == 2 and "警告" or "信息", tostring(text))) end
 end
-local function bad(env, name, what)		-- 参数错误：真机上是警告并返回 false
+local function bad(env, name, what)		-- Argument error: on the real client it is a warning and returns false
 	local info
 	for depth = 3, 12 do
 		info = debug.getinfo(depth, "Sl")
@@ -47,7 +47,7 @@ local function bad(env, name, what)		-- 参数错误：真机上是警告并返�
 end
 
 --------------------------------------------------------------------------------
--- 元素
+-- Elements
 --------------------------------------------------------------------------------
 local proto = newproxy(true)
 local info = setmetatable({}, {__mode = "k"})		-- [userdata] = {type, parent, children, data, handlers…}
@@ -90,7 +90,7 @@ local function detach(e)
 	i.parent = nil
 end
 
--- 跨虚拟机传递：复制 table，去掉函数和元表
+-- Cross-VM passing: copy tables, strip functions and metatables
 local function copy(value, seen)
 	if type(value) ~= "table" then
 		if type(value) == "function" or type(value) == "thread" then return nil end
@@ -113,10 +113,10 @@ local function copyAll(...)
 end
 
 --------------------------------------------------------------------------------
--- 事件
+-- Events
 --------------------------------------------------------------------------------
 local cancelled, wasCancelled = false, false
-local running = {}		-- 正在执行的资源，最后一个是当前的
+local running = {}		-- The resource currently executing; the last one is current
 local PRIORITY = {high = 1, normal = 2, low = 3}
 
 local function protected(env, f, ...)
@@ -162,7 +162,7 @@ end
 function Sim.trigger(name, src, ...)
 	local args, n = {...}, select("#", ...)
 	local old = cancelled
-	cancelled, wasCancelled = false, false		-- 和客户端的 CEvents::PreEventPulse 一样：处理函数里 wasEventCancelled() 是 false，触发完才知道有没有被取消
+	cancelled, wasCancelled = false, false		-- Same as the client's CEvents::PreEventPulse: in a handler wasEventCancelled() is false; you only know after the trigger whether it was cancelled
 	local e = src
 	while e do
 		callOn(e, name, args, n, src)
@@ -191,7 +191,7 @@ end
 Sim.destroy = destroy
 
 --------------------------------------------------------------------------------
--- 文件（写入只留在内存里）
+-- Files (writes stay in memory only)
 --------------------------------------------------------------------------------
 local function readDisk(path)
 	local f = io.open(path, "rb")
@@ -200,7 +200,7 @@ local function readDisk(path)
 	f:close()
 	return s
 end
-Sim.listed = {}		-- [资源目录] = {[meta.xml 里列出的文件] = true}
+Sim.listed = {}		-- [resource directory] = {[files listed in meta.xml] = true}
 local function resolve(env, path)
 	path = tostring(path):gsub("\\", "/")
 	local name, rest = path:match("^:([^/]+)/(.*)$")
@@ -214,7 +214,7 @@ local function content(full)
 	if not full then return nil end
 	local v = Sim.files[full]
 	if v == false then return nil end
-	if v == nil then		-- 和真的客户端一样：meta.xml 里没列出的文件不会下载，也就读不到
+	if v == nil then		-- Like the real client: files not listed in meta.xml are not downloaded and cannot be read
 		for path, listed in pairs(Sim.listed) do
 			if full:sub(1, #path + 1) == path .. "/" and not listed[full:sub(#path + 2)] then return nil end
 		end
@@ -241,7 +241,7 @@ local function parseXML(s)
 	while true do
 		local a, b, close, name, rest = s:find("<(/?)([%w_:%.%-]+)(.-)>", pos)
 		if not a then break end
-		-- 属性里可能有 >
+		-- Attribute values may contain >
 		while select(2, rest:gsub('"', "")) % 2 == 1 do
 			local _, e = s:find(">", b + 1, true)
 			if not e then return nil end
@@ -293,7 +293,7 @@ end
 --------------------------------------------------------------------------------
 -- UTF-8
 --------------------------------------------------------------------------------
-local function decode(s)		-- 码点数组和每个字符的起始字节
+local function decode(s)		-- Code point array and the starting byte of each character
 	local out, at, i, n = {}, {}, 1, #s
 	while i <= n do
 		local b = s:byte(i)
@@ -355,7 +355,7 @@ local function makeUTF8()
 	end
 	local function toChar(s, byte) local _, at = decode(s) for k, b in ipairs(at) do if b >= byte then return k end end return #at end
 	local function toByte(s, char) local cps, at = decode(s) if char < 0 then char = math.max(#cps + char + 1, 1) end return at[math.min(char, #at)] or 1 end
-	-- 模式里的 . 要匹配一个完整的字符
+	-- A . in a pattern must match one complete character
 	local function convert(p) return (p:gsub("%%?.", function(c) if c == "." then return "[%z\1-\127\194-\244][\128-\191]*" end end)) end
 	function u.find(s, p, init, plain)
 		local r = {s:find(plain and p or p, toByte(s, init or 1), plain)}
@@ -374,7 +374,7 @@ local function makeUTF8()
 end
 
 --------------------------------------------------------------------------------
--- 字体：直接读 TTF 的 cmap 和 hmtx，得到每个字的宽度
+-- Fonts: read the TTF cmap and hmtx directly to get each character's width
 --------------------------------------------------------------------------------
 local fontFiles = {}
 local function loadFace(path)
@@ -420,7 +420,7 @@ local function loadFace(path)
 		end
 		return 0
 	end
-	function face.advance(cp)		-- 没有这个字时返回 nil
+	function face.advance(cp)		-- Returns nil when the character is missing
 		local v = face.cache[cp]
 		if v == nil then
 			local g = glyph(cp)
@@ -436,14 +436,14 @@ Sim.loadFace = loadFace
 
 local FONTS = "/usr/share/fonts/truetype/"
 Sim.fontDirectory = os.getenv("SIM_FONTS") or "tests/sim/fonts/"
-local STANDARD = {		-- 真机用的 Tahoma、Verdana 等不能带进来，用尺寸相近的代替
+local STANDARD = {		-- Tahoma, Verdana, etc. used on the real client cannot be brought in; similar-sized substitutes are used
 	default = {"DejaVuSansCondensed.ttf", 15}, ["default-bold"] = {"DejaVuSansCondensed-Bold.ttf", 15}, clear = {"DejaVuSans.ttf", 15}, arial = {"LiberationSans-Regular.ttf", 15},
 	sans = {"LiberationSans-Bold.ttf", 15}, pricedown = {"LiberationSans-Bold.ttf", 30}, bankgothic = {"DejaVuSans.ttf", 30}, diploma = {"LiberationSerif-Italic.ttf", 30},
 	beckett = {"LiberationSerif-Bold.ttf", 30}, unifont = {"DejaVuSansMono.ttf", 14},
 }
 Sim.fallbacks = {"DejaVuSans.ttf", "fallback-cjk.ttf"}
 local fallbackFaces
-local function getFont(font)		-- 返回 {faces, height}
+local function getFont(font)		-- Returns {faces, height}
 	if font == nil or font == false then font = "default" end
 	if type(font) == "string" then
 		local s = STANDARD[font]
@@ -455,11 +455,11 @@ local function getFont(font)		-- 返回 {faces, height}
 	local i = info[font]
 	return i and not i.dead and i.type == "dx-font" and i.font or nil
 end
-local function advance(font, cp)		-- 以像素计，和 GDI 一样取整
+local function advance(font, cp)		-- In pixels, rounded like GDI
 	font.widths = font.widths or {}
 	local w = font.widths[cp]
 	if w then return w end
-	local em = font.height / 1.17		-- 字高包括行距，字面大小约为它的 0.85 倍
+	local em = font.height / 1.17		-- Font height includes line spacing; the glyph size is about 0.85 times that
 	local v
 	for _, face in ipairs(font.faces) do v = v or face and face.advance(cp) end
 	if not v then
@@ -475,7 +475,7 @@ local function advance(font, cp)		-- 以像素计，和 GDI 一样取整
 	return w
 end
 
--- 阿拉伯文连写后宽度不同：换成对应的显示字形再量。[字母] = {独立, 词尾, 词首, 词中}
+-- Arabic joining changes the width: measure using the corresponding presentation glyphs. [letter] = {isolated, final, initial, medial}
 local FORMS = {}
 do
 	local forms = {
@@ -487,7 +487,7 @@ do
 	for _, f in ipairs(forms) do FORMS[f[1]] = {f[2], f[3]} end
 end
 local function isMark(cp) return cp >= 0x64B and cp <= 0x65F or cp == 0x670 end
-local function shape(cps)		-- 只用来量宽度，顺序不变
+local function shape(cps)		-- Only used to measure width; order is unchanged
 	local hasArabic = false
 	for i = 1, #cps do if cps[i] >= 0x621 and cps[i] <= 0x64A then hasArabic = true break end end
 	if not hasArabic then return cps end
@@ -504,7 +504,7 @@ local function shape(cps)		-- 只用来量宽度，顺序不变
 			local before, after, afterIndex = neighbour(i, -1), neighbour(i, 1)
 			local joinsBefore = before == 0x200D or before == 0x640 or FORMS[before] and FORMS[before][2] == 4
 			local joinsAfter = form[2] == 4 and (after == 0x200D or after == 0x640 or FORMS[after] and FORMS[after][2] >= 2)
-			if cp == 0x644 and (after == 0x622 or after == 0x623 or after == 0x625 or after == 0x627) then		-- lam-alef 合成一个字
+			if cp == 0x644 and (after == 0x622 or after == 0x623 or after == 0x625 or after == 0x627) then		-- lam-alef forms one glyph
 				local base = ({[0x622] = 0xFEF5, [0x623] = 0xFEF7, [0x625] = 0xFEF9, [0x627] = 0xFEFB})[after]
 				out[#out + 1] = base + (joinsBefore and 1 or 0)
 				local _, index = neighbour(i, 1)
@@ -522,7 +522,7 @@ local function shape(cps)		-- 只用来量宽度，顺序不变
 	return out
 end
 
-local function measure(font, s)		-- 一行文字有多宽（缩放前）
+local function measure(font, s)		-- Width of a line of text (before scaling)
 	local width = 0
 	for _, cp in ipairs(shape((decode(s)))) do
 		if cp ~= 10 and cp ~= 13 then width = width + (cp == 9 and advance(font, 32) * 8 or advance(font, cp)) end
@@ -531,7 +531,7 @@ local function measure(font, s)		-- 一行文字有多宽（缩放前）
 end
 Sim.measure, Sim.getFont = measure, getFont
 
-local function breakLines(font, text, width)		-- DT_WORDBREAK：在空格处换行，单个词太长时按字断开
+local function breakLines(font, text, width)		-- DT_WORDBREAK: break at spaces; if a single word is too long, break by character
 	local lines = {}
 	for paragraph in (text .. "\n"):gmatch("(.-)\r?\n") do
 		if not width or measure(font, paragraph) <= width then
@@ -564,7 +564,7 @@ local function breakLines(font, text, width)		-- DT_WORDBREAK：在空格处换�
 end
 
 --------------------------------------------------------------------------------
--- 图片尺寸
+-- Image size
 --------------------------------------------------------------------------------
 local function imageSize(s)
 	if s:sub(1, 8) == "\137PNG\r\n\26\n" then
@@ -584,7 +584,7 @@ local function imageSize(s)
 			end
 			i = i + 2 + h1 * 256 + h2
 		end
-	elseif #s >= 8 and #s > 4 then		-- plain：像素后面跟着宽和高
+	elseif #s >= 8 and #s > 4 then		-- plain: pixels followed by width and height
 		local a, b, c, d = s:byte(-4, -1)
 		local w, h = a + b * 256, c + d * 256
 		if w * h * 4 + 4 == #s then return w, h, "plain" end
@@ -593,9 +593,9 @@ local function imageSize(s)
 end
 
 --------------------------------------------------------------------------------
--- 绘制指令
+-- Draw instructions
 --------------------------------------------------------------------------------
-local target, blend = nil, "blend"		-- 当前画布和混合方式
+local target, blend = nil, "blend"		-- Current canvas and blend mode
 local function op(t)
 	t.target, t.blend = target and info[target].serial or 0, blend
 	t.stage = Sim.stage
@@ -603,7 +603,7 @@ local function op(t)
 	Sim.opCount = (Sim.opCount or 0) + 1
 end
 
-local function snapshot(material)		-- 材质此刻的样子。着色器的参数以后还会改
+local function snapshot(material)		-- How the material looks right now. Shader parameters may still change later
 	local i = info[material]
 	if i.type == "shader" then
 		local values = {}
@@ -614,7 +614,7 @@ local function snapshot(material)		-- 材质此刻的样子。着色器的参数
 end
 
 --------------------------------------------------------------------------------
--- 资源的全局环境
+-- The resource's global environment
 --------------------------------------------------------------------------------
 local STANDARD_LUA = {"assert", "collectgarbage", "error", "getmetatable", "setmetatable", "ipairs", "next", "pairs", "pcall", "xpcall", "rawequal", "rawget", "rawset", "select", "tonumber", "tostring", "type", "unpack", "math", "string", "table", "coroutine", "os", "debug", "gcinfo", "newproxy"}
 local MATERIAL = {"texture", "render-target-texture", "screen-source-texture", "shader", "svg", "webbrowser"}
@@ -632,7 +632,7 @@ function Sim.newEnvironment(res)
 	for k, v in pairs(table) do env.table[k] = v end
 	for k, v in pairs(math) do env.math[k] = v end
 	for k, v in pairs(debug) do env.debug[k] = v end
-	-- 脚本给 string 表加的函数，("x"):foo() 也要能用
+	-- Functions added to the string table by scripts must also work as ("x"):foo()
 	env.string.format = string.format
 	setmetatable(env.string, {__newindex = function(t, k, v) rawset(t, k, v) if not string[k] then string[k] = v end end})
 	env.os = {clock = os.clock, time = os.time, date = os.date}
@@ -649,16 +649,16 @@ function Sim.newEnvironment(res)
 
 	env.root, env.guiRoot, env.localPlayer = root, guiRoot, localPlayer
 	env.resource, env.resourceRoot = res.handle, res.root
-	local w = env		-- 往里写函数
+	local w = env		-- Write functions into it
 
-	--==== 输出 ====
+	--==== output ====
 	function w.outputDebugString(text, level) Sim.log(level or 3, text, env) return true end
 	function w.outputChatBox(text, r, g, b) Sim.log(3, "[聊天框] " .. tostring(text), env) Sim.chat = Sim.chat or {} Sim.chat[#Sim.chat + 1] = tostring(text) trigger("onClientChatMessage", root, tostring(text), r or 231, g or 217, b or 176, 0) return true end
 	function w.outputConsole(text) Sim.log(3, "[控制台] " .. tostring(text), env) return true end
 	function w.iprint(...) local t = {...} for i = 1, select("#", ...) do t[i] = tostring(t[i]) end Sim.log(3, table.concat(t, " "), env) return true end
 	function w.inspect(v) return tostring(v) end
 
-	--==== 元素 ====
+	--==== elements ====
 	w.isElement = isElement
 	function w.createElement(kind, id)
 		if type(kind) ~= "string" then return bad(env, "createElement", "Expected string at argument 1, got " .. type(kind)) end
@@ -758,7 +758,7 @@ function Sim.newEnvironment(res)
 	function w.getGameSpeed() return 1 end
 	function w.getNetworkStats() return {packetlossLastSecond = 0, packetlossTotal = 0} end
 
-	--==== 事件 ====
+	--==== events ====
 	function w.addEvent(name) if type(name) ~= "string" then return bad(env, "addEvent", "Expected string at argument 1") end if isBuiltinEvent[name] then return false end Sim.events = Sim.events or {} Sim.events[name] = true return true end
 	function w.addEventHandler(name, e, fn, propagate, priority)
 		if type(name) ~= "string" then return bad(env, "addEventHandler", "Expected string at argument 1, got " .. type(name)) end
@@ -793,7 +793,7 @@ function Sim.newEnvironment(res)
 	function w.wasEventCancelled() return wasCancelled end
 	function w.getEventHandlers(name, e) local t = {} for _, h in ipairs(info[e].handlers[name] or {}) do if h.env == env then t[#t + 1] = h.fn end end return t end
 
-	--==== 定时器和时间 ====
+	--==== timers and time ====
 	function w.getTickCount() return math.floor(Sim.now) end
 	function w.setTimer(fn, interval, times, ...)
 		if type(fn) ~= "function" then return bad(env, "setTimer", "Expected function at argument 1") end
@@ -811,7 +811,7 @@ function Sim.newEnvironment(res)
 	function w.setTimerPaused() return true end
 	function w.getRealTime(seconds) local d = os.date("*t", seconds or 1700000000 + Sim.now / 1000) return {second = d.sec, minute = d.min, hour = d.hour, monthday = d.day, month = d.month - 1, year = d.year - 1900, weekday = d.wday - 1, yearday = d.yday - 1, isdst = 0, timestamp = seconds or 1700000000 + math.floor(Sim.now / 1000)} end
 
-	--==== 资源 ====
+	--==== resources ====
 	w.exports = setmetatable({}, {__index = function(_, name)
 		local other = type(name) == "string" and Sim.resources[name] or info[name] and info[name].resource
 		if not other then Sim.log(2, "exports: 没有资源 " .. tostring(name), env) return nil end
@@ -849,7 +849,7 @@ function Sim.newEnvironment(res)
 	function w.isObjectInACLGroup() return false end
 	function w.hasObjectPermissionTo() return true end
 
-	--==== 命令和按键 ====
+	--==== commands and keys ====
 	function w.addCommandHandler(name, fn) Sim.commands = Sim.commands or {} Sim.commands[name] = {env = env, fn = fn} return true end
 	function w.executeCommandHandler(name, args) return Sim.command(name .. " " .. (args or "")) end
 	function w.bindKey(key, state, fn, ...) Sim.binds = Sim.binds or {} Sim.binds[#Sim.binds + 1] = {key = key, state = state, fn = fn, env = env, args = {...}} return true end
@@ -858,10 +858,10 @@ function Sim.newEnvironment(res)
 	function w.toggleControl() return true end
 	function w.toggleAllControls() return true end
 
-	--==== 光标和屏幕 ====
+	--==== cursor and screen ====
 	function w.guiGetScreenSize() return Sim.width, Sim.height end
 	function w.isCursorShowing() return Sim.cursor.showing end
-	function w.showCursor(state)		-- 每个资源各算各的，有一个要显示就显示
+	function w.showCursor(state)		-- Each resource computes its own; if any one wants to show it, show it
 		Sim.cursorBy = Sim.cursorBy or {}
 		Sim.cursorBy[res.name] = state and true or nil
 		Sim.cursor.showing = next(Sim.cursorBy) ~= nil
@@ -876,7 +876,7 @@ function Sim.newEnvironment(res)
 	function w.isMainMenuActive() return false end
 	function w.isConsoleActive() return false end
 	function w.isChatBoxInputActive() return false end
-	-- 原生聊天框：Sim.chatBox = { visible, blocked = 不让输入 }。设置用 MTA 的默认值，Sim.chatLayout 可以改
+	-- Native chat box: Sim.chatBox = { visible, blocked = input disallowed }. Settings use MTA defaults; Sim.chatLayout can change them
 	function w.showChat(visible, blocked) Sim.chatBox = { visible = visible, blocked = blocked or false } return true end
 	function w.isChatVisible() return not Sim.chatBox or Sim.chatBox.visible end
 	function w.getChatboxLayout()
@@ -903,14 +903,14 @@ function Sim.newEnvironment(res)
 	function w.isMTAWindowFocused() return true end
 	function w.setClipboard(text) Sim.clipboard = text return true end
 	function w.getFPSLimit() return 60 end
-	-- CJ 的衣服：每个部位假装有 20 件，名字和游戏里差不多长
+	-- CJ's clothes: pretend each slot has 20 items, with names about as long as in the game
 	function w.getClothesByTypeIndex(slot, i) if i < 0 or i > 19 then return false end return ({[0] = "tshirtwhite", [2] = "jeansdenim", [3] = "sneakerbincblk", [13] = "dogtag", [14] = "watchcro", [15] = "glasses03dark", [16] = "bandblack2"})[slot] .. (i == 0 and "" or i), ({[0] = "tshirt", [2] = "jeans", [3] = "sneaker"})[slot] or "neck" end
 	function w.playSound(path) local e = make("element", "sound", res.dynamicRoot, env) Sim.sounds = Sim.sounds or {} Sim.sounds[#Sim.sounds + 1] = path return e end
 	function w.playSoundFrontEnd() return true end
 	function w.setSoundVolume() return true end
 	function w.getPerformanceStats() return {}, {} end
 
-	--==== GUI（只有输入框需要行为）====
+	--==== GUI (only input fields need behavior) ====
 	local function gui(kind, text, parent)
 		local e = make("element", kind, parent and isElement(parent) and parent or res.guiRoot, env)
 		local i = info[e]
@@ -923,7 +923,7 @@ function Sim.newEnvironment(res)
 	function w.guiCreateWindow(x, y, sw, sh, text, relative) return gui("gui-window", text) end
 	function w.guiCreateButton(x, y, sw, sh, text, relative, parent) return gui("gui-button", text, parent) end
 	function w.guiCreateStaticImage(x, y, sw, sh, path, relative, parent) return gui("gui-staticimage", "", parent) end
-	function w.guiGetText(e) if not isElement(e) then return bad(env, "guiGetText", "Expected gui-element at argument 1") end local t = info[e].text if info[e].type == "gui-memo" then return t .. "\n" end return t end		-- 真机的 memo 总是多一个换行
+	function w.guiGetText(e) if not isElement(e) then return bad(env, "guiGetText", "Expected gui-element at argument 1") end local t = info[e].text if info[e].type == "gui-memo" then return t .. "\n" end return t end		-- The real memo always has one extra newline
 	function w.guiSetText(e, text)
 		if not isElement(e) then return bad(env, "guiSetText", "Expected gui-element at argument 1") end
 		local i = info[e]
@@ -973,7 +973,7 @@ function Sim.newEnvironment(res)
 	function w.guiGetInputEnabled() return Sim.isTyping() end
 	function w.guiGetCursorType() return "arrow" end
 
-	--==== 文件 ====
+	--==== files ====
 	local function file(full, readOnly)
 		local f = newproxy(proto)
 		info[f] = {kind = "element", type = "file", serial = 0, children = {}, handlers = {}, data = {}, full = full, content = content(full) or "", pos = 0, readOnly = readOnly}
@@ -1019,7 +1019,7 @@ function Sim.newEnvironment(res)
 	function w.xmlNodeGetAttributes(h) return copy(node(h).attributes) end
 	function w.xmlNodeSetAttribute(h, k, v) local n = node(h) if n.attributes[k] == nil then n.order[#n.order + 1] = k end if v == nil then n.attributes[k] = nil else n.attributes[k] = tostring(v) end return true end
 
-	--==== 字符串和编码 ====
+	--==== strings and encoding ====
 	function w.split(s, sep) if type(sep) == "number" then sep = string.char(sep) end local t = {} for part in tostring(s):gmatch("[^" .. sep:gsub("[%]%^%-%%]", "%%%0") .. "]+") do t[#t + 1] = part end return t end
 	function w.gettok(s, n, sep) return w.split(s, sep)[n] or false end
 	function w.toJSON(v) return Sim.toJSON(v) end
@@ -1053,9 +1053,9 @@ function Sim.newEnvironment(res)
 	function w.Vector2(x, y) return {x = x, y = y, getX = function(s) return s.x end, getY = function(s) return s.y end} end
 	function w.Vector3(x, y, z) return {x = x, y = y, z = z} end
 
-	--==== dx 资源 ====
+	--==== dx resources ====
 	local function material(e, name)
-		if type(e) == "string" then		-- 直接写文件名：第一次用到时载入
+		if type(e) == "string" then		-- Directly use the file name: loaded on first use
 			res.images = res.images or {}
 			if not isElement(res.images[e]) then
 				local full = resolve(env, e)
@@ -1176,7 +1176,7 @@ function Sim.newEnvironment(res)
 	function w.dxGetPixelsFormat(p) return select(3, imageSize(p)) or false end
 	function w.dxConvertPixels(p) return p end
 	function w.dxGetPixelColor(p, x, y) local tw, th = imageSize(p) if not tw or x < 0 or y < 0 or x >= tw or y >= th then return false end local o = (math.floor(y) * tw + math.floor(x)) * 4 local b, g, r, a = (Sim.edits and Sim.edits[p] and Sim.edits[p][o + 1] or p:sub(o + 1, o + 4)):byte(1, 4) return r, g, b, a end
-	function w.dxSetPixelColor(p, x, y, r, g, b, a)		-- 真机直接改动字符串的内存，这里记下来，用到时再换上
+	function w.dxSetPixelColor(p, x, y, r, g, b, a)		-- The real client modifies string memory in place; record it here and swap it in when used
 		local tw, th = imageSize(p)
 		if not tw or x < 0 or y < 0 or x >= tw or y >= th then return false end
 		Sim.edits = Sim.edits or {}
@@ -1213,7 +1213,7 @@ function Sim.newEnvironment(res)
 	function w.canBrowserNavigateBack() return false end
 	w.canBrowserNavigateForward = w.canBrowserNavigateBack
 	function w.getBrowserVolume(e) return info[e].volume or 1 end
-	-- 发给网页的输入都记下来，场景里可以看
+	-- All input sent to the web page is recorded; scenes can inspect it
 	Sim.pageInput = Sim.pageInput or {}
 	for _, n in ipairs({"injectBrowserMouseMove", "injectBrowserMouseDown", "injectBrowserMouseUp", "injectBrowserMouseWheel", "setBrowserRenderingPaused"}) do
 		w[n] = function(e, ...) table.insert(Sim.pageInput, n:gsub("Browser", ""):gsub("inject", "") .. " " .. table.concat({tostring((...)), tostring((select(2, ...)))}, " ")) return true end
@@ -1227,7 +1227,7 @@ function Sim.newEnvironment(res)
 	function w.getRemoteRequests() return {} end
 	function w.abortRemoteRequest() return true end
 
-	--==== dx 绘制 ====
+	--==== dx drawing ====
 	function w.dxSetRenderTarget(e, clear)
 		if not e then target = nil return true end
 		if not isOf(e, "render-target-texture") then target = nil return bad(env, "dxSetRenderTarget", "Expected render-target at argument 1, got " .. (info[e] and info[e].type or type(e))) end
@@ -1265,7 +1265,7 @@ function Sim.newEnvironment(res)
 		return true
 	end
 	function w.dxDrawCircle(x, y, radius, from, to, color, center, segments, ratio, postGUI) op({kind = "circle", x = x, y = y, r = radius, from = from or 0, to = to or 360, color = color or 0xFFFFFFFF, center = center or color or 0xFFFFFFFF, segments = segments or 32, ratio = ratio or 1, post = postGUI}) return true end
-	-- 和 MTA 一样，顶点要一张表一个：{x, y[, 颜色]}，带材质时后面还有 u, v；个数要合乎图元类型
+	-- Like MTA, vertices must be one table each: {x, y[, color]}; with a material, u and v follow; the count must be valid for the primitive type
 	local function vertices(name, kind, size, ...)
 		local list, n = {...}, 0
 		for i = 1, select("#", ...) do
@@ -1281,7 +1281,7 @@ function Sim.newEnvironment(res)
 	end
 	function w.dxDrawPrimitive(kind, postGUI, ...) if not vertices("dxDrawPrimitive", kind, 3, ...) then return false end op({kind = "primitive", type = kind, vertices = copy({...}), post = postGUI}) return true end
 	function w.dxDrawMaterialPrimitive(kind, m, postGUI, ...) m = material(m, "dxDrawMaterialPrimitive") if not m or not vertices("dxDrawMaterialPrimitive", kind, 5, ...) then return false end op({kind = "primitive", type = kind, material = snapshot(m), vertices = copy({...}), post = postGUI}) return true end
-	-- 贴在世界里的矩形：照 CMaterialLine3DBatcher 算出四个角，切成小格投影到屏幕上（格子小，透视的误差就看不出来）
+	-- Rectangles placed in the world: compute the four corners like CMaterialLine3DBatcher, split into small cells and project to the screen (small cells make perspective error invisible)
 	function w.dxDrawMaterialLine3D(x1, y1, z1, x2, y2, z2, m, width, color, ...)
 		local args = {...}
 		local flip = type(args[1]) == "boolean" and table.remove(args, 1)
@@ -1325,7 +1325,7 @@ function Sim.newEnvironment(res)
 	function w.dxGetTextWidth(text, scale, font, coded)
 		if text == nil then return bad(env, "dxGetTextWidth", "Expected string at argument 1, got nil") end
 		if type(font) == "boolean" then font, coded = nil, font end
-		-- 系统不算行尾的空白（零宽字符也算空白），MTA 只把最后连着的空格补回来
+		-- The system does not count trailing whitespace at line end (zero-width characters count as whitespace too); MTA only adds back the trailing consecutive spaces
 		local f, s = fontOf(font, "dxGetTextWidth"), strip(tostring(text), coded)
 		local body = #s
 		while true do
@@ -1359,8 +1359,8 @@ function Sim.newEnvironment(res)
 		local f = fontOf(font, "dxDrawText")
 		text = tostring(text)
 		if text == "" then return true end
-		-- 逐行排好再记下来。和 CGraphics::DrawStringQueued 一样：坐标先除以缩放，矩形取整，居中也是整数除法；
-		-- 小数部分只在 subPixel 时留着。带颜色码的走另一条路，用小数算
+		-- Lay out line by line and record. Same as CGraphics::DrawStringQueued: divide coordinates by scale first, round the rectangle, and centering also uses integer division;
+		-- fractions are kept only when subPixel; color-coded text takes another path and uses fractions
 		local floor = math.floor
 		local runs, lineList = {}, breakLines(f, text, wordBreak and (right - left) / scaleX or nil)
 		local x1, y1, x2, y2 = left / scaleX, top / scaleY, right / scaleX, bottom / scaleY
@@ -1399,7 +1399,7 @@ function Sim.newEnvironment(res)
 end
 
 --------------------------------------------------------------------------------
--- JSON、缓动、base64
+-- JSON, easing, base64
 --------------------------------------------------------------------------------
 function Sim.toJSON(v)
 	local function write(x)
@@ -1492,9 +1492,9 @@ function Sim.unbase64(s)
 end
 
 --------------------------------------------------------------------------------
--- 载入资源
+-- Load a resource
 --------------------------------------------------------------------------------
-function Sim.load(name, path, options)		-- options：{scripts = 代替 meta.xml 的脚本清单, exports = {…}, skip = {[脚本] = true}}
+function Sim.load(name, path, options)		-- options: {scripts = replace meta.xml's script list, exports = {...}, skip = {[script] = true}}
 	options = options or {}
 	local res = {name = name, path = path, exports = {}}
 	res.handle = make("resource", "resource")
@@ -1543,16 +1543,16 @@ function Sim.stop(name)
 	for _, t in ipairs(timers) do if info[t].env == res.env then info[t].dead = true end end
 	Sim.resources[name] = nil
 end
-function Sim.run(env, code, name)		-- 在某个资源里执行一段代码
+function Sim.run(env, code, name)		-- Execute some code inside a resource
 	local f = type(code) == "function" and code or assert(loadstring(code, name or "=scenario"))
 	setfenv(f, env)
 	return protected(env, f)
 end
 
 --------------------------------------------------------------------------------
--- 帧和输入
+-- Frames and input
 --------------------------------------------------------------------------------
-function Sim.step(count, ms)		-- 往后走几帧。只留最后一帧的屏幕绘制，但画布上的全部保留
+function Sim.step(count, ms)		-- Advance some frames. Only the last frame's screen drawing is kept, but everything on canvases is kept
 	for _ = 1, count or 1 do
 		ms = ms or 16
 		Sim.now = Sim.now + ms
@@ -1573,7 +1573,7 @@ function Sim.step(count, ms)		-- 往后走几帧。只留最后一帧的屏幕�
 		for i = 1, #timers do if not info[timers[i]].dead then n = n + 1 timers[n] = timers[i] end end
 		for i = #timers, n + 1, -1 do timers[i] = nil end
 		target, blend = nil, "blend"
-		if #Sim.ops > 30000 then		-- 跑很久时去掉已经没用的绘制，不占内存
+		if #Sim.ops > 30000 then		-- Drop drawings that are no longer used when running long, to save memory
 			Sim.keepFrames = Sim.keepFrames or {}
 			local frame = 0
 			for _, o in ipairs(Sim.ops) do if o.kind == "frame" then frame = o.id end o.frame = frame end
@@ -1604,13 +1604,13 @@ function Sim.move(x, y)
 	Sim.cursor.x, Sim.cursor.y = x, y
 	trigger("onClientCursorMove", root, x / Sim.width, y / Sim.height, x, y, 0, 0, 0)
 end
-function Sim.isTyping()		-- 键盘是不是给了 GUI 的输入框（guiGetInputEnabled）
+function Sim.isTyping()		-- Whether the keyboard is given to a GUI input field (guiGetInputEnabled)
 	if Sim.inputEnabled or Sim.inputMode == "no_binds" then return true end
 	local i = Sim.inputMode == "no_binds_when_editing" and Sim.focused and info[Sim.focused]
 	return i and not i.dead and (i.type == "gui-edit" or i.type == "gui-memo") and not i.readOnly or false
 end
--- 和 CKeyBinds::ProcessKeyStroke 一样：先看是不是在打字，再触发 onClientKey，最后才看绑定。
--- 绑在“松开”上的，要按下时就已经绑好才会触发。执行了的命令记在 Sim.executed
+-- Same as CKeyBinds::ProcessKeyStroke: first check whether typing, then fire onClientKey, and only then check binds.
+-- A bind on "release" only triggers if it was already bound when the key went down. Executed commands are recorded in Sim.executed
 function Sim.key(key, isDown)
 	local toGUI = Sim.isTyping()
 	Sim.keys = Sim.keys or {}
@@ -1647,11 +1647,11 @@ function Sim.drag(x1, y1, x2, y2, steps)
 	Sim.mouse("left", "down")
 	Sim.step(1)
 	for i = 1, steps or 5 do
-		-- 真实的光标只会停在整数像素上
+		-- The real cursor only stops on integer pixels
 		Sim.move(math.floor(x1 + (x2 - x1) * i / (steps or 5) + 0.5), math.floor(y1 + (y2 - y1) * i / (steps or 5) + 0.5))
 		Sim.step(1)
 	end
-	Sim.step(1)		-- 松手前停一下
+	Sim.step(1)		-- Pause before releasing
 	Sim.mouse("left", "up")
 	Sim.step(1)
 end
@@ -1663,9 +1663,9 @@ function Sim.wheel(isUp, times)
 end
 
 --[[
-CEGUI 输入框的行为，照 MTA 源码写：
-  · 先换文字（触发 onClientGUIChanged），再移动光标，所以在事件里读到的光标是旧的
-  · 选区和光标是分开的两样，设光标不会取消选区
+CEGUI input field behavior, written following the MTA source:
+  · text is replaced first (triggering onClientGUIChanged), then the caret moves, so the caret read inside the event is the old one
+  · selection and caret are separate; setting the caret does not clear the selection
 ]]
 local function edit(e, i, text)
 	if i.dead or i.readOnly or i.type ~= "gui-edit" and i.type ~= "gui-memo" then return false end
@@ -1677,7 +1677,7 @@ local function edit(e, i, text)
 	if count > 0 then i.caret = from end
 	i.text, i.selection, i.selectionLength = before .. text .. after, 0, 0
 	trigger("onClientGUIChanged", e, e)
-	i.caret = math.min(from + added, #(decode(i.text)))		-- 事件里文字可能又被改短
+	i.caret = math.min(from + added, #(decode(i.text)))		-- Text may have been shortened again inside the event
 	return true
 end
 local function target()
@@ -1714,7 +1714,7 @@ local function guiKey(key)
 		if i.type == "gui-memo" then edit(e, i, "\n") else trigger("onClientGUIAccepted", e, e) end
 	end
 end
-function Sim.type(text)		-- 键盘打字，一个字一个字来
+function Sim.type(text)		-- Keyboard typing, one character at a time
 	for _, cp in ipairs((decode(text))) do
 		local c = encode(cp)
 		Sim.key(#c == 1 and c:lower() or "a", true)
@@ -1724,8 +1724,8 @@ function Sim.type(text)		-- 键盘打字，一个字一个字来
 		Sim.step(1)
 	end
 end
--- 输入法组字：每一步先发退格把上一步的拼写删掉再写新的，确认时也是这样。这期间没有 onClientKey。
--- step 是每一步之间过几帧，0 表示挤在同一帧里
+-- IME composition: each step first sends backspaces to delete the previous step's spelling, then writes the new one; confirmation does the same. During this, there is no onClientKey.
+-- step is how many frames pass between steps; 0 means squeezed into the same frame
 function Sim.compose(steps, final, step)
 	local typed = 0
 	local function replace(text)
@@ -1748,7 +1748,7 @@ function Sim.compose(steps, final, step)
 	replace(final)
 	typed = 0
 end
--- 按一下键盘。前面可以带 "ctrl+"、"shift+"。onClientKey 先触发，输入框一定还会处理，取消事件也拦不住
+-- Press a key. It can be prefixed with "ctrl+", "shift+". onClientKey fires first, the input field always handles it too, and cancelling the event cannot stop that
 function Sim.press(keys)
 	local held = {}
 	for name in keys:gmatch("(%a+)%+") do held[#held + 1] = "l" .. name end
@@ -1761,7 +1761,7 @@ function Sim.press(keys)
 	for _, k in ipairs(held) do Sim.key(k, false) end
 	Sim.step(1)
 end
--- 按住 ms 毫秒：onClientKey 只有第一下，之后系统每 33 毫秒重发一次，只有 GUI 输入框收得到
+-- Hold for ms milliseconds: onClientKey only fires the first time; after that the system repeats every 33 milliseconds, and only GUI input fields receive it
 function Sim.hold(keys, ms)
 	local held = {}
 	for name in keys:gmatch("(%a+)%+") do held[#held + 1] = "l" .. name end

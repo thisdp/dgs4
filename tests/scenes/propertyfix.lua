@@ -1,4 +1,4 @@
--- 属性修正回归：进度条 progressReverse、relative 可写、默认值（PixelInt/对齐/textOffset/label 旋转/memo colorCoded/阴影）
+-- Property fix regressions: progress bar progressReverse, writable relative, defaults (PixelInt/alignment/textOffset/label rotation/memo colorCoded/shadow)
 showCursor(true)
 
 local label = dgsCreateLabel(100, 60, 240, 80, "Rotate", false)
@@ -10,24 +10,24 @@ local image = dgsCreateImage(380, 150, 100, 60, nil, false)
 local pb = dgsCreateProgressBar(380, 230, 200, 30, false)
 Sim.step(2)
 
--- 默认值
+-- Defaults
 for _, item in ipairs({ { "label", label }, { "button", button }, { "memo", memo }, { "radio", radio }, { "selector", selector }, { "image", image } }) do
     local n, el = item[1], item[2]
     for _, k in ipairs({ "PixelInt", "positionAlignment", "contentPositionAlignment", "textOffset", "colorCoded", "shadow" }) do
         note(n .. "." .. k, dgsGetProperty(el, k))
     end
 end
--- rotation/rotationCenter：DGS3 只有 label/image/3D 元素有这个数据键
+-- rotation/rotationCenter: in DGS3 only label/image/3D elements have this data key
 note("label.rotation", dgsGetProperty(label, "rotation"))
 note("label.rotationCenter", dgsGetProperty(label, "rotationCenter"))
 note("image.rotation", dgsGetProperty(image, "rotation"))
 note("image.rotationCenter", dgsGetProperty(image, "rotationCenter"))
 
--- label 旋转
+-- label rotation
 dgsSetProperty(label, "rotation", 30)
 Sim.step(3) shot("labelrotation")
 
--- relative 写回
+-- Writing back relative
 local rel = dgsCreateLabel(100, 320, 160, 40, "R", false)
 Sim.step(1)
 local function relstate(tag)

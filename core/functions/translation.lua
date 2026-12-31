@@ -1,58 +1,58 @@
 --[[
 ================================================================================
-DGS4 多语言系统（翻译系统）
+DGS4 multi-language system (translation system)
 ================================================================================
 
-移植自老版 functions.lua 的 "Multi Language Support" 段（979-1261 行），
-能力保持不变：
-  · 翻译表管理（设置/删除/查询，设置后热更新触发 onDgsTranslationTableChange）
-  · 元素绑定（dgsAttachToTranslation / dgsDetachFromTranslation）
-  · 资源级默认翻译表（dgsSetAttachTranslation）
-  · 条件翻译（loadstring 编译条件表达式，命中则取对应分支）
-  · %rep% 占位符（把 textTable[2..] 依次替换进翻译结果）
-  · $variable 变量替换（把 textTable 的字符串键替换进结果）
-  · 字体翻译（dgsGetTranslationFont，带 fontBuiltIn 白名单）
-  · 动态属性监听（翻译里引用 $property，值随属性实时变化）
+Ported from the "Multi Language Support" section of the old functions.lua (lines 979-1261),
+capabilities unchanged:
+  · translation table management (set/delete/query; setting triggers hot update onDgsTranslationTableChange)
+  · element binding (dgsAttachToTranslation / dgsDetachFromTranslation)
+  · resource-level default translation table (dgsSetAttachTranslation)
+  · conditional translation (loadstring compiles the condition expression; on match the corresponding branch is used)
+  · %rep% placeholders (textTable[2..] substituted into the result in order)
+  · $variable substitution (string keys of textTable substituted into the result)
+  · font translation (dgsGetTranslationFont, with the fontBuiltIn whitelist)
+  · dynamic property watching (translation references $property; the value follows the property in real time)
 
-与老版的架构差异（必须按新架构改，不能照抄）：
-  · 老版把元素状态存在全局 dgsElementData[ele] 表里；新架构禁止复活它，
-    所有元素状态统一走 instance.dt：
+Architecture differences from the old version (must change with the new architecture, not copy):
+  · the old version stored element state in the global dgsElementData[ele] table; the new architecture forbids reviving it,
+    all element state goes through instance.dt uniformly:
         dgsElementData[ele]._translang          → instance.dt._translang
         dgsElementData[ele]._translation_text   → instance.dt._translation_text
         dgsElementData[ele]._translation_font   → instance.dt._translation_font
         dgsElementData[ele].translationListener → instance.dt.translationListener
-  · 句柄解析用 dgsResolveInstanceStrict（属性语义，不上溯父链）。
-  · 老版的翻译入口在 dgsOnPropertyChange.default.text/font/caption 中央 hook；
-    新版入口改为 dgsTranslateSetText / dgsTranslateSetFont 两个 helper，
-    由各元素的 setText / setFont 调用（见 dgsButton.lua 的示范）。
-    热更新时 dgsOnTranslationUpdate.default 用 dgsSetProperty 重新触发，
-    这样只要元素声明了 text/font 的 schema（onSet 转 setter），
-    切语言就会自动重译，无需再写 per-type 回调。
+  · handle resolution uses dgsResolveInstanceStrict (property semantics, no walk up the parent chain).
+  · the old translation entry was a central hook in dgsOnPropertyChange.default.text/font/caption;
+    the new entry is two helpers, dgsTranslateSetText / dgsTranslateSetFont,
+    called by each element's setText / setFont (see the example in dgsButton.lua).
+    On hot update, dgsOnTranslationUpdate.default re-triggers via dgsSetProperty;
+    so as long as the element declares text/font schema (onSet forward to setter),
+    switching language retranslates automatically, with no per-type callback needed.
 
-翻译文本与分段文本的区分（新版独有，老版没有分段概念）：
-    文字可以是分段的 table：
+Distinguishing translated text from segmented text (new-only; the old version has no segment concept):
+    Text can be a segmented table:
         setText({{ text = "OK", color = green }})
-    它的第一个元素是 table。而翻译文本的第一个元素是翻译键（string）：
+    its first element is a table. A translated text's first element is a translation key (string):
         setText({ "health", health = 50 })
-    所以 dgsTranslateSetText 用 "data[1] 是不是 string" 来区分两者，
-    只有翻译文本才走翻译，分段文本原样放行。
+    So dgsTranslateSetText uses "is data[1] a string" to distinguish the two;
+    only translated text goes through translation; segmented text passes through unchanged.
 ================================================================================
 ]]
 
--- ==================== 全局数据结构 ====================
+-- ==================== Global data structures ====================
 
--- 翻译字典：name → { key → value }。
--- value 是 string（直接翻译）或 table（条件翻译，见 translationCore）。
+-- Translation dictionary: name → { key → value }.
+-- value is a string (direct translation) or a table (conditional translation, see translationCore).
 LanguageTranslation = {}
 
--- 绑定关系：翻译表名 → { instance, ... }。热更新时遍历刷新这些元素。
+-- Bindings: translation table name → { instance, ... }. Hot updates iterate and refresh these elements.
 LanguageTranslationAttach = {}
 
--- 资源级默认翻译表：resource → 翻译表名。
--- dgsSetAttachTranslation(name) 设置；dgsTranslate 用 sourceResource 定位资源。
+-- Resource-level default translation table: resource → translation table name.
+-- Set by dgsSetAttachTranslation(name); dgsTranslate uses sourceResource to locate the resource.
 resourceTranslation = {}
 
--- 内置字体白名单（dgsGetTranslationFont 校验翻译出的字体名）。
+-- Built-in font whitelist (dgsGetTranslationFont validates the translated font name).
 fontBuiltIn = {
     ["default"] = true,
     ["default-bold"] = true,
@@ -65,13 +65,13 @@ fontBuiltIn = {
     ["beckett"] = true,
 }
 
--- 条件翻译的编译缓存 + 条件表达式环境（setfenv 后的全局查找走这里）。
+-- Compilation cache for conditional translation + environment for condition expressions (global lookups after setfenv go here).
 local cTranslationBuffer = {}
 local cTranslationEnvMeta = {
     __index = {
         table = table,
         string = string,
-        -- 条件表达式里可用的 find(tbl, value) 助手
+        -- find(tbl, value) helper available in condition expressions
         find = function(tableToFind, value)
             for i = 1, #tableToFind do
                 if tableToFind[i] == value then return i end
@@ -81,8 +81,8 @@ local cTranslationEnvMeta = {
     }
 }
 
--- 每类型翻译刷新回调。default 覆盖绝大多数元素；特殊类型（memo 多行、
--- window 的 caption）可注册专属函数。签名 (instance, key, value)。
+-- Per-type translation refresh callback. default covers most elements; special types (multi-line memo,
+-- window caption) can register their own function. Signature (instance, key, value).
 dgsOnTranslationUpdate = {
     default = function(instance, key, value)
         local dt = instance.dt
@@ -96,7 +96,7 @@ dgsOnTranslationUpdate = {
                     text[propName] = dgsGetProperty(instance, propName) or ""
                 end
             end
-            -- 重新触发 text 属性 → 元素的 setText → dgsTranslateSetText 重译
+            -- Re-trigger the text property → element's setText → dgsTranslateSetText retranslates
             dgsSetProperty(instance, "text", text)
         end
 
@@ -107,20 +107,20 @@ dgsOnTranslationUpdate = {
     end,
 }
 
--- ==================== 翻译核心（内部） ====================
+-- ==================== Translation core (internal) ====================
 
 --[[
-textTable 的约定（老版沿用）：
-  textTable[1]           → 翻译键，去 LanguageTranslation[translation] 里查
-  textTable[2..]         → %rep% 占位参数，依次替换进结果里的 %%rep%%
-  textTable 的字符串键   → $variable 变量，替换结果里的 $name
+textTable conventions (kept from the old version):
+  textTable[1]           → translation key, looked up in LanguageTranslation[translation]
+  textTable[2..]         → %rep% placeholder arguments, substituted into %%rep%% in the result in order
+  string keys of textTable → $variable variables, substituted for $name in the result
 
-条件翻译：字典值 value 是 table 时，其奇数项是条件表达式（loadstring 编译），
-偶数项是对应的译文，最后一项是默认译文。见老版注释：
+Conditional translation: when the dictionary value is a table, its odd items are condition expressions (compiled with loadstring),
+even items are the corresponding translations, and the last item is the default translation. See the old comment:
     TestText = {
         "health == 'Superman'", "You are a superman",
         "find({0}, health)",    "Your health is 0",
-        "Your health is $health",   -- 默认
+        "Your health is $health",   -- default
     }
 ]]
 local function translationCore(textTable, translation, nestedTranslate)
@@ -129,7 +129,7 @@ local function translationCore(textTable, translation, nestedTranslate)
     local result = value
 
     if type(value) == "table" then
-        -- 条件翻译：项数必须为奇数（条件/译文成对 + 1 个默认）
+        -- Conditional translation: item count must be odd (condition/translation pairs + 1 default)
         if #value % 2 == 0 then
             error("Bad conditional translation item count (should be odd, got even), maybe missing default translation")
         end
@@ -152,7 +152,7 @@ local function translationCore(textTable, translation, nestedTranslate)
         end
     end
 
-    -- %rep% 占位符：把 textTable[2..] 依次替换进结果
+    -- %rep% placeholder: substitute textTable[2..] into the result in order
     local count = 2
     while true do
         local textArg = textTable[count]
@@ -166,7 +166,7 @@ local function translationCore(textTable, translation, nestedTranslate)
         result = replaced
     end
 
-    -- $variable 替换：textTable 的字符串键
+    -- $variable substitution: string keys of textTable
     for k, v in pairs(textTable) do
         if type(k) == "string" then
             result = result:gsub("$" .. k, tostring(v))
@@ -176,7 +176,7 @@ local function translationCore(textTable, translation, nestedTranslate)
     return result:gsub("%%rep%%", "")
 end
 
--- ==================== 公共 API ====================
+-- ==================== Public API ====================
 
 function dgsTranslationTableExists(name)
     if type(name) ~= "string" then return false end
@@ -193,7 +193,7 @@ function dgsSetTranslationTable(name, tab)
         dgsApplyLanguageChange(name, LanguageTranslation[name], LanguageTranslationAttach[name])
         dgsTriggerEvent("onDgsTranslationTableChange", resourceRoot, name)
     elseif dgsTranslationTableExists(name) then
-        -- 删除翻译表：先解绑所有附着的元素，再清空
+        -- Delete a translation table: first detach all attached elements, then clear
         LanguageTranslation[name] = false
         for _, instance in ipairs(LanguageTranslationAttach[name]) do
             instance.dt._translang = nil
@@ -208,8 +208,8 @@ function dgsAttachToTranslation(handle, name)
     local instance = dgsResolveInstanceStrict(handle)
     if not instance then return false end
 
-    -- 先从旧翻译表的附着列表里移除（老版这里有个 bug：用新表名去旧表里找，
-    -- 永远找不到导致泄漏，这里修正为在旧表里找）
+    -- First remove from the old table's attachment list (the old version had a bug here: it used the new name to look in the old table,
+    -- never found it and leaked; fixed here to look in the old table)
     local lastTrans = instance.dt._translang
     if lastTrans and LanguageTranslationAttach[lastTrans] then
         local id = table.find(LanguageTranslationAttach[lastTrans], instance)
@@ -222,7 +222,7 @@ function dgsAttachToTranslation(handle, name)
             LanguageTranslationAttach[name] = LanguageTranslationAttach[name] or {}
             table.insert(LanguageTranslationAttach[name], instance)
         end
-        -- 已绑定的元素立即用新语言重译一次
+        -- Elements already bound immediately retranslate once with the new language
         local text = instance.dt._translation_text
         if text then
             dgsSetProperty(instance, "text", text)
@@ -235,8 +235,8 @@ function dgsAttachToTranslation(handle, name)
     return true
 end
 
--- 元素创建时用：创建它的资源当时设了资源级翻译表，就绑到那张表（DGS3 的做法）。
--- 之后资源再换表不影响已经建好的元素；没设表的资源只是一次查询，不建绑定表。
+-- Used when an element is created: if the creating resource had a resource-level translation table at that time, bind to it (DGS3 behavior).
+-- Changing the resource table afterward does not affect already-created elements; a resource with no table is just a lookup and creates no binding table.
 function dgsAttachToResourceTranslation(instance)
     local name = resourceTranslation[instance.dt.ownerResource or sourceResource or resource]
     if name then dgsAttachToTranslation(instance, name) end
@@ -273,7 +273,7 @@ function dgsGetTranslationValue(name, key)
     return false
 end
 
--- 纯翻译：不依赖元素，用显式翻译表名或资源级默认翻译表。
+-- Pure translation: does not depend on an element, using an explicit translation table name or the resource-level default table.
 function dgsTranslateText(textTable, translationTableName)
     if type(textTable) ~= "table" or type(textTable[1]) ~= "string" then
         return textTable
@@ -284,7 +284,7 @@ function dgsTranslateText(textTable, translationTableName)
     end)
 end
 
--- 带元素上下文的翻译：优先用元素绑定的翻译表，支持动态属性监听。
+-- Translation with element context: prefers the element's bound translation table and supports dynamic property watching.
 function dgsTranslate(handle, textTable, sourceResource, skipPropertyListener)
     local instance = dgsResolveInstanceStrict(handle)
     if not instance then return false end
@@ -298,7 +298,7 @@ function dgsTranslate(handle, textTable, sourceResource, skipPropertyListener)
         return dgsTranslate(instance, nested, sourceResource, true)
     end)
 
-    -- 动态属性监听：翻译里引用 $property，值从元素属性实时读取
+    -- Dynamic property watching: translation references $property; the value is read from the element property in real time
     if not skipPropertyListener and dt.translationListener then
         for property in pairs(dt.translationListener) do
             local propertyValue = dgsGetProperty(instance, property)
@@ -312,7 +312,7 @@ function dgsTranslate(handle, textTable, sourceResource, skipPropertyListener)
     return result
 end
 
--- 字体翻译：fontTable[1] 是字体键，翻译结果是 dx-font（自定义字体）或内置字体名。
+-- Font translation: fontTable[1] is the font key; the result is a dx-font (custom font) or built-in font name.
 function dgsGetTranslationFont(handle, fontTable, sourceResource)
     local instance = dgsResolveInstanceStrict(handle)
     if not instance then return false end
@@ -332,7 +332,7 @@ function dgsGetTranslationFont(handle, fontTable, sourceResource)
     return false
 end
 
--- 动态属性监听：把 property 加入监听集合，翻译时 $property 会取元素当前属性值。
+-- Dynamic property watching: add property to the watch set; during translation $property takes the element's current property value.
 function dgsTranslationAddPropertyListener(handle, property)
     local instance = dgsResolveInstanceStrict(handle)
     if not instance then return false end
@@ -351,7 +351,7 @@ function dgsTranslationRemovePropertyListener(handle, property)
     return true
 end
 
--- 内部：翻译表热更新，遍历附着元素逐类型刷新。
+-- Internal: translation table hot update, iterate attached elements and refresh per type.
 function dgsApplyLanguageChange(name, translation, attach)
     for i = 1, #attach do
         local instance = attach[i]
@@ -363,10 +363,10 @@ function dgsApplyLanguageChange(name, translation, attach)
     end
 end
 
--- ==================== 翻译入口 helper（元素 setText / setFont 调用） ====================
+-- ==================== Translation entry helpers (called by element setText / setFont) ====================
 
--- text 属性翻译入口。返回翻译后的 string（或原样放行的值），并维护 dt._translation_text。
--- 只翻译"翻译文本"（data[1] 是 string）；"分段文本"（data[1] 是 table）原样放行。
+-- text property translation entry. Returns the translated string (or the value passed through), and maintains dt._translation_text.
+-- Only translates "translated text" (data[1] is a string); "segmented text" (data[1] is a table) passes through unchanged.
 function dgsTranslateSetText(instance, data)
     if type(data) == "table" and type(data[1]) == "string" then
         instance.dt._translation_text = data
@@ -376,7 +376,7 @@ function dgsTranslateSetText(instance, data)
     return data
 end
 
--- font 属性翻译入口。返回翻译后的 font（或原样放行），并维护 dt._translation_font。
+-- font property translation entry. Returns the translated font (or passes it through), and maintains dt._translation_font.
 function dgsTranslateSetFont(instance, data)
     if type(data) == "table" then
         instance.dt._translation_font = data

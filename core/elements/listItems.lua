@@ -1,18 +1,18 @@
 --[[
 ================================================================================
-DGS4 列表共用的部分
+DGS4 shared list parts
 ================================================================================
 
-表格、下拉框、选项切换都有"一条一条带颜色、字体、图片的文字"，公用的放在这里：
+Tables, combo boxes and selectors all have "rows of text with color, font and images"; the shared part lives here:
 
-  dgsListItems.SORTS            排序方法
-  dgsListItems.sort(…)          排序，一样大的保持原来的先后
-  dgsListItems.drawText(…)      画一格文字，只露出一半时自己裁剪，不需要画布
-  dgsListItems.addTo(类)        单列的列表用的方法：addItem、setItemText、setItemColor……
+  dgsListItems.SORTS            sort methods
+  dgsListItems.sort(…)          sort; equal items keep their original order
+  dgsListItems.drawText(…)      draw one cell of text, clipping itself when only half-visible, no canvas needed
+  dgsListItems.addTo(class)     methods for single-column lists: addItem, setItemText, setItemColor...
 
-单列列表的数据放在 dt.items：
-  { text, source = 翻译用的原文, color, coded, scaleX, scaleY, font, fontSource, image, align, bgColor, bgImage, data, keyed }
-颜色、字体没单独设过就跟着整个列表的设置走。
+Single-column list data lives in dt.items:
+  { text, source = original text for translation, color, coded, scaleX, scaleY, font, fontSource, image, align, bgColor, bgImage, data, keyed }
+Colors and fonts not set individually follow the list's settings.
 ]]
 
 local floor, max, min = math.floor, math.max, math.min
@@ -24,11 +24,11 @@ local COLOR_CODE = "#%x%x%x%x%x%x"
 
 dgsListItems = {}
 
--- ==================== 排序 ====================
+-- ==================== Sorting ====================
 
 --[[
-每种排序：key 把文字换成比较用的值，less(a, b) 只在两个值不同时调用。
-名字里 Upper 是从小到大，Lower 是从大到小；NumFirst / StrFirst 决定数字和文字混在一起时谁在前面。
+Each sort: key converts text to the value used for comparison; less(a, b) is called only when the two values differ.
+In names, Upper means ascending and Lower descending; NumFirst / StrFirst decides whether numbers or text come first when mixed.
 ]]
 local function plain(a, b) return a < b end
 local function reversed(a, b) return a > b end
@@ -54,8 +54,8 @@ local SORTS = {
 SORTS.numGreaterUpper, SORTS.numGreaterLower = SORTS.numGreaterUpperNumFirst, SORTS.numGreaterLowerNumFirst
 dgsListItems.SORTS = SORTS
 
--- 按名字、函数或一段 Lua 代码设置排序方法：存成 dt.sortName（SORTS 里的）或 dt.sortCustom。
--- 自己写的函数里能用 self（元素）和 dgsElementData[self].sortColumn，和旧版一样
+-- Set the sort method by name, function, or a piece of Lua code: stored as dt.sortName (from SORTS) or dt.sortCustom.
+-- In your own function you can use self (the element) and dgsElementData[self].sortColumn, like the old version
 function dgsListItems.setSortMethod(self, method, caller)
     local dt = self.dt
     dt.sortName, dt.sortCustom = nil, nil
@@ -75,8 +75,8 @@ function dgsListItems.setSortMethod(self, method, caller)
     end
 end
 
--- 给 rows 排序。textOf(行) 是比较用的文字；自己写的函数收到的是 rawOf(行)，旧版的结构。
--- 返回 { [原来第几行] = 现在第几行 }，没有排序方法就返回 nil
+-- Sort rows. textOf(row) is the text used for comparison; custom functions receive rawOf(row), the old structure.
+-- Returns { [original row] = current row }, nil if no sort method
 function dgsListItems.sort(self, rows, textOf, rawOf)
     local method, custom = SORTS[self.dt.sortName], self.dt.sortCustom
     if not method and not custom then return nil end
@@ -108,9 +108,9 @@ function dgsListItems.sort(self, rows, textOf, rawOf)
     return now
 end
 
--- ==================== 小工具 ====================
+-- ==================== Small utilities ====================
 
--- 富文本取回纯文字
+-- Plain text from rich text
 function dgsListItems.plainText(text)
     if type(text) ~= "table" then return text end
     return (dgsParseRichText(text))
@@ -120,9 +120,10 @@ function dgsListItems.outOfRange(what, value, count)
     error("[DGS] " .. what .. " " .. tostring(value) .. " is out of range (1~" .. count .. ")", 4)
 end
 
--- 三态的颜色参数：一个颜色、{ 平常, 悬停, 选中 }，或 r, g, b, a
+-- Tristate color argument: one color, { normal, hover, selected }, or r, g, b, a
 function dgsListItems.colorArguments(a, b, c, d)
     if b and c then a = tocolor(a, b, c, d or 255) end
+    a = dgsReadColor(a)
     if type(a) == "table" then return { a[1], a[2] or a[1], a[3] or a[1] } end
     return a and { a, a, a } or nil
 end
@@ -135,7 +136,7 @@ function dgsListItems.splitColors(colors, whole)
     return r1, g1, b1, a1, r2, g2, b2, a2, fromcolor(c)
 end
 
--- 显示的文字，和翻译用的原文（没有就是 nil）。{ { text = … }, { image = … } } 这样的富文本原样留着
+-- Displayed text and the original text for translation (nil if none). Rich text like { { text = … }, { image = … } } is kept as is
 function dgsListItems.readText(self, value)
     if type(value) == "string" then return value end
     if value == nil or value == false then return "" end
@@ -146,14 +147,14 @@ function dgsListItems.readText(self, value)
     return tostring(value)
 end
 
--- setItemImage(…, 图片, 颜色, x, y, 宽, 高, 是否比例)：没写的沿用原来的
+-- setItemImage(…, image, color, x, y, width, height, relative): omitted values keep the previous ones
 function dgsListItems.mergeImage(old, image, color, x, y, w, h, relative, width, height)
     old = old or {}
     return { image or old[1], color or old[2] or 0xFFFFFFFF, x or old[3] or 0, y or old[4] or 0,
         w or old[5] or relative and 1 or width, h or old[6] or relative and 1 or height, relative or false }
 end
 
--- 旧版 itemData 里一条的结构，自己写的排序函数和 dgsGetProperty(…, "itemData") 用
+-- Old itemData row structure, used by custom sort functions and dgsGetProperty(…, "itemData")
 function dgsListItems.asLegacy(self, item)
     local dt = self.dt
     local size, coded = dt.itemTextSize, item.coded
@@ -163,7 +164,7 @@ function dgsListItems.asLegacy(self, item)
         [-7] = item.data, [-8] = item.keyed }
 end
 
--- 在 (x, y) 这一格里画 mergeImage 那种图片，只画 L、T、R、B 以内的
+-- Draw a mergeImage-style image in the (x, y) cell, clipped to L, T, R, B
 function dgsListItems.drawImage(image, x, y, w, h, L, T, R, B, alpha, postGUI)
     if not image or not image[1] then return end
     local kx, ky = image[7] and w or 1, image[7] and h or 1
@@ -172,16 +173,16 @@ function dgsListItems.drawImage(image, x, y, w, h, L, T, R, B, alpha, postGUI)
 end
 
 --[[
-在 (x1, y1)~(x2, y2) 里画一格文字。dt.clip 时不越出这一格；o.L、T、R、B 是整个列表看得见的范围，不管怎样都不越出。
-o：{ color, alpha, postGUI, font, sx, sy, align, valign（默认竖着居中）, coded, wordBreak, multiline（几行一起居中）, shadow, L, T, R, B, parsed }
-整格都看得见的单行纯文字一次 dxDrawText；其它的（露出一半、带颜色码、富文本、折行）交给 textLayout.lua，它能按坐标裁剪。
+Draw one cell of text inside (x1, y1)~(x2, y2). With dt.clip it stays within the cell; o.L, T, R, B are the whole list's visible bounds and are never exceeded.
+o: { color, alpha, postGUI, font, sx, sy, align, valign (vertical center by default), coded, wordBreak, multiline (center several lines together), shadow, L, T, R, B, parsed }
+Single-line plain text that is fully visible is one dxDrawText; everything else (half-visible, color-coded, rich text, wrapped) goes to textLayout.lua, which can clip by coordinates.
 ]]
 function dgsListItems.drawText(dt, text, x1, y1, x2, y2, o)
     local rich = type(text) == "table"
     local coded = not rich and o.coded and find(text, COLOR_CODE)
-    local part = o.valign == "top" and 0 or o.valign == "bottom" and 1 or 0.5      -- 多出来的高度有多少放在上面
+    local part = o.valign == "top" and 0 or o.valign == "bottom" and 1 or 0.5      -- How much of the extra height goes on top
     if not rich and not coded and not o.wordBreak and x1 >= o.L and x2 <= o.R and y1 >= o.T and y2 <= o.B then
-        -- 竖直位置自己算，不用 "center"：两种画法取整要一样，否则行滚到边上时文字会跳一个像素
+        -- Compute vertical position ourselves, not "center": both drawing paths must round the same, otherwise text jumps a pixel when a row scrolls to the edge
         local lines = 1
         if o.multiline and find(text, "\n", 1, true) then lines = select(2, string.gsub(text, "\n", "")) + 1 end
         local spare = y2 - y1 - dgsFontHeight(o.font, o.sy) * lines
@@ -196,7 +197,7 @@ function dgsListItems.drawText(dt, text, x1, y1, x2, y2, o)
             return
         end
     end
-    -- 排好的段落留着，下次画还用；这一次没用到的画完就扔
+    -- Keep laid-out paragraphs for the next draw; ones not used this time are dropped after drawing
     local p = o.parsed[text] or dt.parsed[text]
     coded = coded and true or false
     if not p or p.coded ~= coded then
@@ -228,16 +229,16 @@ function dgsListItems.drawText(dt, text, x1, y1, x2, y2, o)
     end
 end
 
--- ==================== 单列列表的方法 ====================
+-- ==================== Methods for single-column lists ====================
 
 --[[
-类里要有：
-  itemsChanged(结构有没有变)     重新布局或重画
-  getItemRoom()                 图片没写宽高时用多大
-选中的是 dt.select（-1 表示没有），一直跟着同一条走。
+The class must provide:
+  itemsChanged(structure changed?)     relayout or repaint
+  getItemRoom()                        how big to make an image with no width/height
+The selected item is dt.select (-1 means none) and follows the same item.
 ]]
 local METHODS = {
-    -- 第 i 条；错的编号直接报错
+    -- Item i; an invalid index raises an error
     checkItem = function(self, i)
         local items = self.dt.items
         i = tonumber(i)
@@ -277,13 +278,13 @@ local METHODS = {
         self:itemsChanged(true)
         return true
     end,
-    -- original 为 true 时返回翻译用的原文
+    -- When original is true, return the original text used for translation
     getItemText = function(self, i, original)
         local item = self:checkItem(i)
         return original and item.source or item.text
     end,
 
-    -- (i, 值) 存一个值；(i, 名字, 值) 按名字存
+    -- (i, value) stores a value; (i, name, value) stores by name
     setItemData = function(self, i, ...)
         local item = self:checkItem(i)
         if select("#", ...) < 2 then
@@ -351,7 +352,7 @@ local METHODS = {
         return true
     end,
 
-    -- 换了语言：重新翻译文字和字体
+    -- Language changed: retranslate text and fonts
     retranslateItems = function(self)
         for _, item in ipairs(self.dt.items) do
             if item.source then item.text = dgsTranslate(self, item.source) or item.text end
@@ -360,7 +361,7 @@ local METHODS = {
         self:itemsChanged(true)
     end,
 
-    -- 第 i 条画出来用的字体、大小、对齐
+    -- Font, size and alignment used to draw item i
     itemStyle = function(self, item, o)
         local dt = self.dt
         local size, align = dt.itemTextSize, item.align or dt.itemAlignment

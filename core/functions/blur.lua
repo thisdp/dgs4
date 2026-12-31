@@ -1,36 +1,36 @@
 --[[
 ================================================================================
-dgsBlurFilter — 可分离高斯模糊（shader + 共享临时 RT）
+dgsBlurFilter — separable Gaussian blur (shader + shared temporary RTs)
 ================================================================================
 
-用途：元素 box-shadow / 文本 shadow 的"可调模糊"。多次 dxDraw 偏移做不到模糊，
-必须先把内容画进 RT，再用 shader 做模糊。
+Use: adjustable blur for element box-shadow / text shadow. Multiple offset dxDraw calls cannot blur;
+content must first be drawn into an RT, then blurred with a shader.
 
-流程（调用方视角）：
+Flow (caller's view):
 
-    local sil = dgsBlurFilter.getSilhouette(w, h)   -- 共享临时 RT
+    local sil = dgsBlurFilter.getSilhouette(w, h)   -- shared temporary RT
     dxSetRenderTarget(sil, true)
-    ... 把要模糊的形状/文字用实色画进去 ...
+    ... draw the shapes/text to blur in a solid color ...
     dxSetRenderTarget()
 
-    local blurred = dgsBlurFilter.blur(sil, w, h, radius)   -- 内部横+纵两 pass
-    -- blurred 是另一张共享 RT；直接 dxDrawImage(blurred) 或合成到自己的缓存 RT
+    local blurred = dgsBlurFilter.blur(sil, w, h, radius)   -- internally two passes, horizontal + vertical
+    -- blurred is another shared RT; dxDrawImage(blurred) directly or composite into your own cache RT
 
-资源策略：
-  · shader 只创建一次；文件缺失/编译失败 → isAvailable() 返回 false，调用方降级
-  · 临时 RT 全局共享（最多 3 张：silhouette + 两个 ping-pong），按需 resize
-  · 不在每帧重建 RT —— 只有尺寸变化时重建
+Resource strategy:
+  · shader is created only once; missing file / compile failure → isAvailable() returns false, caller falls back
+  · temporary RTs are globally shared (at most 3: silhouette + two ping-pong), resized on demand
+  · RTs are not rebuilt every frame — only when the size changes
 
-注意：blur() 结束时会把渲染目标复位为屏幕（dxSetRenderTarget()），
-调用方如果正准备往自己的 RT 里合成，应在 blur() 之后再 beginRender。
+Note: blur() resets the render target to the screen when done (dxSetRenderTarget()),
+so a caller about to composite into its own RT should call beginRender after blur().
 ================================================================================
 ]]
 
 dgsBlurFilter = {
     enabled = true,
-    -- "mip"      降采样链 + 逐级放大（默认，无 shader，最便宜）
-    -- "gaussian" 两 pass 9-tap shader（质量更好，GPU 更贵）
-    -- "none"     不模糊（调用方自己降级）
+    -- "mip"      downsampling chain + upscaling level by level (default, no shader, cheapest)
+    -- "gaussian" two-pass 9-tap shader (better quality, more GPU cost)
+    -- "none"     no blur (caller falls back itself)
     mode = "mip",
 }
 
@@ -42,7 +42,7 @@ local scratch = {
     pong = { rt = nil, w = 0, h = 0 },
 }
 
--- 降采样链的每一级：0=原尺寸输出，1..3=逐级减半
+-- Each level of the downsampling chain: 0=original-size output, 1..3=halved each level
 local mipSlots = {}
 
 local MAX_DIM = 4096
@@ -79,7 +79,7 @@ function dgsBlurFilter.getShader()
 end
 
 --------------------------------------------------------------------------------
--- 共享临时 RT
+-- Shared temporary RT
 --------------------------------------------------------------------------------
 
 local function ensureScratch(slot, w, h)
@@ -101,25 +101,25 @@ local function ensureScratch(slot, w, h)
     return slot.rt
 end
 
--- 给调用方画"待模糊的剪影"用
+-- For callers to draw the "silhouette to blur"
 function dgsBlurFilter.getSilhouette(w, h)
     return ensureScratch(scratch.silhouette, w, h)
 end
 
 --[[
-两 pass 可分离模糊：source → (横向) ping → (纵向) pong。
-返回 pong（含模糊结果）；失败返回 nil。
+Two-pass separable blur: source → (horizontal) ping → (vertical) pong.
+Returns pong (with the blurred result); nil on failure.
 
-注意：调用前请确保当前渲染目标是屏幕（或调用方自己的 RT 之后会重新设置），
-函数结束时会复位到屏幕。
+Note: make sure the current render target is the screen before calling (or the caller's own RT will be reset afterward);
+the function resets it to the screen when done.
 ]]
 --------------------------------------------------------------------------------
--- mip 链（显式降采样 + 逐级放大）
+-- mip chain (explicit downsample + upscale level by level)
 --
--- 为什么不是真正的 mipmap：MTA 的 dxCreateRenderTarget 只有一级，没有 mip 链，
--- 也不能对 RT 调 GenerateMipMaps。但"降采样再放大"的效果等价于按 mip 采样 ——
--- 每一级都是把上一级按 1/2 缩放画进更小的 RT（线性过滤本身就是一次 box 平均），
--- 再逐级放大回原尺寸。总填充像素 ≈ 原尺寸的 1/2，远低于两次全尺寸 9-tap。
+-- Why not real mipmaps: MTA's dxCreateRenderTarget has only one level, no mip chain,
+-- and GenerateMipMaps cannot be called on an RT. But "downsample and upscale" is equivalent to sampling by mip —
+-- each level draws the previous level scaled by 1/2 into a smaller RT (linear filtering itself is one box average),
+-- then scales back up level by level. Total fill pixels ≈ 1/2 of the original size, far below two full-size 9-taps.
 --------------------------------------------------------------------------------
 
 local function ensureMipSlot(index, w, h)
@@ -143,8 +143,8 @@ local function ensureMipSlot(index, w, h)
     return slot.rt
 end
 
--- 半径 → 降采样级数：1 级≈1px，2 级≈3px，3 级≈7px
-dgsBlurFilter.mipRatio = 0.75   -- mip 缩放倍率：0.5 快，0.75/0.85 过渡更连续
+-- Radius → downsampling levels: 1 level ≈ 1px, 2 levels ≈ 3px, 3 levels ≈ 7px
+dgsBlurFilter.mipRatio = 0.75   -- mip scale factor: 0.5 is fast, 0.75/0.85 transitions are smoother
 
 function dgsBlurFilter.setMipRatio(ratio)
     ratio = tonumber(ratio) or 0.5
@@ -153,8 +153,8 @@ function dgsBlurFilter.setMipRatio(ratio)
 end
 
 local function mipLevelsFor(radius, w, h)
-    -- 按半径取层数：每层缩小一倍，半径越大需要越小的 mip 才能形成足够宽的过渡。
-    -- 半径 2→1 层，4→2，8~15→3，16+→4（上限 4，再多对视觉提升很小）。
+    -- Choose levels by radius: each level halves; larger radius needs smaller mips to form a wide enough transition.
+    -- Radius 2→1 level, 4→2, 8~15→3, 16+→4 (cap 4; more barely improves visuals).
     local ratio = dgsBlurFilter.mipRatio or 0.5
     local base = math.floor(math.log(radius) / math.log(2))
     if base < 1 then base = 1 end
@@ -163,7 +163,7 @@ local function mipLevelsFor(radius, w, h)
     if levels < 1 then levels = 1 end
     if levels > 8 then levels = 8 end
 
-    -- 目标太小就退一层：1/8 以下会把细笔画 alpha 打散。
+    -- If the target is too small, drop a level: below 1/8 would scatter thin-stroke alpha.
     if w and h then
         local minDim = math.min(w, h)
         while levels > 1 and (minDim / (2 ^ levels)) < 6 do
@@ -174,10 +174,10 @@ local function mipLevelsFor(radius, w, h)
 end
 
 --[[
-降采样链模糊：
-    source(w×h) → 1/2 → 1/4 → 1/8 → 原路放大回 w×h
-返回一张含模糊结果的 RT（或 source 本身当 radius<=0）。
-不依赖 shader —— shader 编译失败也能用。
+Downsampling-chain blur:
+    source(w×h) → 1/2 → 1/4 → 1/8 → upscale back to w×h along the same path
+Returns an RT with the blurred result (or source itself when radius<=0).
+Does not depend on shaders — works even if shader compilation fails.
 ]]
 function dgsBlurFilter.blurMip(source, w, h, radius)
     if not isElement(source) then return nil end
@@ -189,10 +189,10 @@ function dgsBlurFilter.blurMip(source, w, h, radius)
     local cur, curW, curH = source, w, h
 
     --[[
-    降/升采样必须用 "none" 混合：默认的 alpha 混合会让每次采样都乘一次 alpha，
-    3 级下来细笔画（文字）的 alpha 会被平方衰减，阴影变得又暗又淡；
-    颜色也会被预乘，出现黑边。"none" 直接覆盖，采样时由线性过滤做平均，
-    RGBA 都保持正确。
+    Down/upsampling must use "none" blending: default alpha blending multiplies alpha at every sample;
+    after 3 levels the alpha of thin strokes (text) is squared away, making shadows darker and fainter;
+    colors also get premultiplied and dark fringes appear. "none" overwrites directly; linear filtering averages on sampling,
+    and RGBA all stay correct.
     ]]
     dxSetBlendMode("overwrite")
 
@@ -202,7 +202,7 @@ function dgsBlurFilter.blurMip(source, w, h, radius)
         return nil
     end
 
-    -- 降采样
+    -- downsampling
     for i = 1, levels do
         local ratio = dgsBlurFilter.mipRatio or 0.5
         local nw = math.max(1, math.floor(curW * ratio))
@@ -215,7 +215,7 @@ function dgsBlurFilter.blurMip(source, w, h, radius)
         cur, curW, curH = rt, nw, nh
     end
 
-    -- 逐级放大（1/8 → 1/4 → 1/2 → 原尺寸），比一次性放大的过渡更平滑
+    -- Upscale level by level (1/8 → 1/4 → 1/2 → original), smoother than a single upscale
     for i = levels - 1, 1, -1 do
         local dstW, dstH = sizes[i].w, sizes[i].h
         local rt = ensureMipSlot(i, dstW, dstH)
@@ -235,7 +235,7 @@ function dgsBlurFilter.blurMip(source, w, h, radius)
 end
 
 --------------------------------------------------------------------------------
--- gaussian（可选的高质量后端）
+-- gaussian (optional high-quality back end)
 --------------------------------------------------------------------------------
 
 function dgsBlurFilter.blurGaussian(source, w, h, radius)
@@ -275,11 +275,11 @@ function dgsBlurFilter.blurGaussian(source, w, h, radius)
 end
 
 --[[
-统一入口：按 dgsBlurFilter.mode 选后端。
-  "mip"      → 降采样链（默认；无 shader 依赖，填充量约为全尺寸的 1/2）
-  "gaussian" → 两 pass 9-tap（质量更好；失败自动回退 mip）
-  "none"     → 直接返回 source
-返回一张含模糊结果的 RT；完全失败返回 nil（调用方降级为无模糊）。
+Unified entry: choose backend by dgsBlurFilter.mode.
+  "mip"      → downsampling chain (default; no shader dependency, fill about 1/2 of full size)
+  "gaussian" → two-pass 9-tap (better quality; falls back to mip on failure)
+  "none"     → return source directly
+Returns an RT with the blurred result; nil on total failure (caller falls back to no blur).
 ]]
 function dgsBlurFilter.blur(source, w, h, radius)
     if dgsBlurFilter.mode == "none" then return source end
@@ -287,15 +287,15 @@ function dgsBlurFilter.blur(source, w, h, radius)
     if dgsBlurFilter.mode == "gaussian" then
         local result = dgsBlurFilter.blurGaussian(source, w, h, radius)
         if result then return result end
-        -- shader/RT 失败 → 回退到 mip 链
+        -- shader/RT failure → fall back to the mip chain
     end
 
     return dgsBlurFilter.blurMip(source, w, h, radius)
 end
 
 --[[
-模糊的文字阴影。draw() 在一张 w×h 的透明画布上画白字，返回模糊好的新贴图，由调用的一方销毁；做不了返回 nil。
-字的笔画细，用 shader/blurBox.fx 横竖各模糊一次，半径大时先缩小；intensity 越大阴影越浓。
+Blurred text shadow. draw() draws white text on a w×h transparent canvas, returns a new blurred texture to be destroyed by the caller; returns nil if it cannot.
+Text strokes are thin; use shader/blurBox.fx to blur horizontally and vertically, downscale first for large radii; larger intensity makes a denser shadow.
 ]]
 local textShaders = {}
 local function textBlurShaders(level)
@@ -316,7 +316,7 @@ local function copyInto(target, w, h, source)
     return true
 end
 
-local steps = {}        -- 逐级放大用的画布
+local steps = {}        -- Canvas used for upscaling
 function dgsBlurText(w, h, radius, intensity, draw)
     if intensity <= 0 then return nil end
     local sheet = dgsBlurFilter.getSilhouette(w, h)
@@ -325,7 +325,7 @@ function dgsBlurText(w, h, radius, intensity, draw)
     dxSetRenderTarget()
 
     radius = math.min(math.max(1, radius), 112)
-    local shrink = 1            -- 缩小多少倍再模糊，每级 3/4
+    local shrink = 1            -- How much to shrink before blurring; 3/4 per level
     while shrink < 6 and radius / shrink > 14 do shrink = shrink * 4 / 3 end
     local level = math.min(14, math.max(4, math.ceil(radius / shrink / 2) * 2))
     local across, down = textBlurShaders(level)
@@ -344,7 +344,7 @@ function dgsBlurText(w, h, radius, intensity, draw)
     dgsSetShaderValueNow(down, "screenSource", pong)
     if not copyInto(ping, sw, sh, down) then return nil end
 
-    -- 一级一级放大回去，比一次放大平滑
+    -- Upscale back level by level; smoother than one upscale
     local source, i = ping, 0
     while shrink * 0.75 > 1.01 do
         shrink, i = shrink * 0.75, i + 1

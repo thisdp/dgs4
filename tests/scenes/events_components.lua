@@ -1,5 +1,5 @@
--- 组件事件：checkbox/radio/switch/progress/selector/combo/edit/tab/menu/grid。
--- 鼠标、键盘、函数调用触发都覆盖；取消了的事件在报告里单列。
+-- Component events: checkbox/radio/switch/progress/selector/combo/edit/tab/menu/grid.
+-- Mouse, keyboard and function-call triggers are all covered; cancelled events are listed separately in the report.
 showCursor(true)
 local WATCH = {
     "onDgsCheckBoxChange", "onDgsRadioButtonChange", "onDgsSwitchButtonStateChange",
@@ -86,7 +86,7 @@ for i = 1, 20 do dgsGridListAddRow(grid, "row " .. i) end
 Sim.step(5)
 reset()
 
--- 1) CheckBox：鼠标点击、函数设值、取消
+-- 1) CheckBox: mouse click, function set, cancel
 Sim.click(130, 52) Sim.step(2)
 note("checkbox click state", tostring(dgsCheckBoxGetSelected(cb)))
 report("checkbox click")
@@ -129,7 +129,7 @@ note("progress 75", dgsProgressBarGetProgress(pb))
 report("progress 75")
 reset()
 
--- 3) Selector：鼠标点右箭头、函数设值（先让鼠标在箭头上停两帧，DGS3 的箭头状态是渲染时更新的）
+-- 3) Selector: click the right arrow with the mouse, function set (let the mouse rest on the arrow for two frames first; DGS3 updates arrow state during rendering)
 Sim.move(200, 209) Sim.step(2)
 reset()
 Sim.click(200, 209) Sim.step(2)
@@ -141,7 +141,7 @@ note("selector set selected", dgsSelectorGetSelectedItem(sel))
 report("selector set")
 reset()
 
--- 4) ComboBox：函数选、函数开关、取消、鼠标开关
+-- 4) ComboBox: function select, function toggle, cancel, mouse toggle
 dgsComboBoxSetSelectedItem(combo, 2) Sim.step(1)
 note("combo selected 2", dgsComboBoxGetSelectedItem(combo))
 report("combo select 2")
@@ -178,7 +178,7 @@ note("combo mouse close state", tostring(dgsComboBoxGetState(combo)))
 report("combo mouse close")
 reset()
 
--- 5) Edit：回车、Tab 切换、取消切换
+-- 5) Edit: enter, Tab switch, cancel switch
 Sim.click(600, 54) Sim.step(2)
 reset()
 Sim.press("enter") Sim.step(2)
@@ -200,7 +200,7 @@ removeEventHandler("onDgsEditPreSwitch", e1, cancel)
 Sim.click(800, 550) Sim.step(2)
 reset()
 
--- 6) Tab：函数选中、鼠标点标签
+-- 6) Tab: function select, mouse click on the tab
 dgsSetSelectedTab(tabs, t2) Sim.step(2)
 report("tab function select 2")
 reset()
@@ -213,7 +213,7 @@ Sim.click(270, 48) Sim.step(2)
 report("tab click first")
 reset()
 
--- 7) GridList：悬停、点击、函数选、双击
+-- 7) GridList: hover, click, function select, double click
 Sim.move(150, 322) Sim.step(2)
 report("grid hover")
 reset()
@@ -231,7 +231,7 @@ note("grid double selected", dgsGridListGetSelectedItem(grid))
 report("grid double click")
 reset()
 
--- 8) Menu：显示后悬停、点击（菜单最后建，免得隐藏的菜单挡住前面的点击）
+-- 8) Menu: hover and click after showing (build the menu last so a hidden menu does not block earlier clicks)
 local menu = named(dgsCreateMenu(200, 200, 200, 400, false), "menu")
 dgsMenuAddItem(menu, "One", "one") dgsMenuAddItem(menu, "Two", "two")
 Sim.step(2) reset()

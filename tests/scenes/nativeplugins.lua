@@ -1,6 +1,6 @@
--- 原生插件构造函数（不带 Create）：dgsBlurBox / dgsCircle / dgsColorPicker /
--- dgsGradient / dgsNineSlice / dgsQuadrilateral / dgsRoundedRect 各建一个，
--- 画一帧再销毁，要求整个过程中没有错误或警告（绘制出错会被渲染循环捕获后记警告）。
+-- Native plugin constructors (without Create): dgsBlurBox / dgsCircle / dgsColorPicker /
+-- dgsGradient / dgsNineSlice / dgsQuadrilateral / dgsRoundedRect, one each,
+-- draw a frame then destroy; require no errors or warnings throughout (drawing errors are caught by the render loop and recorded as warnings).
 if version ~= "dgs4" then return end
 local dgs = Sim.resources.dgs.env
 local bad = 0
@@ -37,10 +37,10 @@ for _, spec in ipairs(specs) do
     end
 end
 
--- 画几帧：第一帧建缓存，第二帧起走缓存命中的路径
+-- Draw a few frames: the first builds the cache, from the second the cache-hit path is used
 Sim.step(3)
 
--- 每个设置函数都调一遍，每改一样画两帧
+-- Call every setter once, drawing two frames after each change
 local function shape(name) for i, spec in ipairs(specs) do if spec[1] == name then return created[i] end end end
 local calls = {
     { "blurBox", "setBlurLevel", 3 }, { "blurBox", "setBlurIntensity", 0.5 }, { "blurBox", "setBrightness", 0.8 },
@@ -63,7 +63,7 @@ for _, call in ipairs(calls) do
     Sim.step(2)
 end
 
--- 圆角按比例给时是小数，改了要重画
+-- Corner radii given as ratios are fractions; changing them requires a redraw
 local rounded = shape("roundedRect")
 rounded:setCornerRadius(0.2, true)
 Sim.step(1)
@@ -75,7 +75,7 @@ Sim.step(2)
 for i, element in ipairs(created) do
     if type(element) == "table" and element.destroy then element:destroy() end
 end
--- 销毁后再画一帧，确保没有残留的渲染引用
+-- Draw one more frame after destroying to ensure no stale render references remain
 Sim.step(1)
 
 for _, item in ipairs(rawElements) do

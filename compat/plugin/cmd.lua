@@ -1,46 +1,46 @@
 --[[
 ================================================================================
-兼容 DGS 3：CMD 命令控制台（老版 plugin/cmd.lua 的核心移植）
+DGS 3 compatibility: CMD command console (core port of the old plugin/cmd.lua)
 ================================================================================
 
-一个由「只读 memo（输出区）+ edit（底部输入栏）+ 命令处理器系统」组成的开发调试
-控制台。dgsCreateCmd 返回 memo 元素（和 DGS3 一样），内部实例带 dt.props.asPlugin=
-"dgs-cmd" 标记，edit 挂在 memo 底部（底部对齐，memo 大小变了会跟着走）。
+A developer/debug console made of [read-only memo (output area) + edit (bottom input bar) + command handler system].
+dgsCreateCmd returns the memo element (same as DGS3), with the internal instance carrying dt.props.asPlugin=
+"dgs-cmd", and edit is attached at the bottom of the memo (bottom aligned, follows the memo when its size changes).
 
-只执行脚本注册进来的命令处理器；不会去调用 MTA 的 / 命令，也没有额外的白名单
-放行逻辑。没有搬旧版 /dgscmd 内置窗口和 dxstatus/performancebrowser/netstatus
-监控窗口：
-  - /dgscmd 在旧版由服务端 DGSConfig.CMD 写入 DGS-allowCMD 才可打开，DGS 4 目前
-    没有这层服务端配置。直接加一个客户端 /dgscmd 要么绕过权限，要么永远拒绝。
-    这里不添加，避免多给权限。
-  - 三个监控窗口依赖旧版 dgsCreateAnimationWindow、dgsGridList 的 rowData/
-    renderEventCall 渲染钩子，属于另一批 UI 移植，暂缓。
+Only command handlers registered by scripts are executed; MTA / commands are not called, and there is no extra whitelist
+gate. The old /dgscmd built-in window and the dxstatus/performancebrowser/netstatus
+monitor windows were not ported:
+  - /dgscmd in the old version could only be opened after the server wrote DGS-allowCMD via DGSConfig.CMD; DGS 4 has
+    no such server configuration at present. Adding a client-side /dgscmd directly would either bypass permissions or always refuse.
+    It is omitted here to avoid granting extra permissions.
+  - The three monitor windows rely on the old dgsCreateAnimationWindow and dgsGridList's rowData/
+    renderEventCall render hooks; they belong to another UI port and are deferred.
 
-相对旧版的改动：
-  1. 数据存 instance.dt，不再用 dgsElementData；创建时打开插件标记
-     dt.asPlugin 与 dt.props.asPlugin（DGS 4 的绘制查找和 compat 查询各读一个）。
-  2. 创建/输出走 DGS 4 的 memo/edit 实例方法：setTextSize、setCaretThick、
-     dgsEditAddAutoComplete、dgsMemoAppendText；输出后光标定位到最后一段末尾。
-  3. 修旧版 bug：dgsCreateCmd 里 dgsSetData(cmdmemo,..) 变量名拼错、preinstallWhiteList
-     从未定义、onDgsTextChange 覆盖全局 parent、3 参 dgsCmdRemoveCommandHandler
-     误碰全局表、serial 命令在客户端调用 getPlayerSerial（DGS 4 客户端有该函数，
-     模拟器没有时退回 N/A）。
-  4. 事件从 dgsAddEventHandler(ev,edit,fn) 改为 addEventHandler(ev, edit 的 MTA
-     element, fn, false)，处理器里用 dgsResolveInstanceStrict(source) 取回实例。
-  5. dgsCreateCmd / dgsCmdGetEdit 对外返回 MTA element（导出后跨资源才能继续当
-     句柄用）；dgsCmdClearText / outputCmdMessage 同时接受 element 和实例。
+Changes from the old version:
+  1. Data lives in instance.dt, no longer in dgsElementData; creation turns on the plugin markers
+     dt.asPlugin and dt.props.asPlugin (DGS 4's draw lookup and compat queries each read one).
+  2. Creation/output use DGS 4's memo/edit instance methods: setTextSize, setCaretThick,
+     dgsEditAddAutoComplete, dgsMemoAppendText; after output the caret is placed at the end of the last segment.
+  3. Fix old bugs: in dgsCreateCmd, dgsSetData(cmdmemo,..) had a misspelled variable name; preinstallWhiteList
+     was never defined; onDgsTextChange overwrote the global parent; the 3-argument dgsCmdRemoveCommandHandler
+     touched the global table by mistake; the serial command called getPlayerSerial on the client (DGS 4's client has that function,
+     and falls back to N/A in the simulator when it is absent).
+  4. Events changed from dgsAddEventHandler(ev,edit,fn) to addEventHandler(ev, edit's MTA
+     element, fn, false); handlers recover the instance with dgsResolveInstanceStrict(source).
+  5. dgsCreateCmd / dgsCmdGetEdit return MTA elements externally (so handles keep working across resources after export);
+     dgsCmdClearText / outputCmdMessage accept both elements and instances.
 ================================================================================
 ]]
 
 local utf8Len = utf8 and utf8.len or function(s) return #s end
 
--- ==================== 全局状态 ====================
+-- ==================== Global state ====================
 
-cmdBaseWhiteList = cmdBaseWhiteList or {}        -- 全局基础白名单
-commandHandlers = commandHandlers or {}          -- 全局命令处理器表（dgsCmdApplyDefaultCommands 用）
-preinstallWhiteList = preinstallWhiteList or {}  -- 预设白名单（老版从未定义，是 bug；这里补空表）
+cmdBaseWhiteList = cmdBaseWhiteList or {}        -- Global base whitelist
+commandHandlers = commandHandlers or {}          -- Global command handler table (used by dgsCmdApplyDefaultCommands)
+preinstallWhiteList = preinstallWhiteList or {}  -- Preinstalled whitelist (never defined in the old version, a bug; fill in an empty table here)
 
--- ==================== 类型判断 ====================
+-- ==================== Type checks ====================
 
 local function isCmd(cmd)
     if type(cmd) ~= "table" or not cmd.dt then return false end
@@ -48,7 +48,7 @@ local function isCmd(cmd)
     return pluginType == "dgs-cmd" or pluginType == "dgs-dxcmd"
 end
 
--- element 或实例都能取回真正的 cmd 实例；导出边界传回来的数据表也从 dt.element 找回
+-- Both an element and an instance resolve to the real cmd instance; data tables passed back across the export boundary are also recovered from dt.element
 local function resolveCmd(cmd)
     local instance = dgsResolveInstanceStrict(cmd)
     if not instance then return nil end
@@ -57,7 +57,7 @@ local function resolveCmd(cmd)
     return isCmd(instance) and instance or nil
 end
 
--- ==================== 创建 ====================
+-- ==================== Creation ====================
 
 function dgsCreateCmd(x, y, w, h, relative, parent)
     if type(x) ~= "number" then error(dgsGenAsrt(x, "dgsCreateCmd", 1, "number"), 2) end
@@ -65,7 +65,7 @@ function dgsCreateCmd(x, y, w, h, relative, parent)
     if type(w) ~= "number" then error(dgsGenAsrt(w, "dgsCreateCmd", 3, "number"), 2) end
     if type(h) ~= "number" then error(dgsGenAsrt(h, "dgsCreateCmd", 4, "number"), 2) end
 
-    -- 输出区：只读 memo（cmd 本体，返回值是它的 DGS 4 实例）
+    -- Output area: read-only memo (the cmd itself; the return value is its DGS 4 instance)
     local cmdMemoElement = dgsCreateMemo(x, y, w, h, "", relative, parent)
     if not cmdMemoElement then return false end
     local cmdMemo = dgsResolveInstanceStrict(cmdMemoElement)
@@ -75,17 +75,17 @@ function dgsCreateCmd(x, y, w, h, relative, parent)
     cmdMemo.dt.asPlugin = "dgs-cmd"
     cmdMemo.dt.props.asPlugin = "dgs-cmd"
     cmdMemo:setTextSize(1.3, 1.3)
-    cmdMemo:setWordWrap(2)                     -- 按单词换行（老版 wordWrapState=true）
+    cmdMemo:setWordWrap(2)                     -- Word wrap (old wordWrapState=true)
     cmdMemo:setBGColor(tocolor(0, 0, 0, 180))
     cmdMemo:setTextColor(tocolor(255, 255, 255, 255))
     cmdMemo:setFont("arial")
     cmdMemo.dt.commandHandlers = {}
     cmdMemo.dt.whitelist = cmdBaseWhiteList
-    cmdMemo.dt.cmdHistory = { [0] = "" }       -- 老版是 0-based，[0] 为空串
+    cmdMemo.dt.cmdHistory = { [0] = "" }       -- The old version was 0-based, with [0] as the empty string
     cmdMemo.dt.cmdCurrentHistory = 0
     cmdMemo.dt.enableCommandInfo = true
 
-    -- 输入区：edit 贴在 memo 底部（老版 -20 定位 + 底部对齐）
+    -- Input area: edit attached at the bottom of the memo (old -20 positioning + bottom alignment)
     local sx, sy = dgsGetSize(cmdMemo, false)
     local editElement = dgsCreateEdit(0, 0, sx, 20, "", false, cmdMemo, tocolor(255, 255, 255, 255))
     if not editElement then return false end
@@ -94,12 +94,12 @@ function dgsCreateCmd(x, y, w, h, relative, parent)
     dgsSetPositionAlignment(edit, nil, "bottom")
     edit:setTextSize(1.3, 1.3)
     edit:setFont("arial")
-    edit:setCaretStyle(1)                      -- 下划线光标（老版 cursorStyle=1）
+    edit:setCaretStyle(1)                      -- Underscore caret (old cursorStyle=1)
     edit:setCaretThick(1.2)
     edit.dt.mycmd = cmdMemo
     cmdMemo.dt.cmdEdit = edit
 
-    -- 回车提交命令
+    -- Enter submits the command
     addEventHandler("onDgsEditAccepted", edit:getMTAElement(), function()
         local editInst = dgsResolveInstanceStrict(source)
         if not editInst then return end
@@ -113,7 +113,7 @@ function dgsCreateCmd(x, y, w, h, relative, parent)
         end
     end, false)
 
-    -- 文本变化 → 历史索引重置
+    -- Text changes → reset history index
     addEventHandler("onDgsTextChange", edit:getMTAElement(), function()
         local editInst = dgsResolveInstanceStrict(source)
         if not editInst then return end
@@ -131,7 +131,7 @@ function dgsCreateCmd(x, y, w, h, relative, parent)
     return cmdMemo.dt.valid and cmdMemo.dt.element or false
 end
 
--- ==================== 命令处理器管理 ====================
+-- ==================== Command handler management ====================
 
 function dgsCmdApplyDefaultCommands(cmd)
     if not isCmd(cmd) then error(dgsGenAsrt(cmd, "dgsCmdApplyDefaultCommands", 1, "plugin dgs-cmd"), 2) end
@@ -144,14 +144,14 @@ end
 
 function dgsCmdAddCommandHandler(...)
     if select("#", ...) == 2 then
-        -- 全局注册（后续创建的 CMD 经 dgsCmdApplyDefaultCommands 自动应用）
+        -- Global registration (CMD instances created later apply it automatically via dgsCmdApplyDefaultCommands)
         local str, func = ...
         if type(str) ~= "string" then error(dgsGenAsrt(str, "dgsCmdAddCommandHandler", 1, "string"), 2) end
         if type(func) ~= "function" then error(dgsGenAsrt(func, "dgsCmdAddCommandHandler", 2, "function"), 2) end
         commandHandlers[str] = commandHandlers[str] or {}
         return table.insert(commandHandlers[str], func)
     elseif select("#", ...) == 3 then
-        -- 特定 CMD 注册
+        -- Register for a specific CMD
         local cmd, str, func = ...
         if not isCmd(cmd) then error(dgsGenAsrt(cmd, "dgsCmdAddCommandHandler", 1, "plugin dgs-cmd"), 2) end
         if type(str) ~= "string" then error(dgsGenAsrt(str, "dgsCmdAddCommandHandler", 2, "string"), 2) end
@@ -159,7 +159,7 @@ function dgsCmdAddCommandHandler(...)
         local cmdHandlers = cmd.dt.commandHandlers
         cmdHandlers[str] = cmdHandlers[str] or {}
         table.insert(cmdHandlers[str], func)
-        -- 自动完成：和旧版一样逐条加进 edit
+        -- Auto-complete: add each entry to edit one by one, like the old version
         if cmd.dt.cmdEdit then
             dgsEditAddAutoComplete(cmd.dt.cmdEdit, str, false)
         end
@@ -188,7 +188,7 @@ function dgsCmdRemoveCommandHandler(...)
     end
 end
 
--- ==================== 文本输出 ====================
+-- ==================== Text output ====================
 
 function outputCmdMessage(cmd, str)
     local instance = resolveCmd(cmd)
@@ -206,7 +206,7 @@ function dgsCmdClearText(cmd)
     instance:setText("")
 end
 
--- ==================== 命令执行 ====================
+-- ==================== Command execution ====================
 
 function receiveCmdEditInput(cmd, str)
     if not isCmd(cmd) then error(dgsGenAsrt(cmd, "receiveCmdEditInput", 1, "plugin dgs-cmd"), 2) end
@@ -234,12 +234,12 @@ function executeCmdCommand(cmd, str, ...)
     end
     if cmd.dt.enableCommandInfo then
         if not ifound then
-            outputCmdMessage(cmd, "Could't Find Command:" .. str)  -- 保留老版 typo
+            outputCmdMessage(cmd, "Could't Find Command:" .. str)  -- Keep the old version's typo
         end
     end
 end
 
--- ==================== 查询 ====================
+-- ==================== Queries ====================
 
 function dgsCmdGetEdit(cmd)
     local instance = resolveCmd(cmd)
@@ -272,7 +272,7 @@ function dgsCmdIsInWhiteList(cmd, rule)
     return false
 end
 
--- ==================== 内置命令（纯文本，不依赖 UI 组件）====================
+-- ==================== Built-in commands (plain text, no UI component dependency) ====================
 
 dgsCmdAddCommandHandler("version", function(cmd)
     local version = getElementData(resourceRoot, "Version") or "N/A"
@@ -280,7 +280,7 @@ dgsCmdAddCommandHandler("version", function(cmd)
 end)
 
 dgsCmdAddCommandHandler("serial", function(cmd)
-    -- 旧版用 getPlayerSerial()；客户端有这个函数，模拟器没有，缺函数时给 N/A。
+    -- The old version used getPlayerSerial(); the client has this function, the simulator does not, so give N/A when it is missing.
     local serial = getPlayerSerial and getPlayerSerial() or "N/A"
     outputCmdMessage(cmd, "Serial:" .. tostring(serial))
 end)
@@ -292,7 +292,7 @@ dgsCmdAddCommandHandler("mtaversion", function(cmd)
     end
 end)
 
--- 类型登记：老名 dgs-dxcmd 和 DGS 4 的新名 dgs-cmd 都登记，实例标记写 dgs-cmd
+-- Type registration: both the old name dgs-dxcmd and the DGS 4 new name dgs-cmd are registered, and the instance marker is dgs-cmd
 dgsRegisterPluginType("dgs-dxcmd")
 dgsRegisterPluginType("dgs-cmd")
 dgsRegisterType("dgs-dxcmd", { plugin = true })

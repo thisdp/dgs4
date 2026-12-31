@@ -1,29 +1,29 @@
 --[[
 ================================================================================
-DGS4 3D 面板：放在世界里的一块界面，里面可以放任何 2D 组件，也能用鼠标操作
+DGS4 3D panel: a UI board placed in the world; it can hold any 2D component and be operated with the mouse
 ================================================================================
 
-  local board = dgs3DInterface(x, y, z, 宽, 高, 画布宽, 画布高)     宽高是游戏里的米，画布是像素
-  local button = dgsButton(board, 10, 10, 100, 30, "OK")            子元素的坐标是画布上的像素
+  local board = dgs3DInterface(x, y, z, width, height, canvasWidth, canvasHeight)     width/height in game meters, canvas in pixels
+  local button = dgsButton(board, 10, 10, 100, 30, "OK")            child coordinates are canvas pixels
 
-子元素画在自己的画布上，画布再贴到世界里：
-  画布只在里面的内容变了的时候才重画，静止的面板每帧只有一次贴图。
-  太远、看不见时不画；一段时间不画就把画布释放掉，需要时再建。
+Children are drawn on its own canvas, and the canvas is mapped into the world:
+  the canvas is redrawn only when its content changes; a static panel only blits once per frame.
+  Not drawn when too far or invisible; after some time without drawing the canvas is released and rebuilt when needed.
 
-鼠标：没有 2D 界面挡着时，从镜头往鼠标方向找最近的面板，把位置换算成画布坐标，
-之后和 2D 界面走同一套输入（core/functions/input.lua）。里面元素收到的 x、y 是画布坐标。
+Mouse: when no 2D UI is in the way, find the nearest panel along the ray from the camera toward the mouse and convert the position to canvas coordinates;
+after that it uses the same input path as the 2D UI (core/functions/input.lua). Elements inside receive x, y in canvas coordinates.
 
-朝向 setFaceTo(fx, fy, fz, 相对于)：
-  不给               一直正对镜头
-  "self"（默认）      正面朝着这个方向
-  "world"            正面朝着世界里的这个点
+Facing setFaceTo(fx, fy, fz, relative):
+  omitted             always face the camera
+  "self" (default)    face this direction
+  "world"             face this world point
 ]]
 dgsNeed("dgsElement3D")
 
 local dxDrawMaterialLine3D, getWorldFromScreenPosition = dxDrawMaterialLine3D, getWorldFromScreenPosition
 local cos, sin = math.cos, math.sin
 
--- 场景的滤色（天气的颜色）会染到面板上，这里先除掉，界面的颜色才准
+-- The scene's color filter (weather color) tints the panel; remove it first so UI colors are accurate
 local filterFrame, filterR, filterG, filterB = -1, 1, 1, 1
 local function readColorFilter()
     local frame = gRenderStats.frameCount
@@ -44,13 +44,13 @@ class "dgs3DInterface" { extends = { dgsElement3D },
         dt.worldSize, dt.size = { w or 2, h or 1 }, { w = resX or 256, h = resY or 128 }
         dt.faceTo, dt.faceRelativeTo, dt.roll = { fx, fy, fz }, "self", roll or 0
         dt.doublesided, dt.enableColorFilter = true, false
-        dt.ownsChildren = true          -- 子元素由自己画，不进 2D 的绘制表
+        dt.ownsChildren = true          -- Children are drawn by itself; it does not enter the 2D draw list
         local cache = dt.cache
         cache.exactX, cache.exactY, cache.alpha = 0, 0, 1
-        self.basis = {}                 -- 面板在世界里的位置和方向，每帧更新
-        self.stale = true               -- 子元素的绘制表要重建
-        self.redraw = true              -- 画布要重画
-        self.shown = false              -- 这一帧画了
+        self.basis = {}                 -- The panel's position and orientation in the world, updated every frame
+        self.stale = true               -- Children's draw list needs rebuilding
+        self.redraw = true              -- Canvas needs redrawing
+        self.shown = false              -- Drawn this frame
         self.lastShown = 0
         gSurfaces[#gSurfaces + 1] = self
         gCanvases[#gCanvases + 1] = self
@@ -71,9 +71,9 @@ class "dgs3DInterface" { extends = { dgsElement3D },
     onChildAdded = function(self) self.stale = true end,
     onChildRemoved = function(self) self.stale = true end,
 
-    -- ==================== 设置 ====================
+    -- ==================== Settings ====================
 
-    -- 面板在世界里的大小。画布的大小用 setResolution
+    -- The panel's size in the world. Use setResolution for the canvas size
     setSize = function(self, w, h) self.dt.worldSize = { w, h } return true end,
     getSize = function(self) return self.dt.worldSize[1], self.dt.worldSize[2] end,
     getPixelSize = function(self) return self.dt.size.w, self.dt.size.h end,
@@ -96,16 +96,16 @@ class "dgs3DInterface" { extends = { dgsElement3D },
         return face[1], face[2], face[3], self.dt.faceRelativeTo
     end,
 
-    DEFAULT_OFFSETS = { 0, 0, 0, 0, 1, 0 },     -- 位置，再加朝向（相对元素自己）
+    DEFAULT_OFFSETS = { 0, 0, 0, 0, 1, 0 },     -- Position, plus orientation (relative to the element itself)
     onFollow = function(self, offsets, m)
         local x, y, z, face = offsets[5], offsets[6], offsets[7], self.dt.faceTo
         for i = 1, 3 do face[i] = x * m[1][i] + y * m[2][i] + z * m[3][i] end
         self.dt.faceRelativeTo = "self"
     end,
 
-    -- ==================== 在世界里的位置 ====================
+    -- ==================== Position in the world ====================
 
-    -- 算出中心、正面、往右和往下三个方向。面板没有厚度可言时返回 false
+    -- Compute center, front, right and down directions. Returns false when the panel has no thickness
     orient = function(self)
         local dt, b = self.dt, self.basis
         local p, face, camera = dt.worldPosition, dt.faceTo, gCamera
@@ -117,7 +117,7 @@ class "dgs3DInterface" { extends = { dgsElement3D },
         if length == 0 then return false end
         nx, ny, nz = nx / length, ny / length, nz / length
 
-        local flat = (nx * nx + ny * ny) ^ 0.5          -- 朝正上或正下时，画面的上方朝北
+        local flat = (nx * nx + ny * ny) ^ 0.5          -- When facing straight up or down, the picture's top faces north
         local sinZ, cosZ = flat > 0 and nx / flat or 0, flat > 0 and ny / flat or 1
         local sinR, cosR = sin(dt.roll), cos(dt.roll)
         local dx, dy, dz = nz * cosR * sinZ + cosZ * sinR, nz * cosR * cosZ - sinZ * sinR, -flat * cosR
@@ -126,20 +126,20 @@ class "dgs3DInterface" { extends = { dgsElement3D },
         return true
     end,
 
-    -- 射线和面板所在平面的交点：交点坐标，和它在面板上的位置（左上角 0,0，右下角 1,1）
+    -- Intersection of the ray with the panel's plane: intersection coordinates, and its position on the panel (top-left 0,0, bottom-right 1,1)
     intersect = function(self, sx, sy, sz, ex, ey, ez)
         local b, size = self.basis, self.dt.worldSize
         local rx, ry, rz = ex - sx, ey - sy, ez - sz
         local toward = rx * b.nx + ry * b.ny + rz * b.nz
-        if toward == 0 then return end          -- 平行
+        if toward == 0 then return end          -- Parallel
         local t = ((b.x - sx) * b.nx + (b.y - sy) * b.ny + (b.z - sz) * b.nz) / toward
-        if t <= 0 then return end               -- 在后面
+        if t <= 0 then return end               -- Behind
         local x, y, z = sx + rx * t, sy + ry * t, sz + rz * t
         local px, py, pz = x - b.x, y - b.y, z - b.z
         return x, y, z, 0.5 + (px * b.rx + py * b.ry + pz * b.rz) / size[1], 0.5 + (px * b.dx + py * b.dy + pz * b.dz) / size[2]
     end,
 
-    -- 射线打中面板没有。返回 打中没有, 交点 x, y, z, 在面板上的位置 u, v
+    -- Whether the ray hit the panel. Returns hit, intersection x, y, z, u, v on the panel
     processLineOfSight = function(self, sx, sy, sz, ex, ey, ez)
         if not self:orient() then return false end
         local x, y, z, u, v = self:intersect(sx, sy, sz, ex, ey, ez)
@@ -147,7 +147,7 @@ class "dgs3DInterface" { extends = { dgsElement3D },
         return u >= 0 and u <= 1 and v >= 0 and v <= 1, x, y, z, u, v
     end,
 
-    -- 屏幕坐标 → 画布坐标，再加离镜头多远。超出面板的也照样换算（拖动时会拖出去）
+    -- Screen coordinates → canvas coordinates, plus distance from the camera. Positions outside the panel are converted too (dragging can go outside)
     toCanvas = function(self, sx, sy)
         local camera, size = gCamera, self.dt.size
         local wx, wy, wz = getWorldFromScreenPosition(sx, sy, 1)
@@ -159,7 +159,7 @@ class "dgs3DInterface" { extends = { dgsElement3D },
         return u - u % 1, v - v % 1, (dx * dx + dy * dy + dz * dz) ^ 0.5
     end,
 
-    -- ==================== 画布 ====================
+    -- ==================== Canvas ====================
 
     update = function(self)
         local dt, cache = self.dt, self.dt.cache
@@ -189,12 +189,12 @@ class "dgs3DInterface" { extends = { dgsElement3D },
         local dt, b, camera = self.dt, self.basis, gCamera
         local w, h = dt.worldSize[1], dt.worldSize[2]
         local x, y, z = b.x - camera.x, b.y - camera.y, b.z - camera.z
-        if not dt.doublesided and x * b.nx + y * b.ny + z * b.nz >= 0 then return end      -- 在看背面
+        if not dt.doublesided and x * b.nx + y * b.ny + z * b.nz >= 0 then return end      -- Looking at the back
         local reach = (w * w + h * h) ^ 0.5 / 2
-        if x * camera.fx + y * camera.fy + z * camera.fz < -reach * (camera.fx ^ 2 + camera.fy ^ 2 + camera.fz ^ 2) ^ 0.5 then return end   -- 在镜头后面
+        if x * camera.fx + y * camera.fy + z * camera.fz < -reach * (camera.fx ^ 2 + camera.fy ^ 2 + camera.fz ^ 2) ^ 0.5 then return end   -- Behind the camera
         self.shown = true
         local canvas, shader = self.canvas, self.shader
-        if not isElement(canvas) then return end        -- 第一帧还没画好
+        if not isElement(canvas) then return end        -- First frame not drawn yet
         if shader then
             readColorFilter()
             local r, g, blue = filterR, filterG, filterB
@@ -220,7 +220,7 @@ class "dgs3DInterface" { extends = { dgsElement3D },
 }
 dgsPlainMethods(dgs3DInterface, "none", "doublesided", "roll", "blendMode")
 
--- 鼠标指着的面板里离镜头最近的那个：返回 元素, 画布上的 x, y, 面板
+-- The nearest panel under the mouse: returns element, canvas x, y, panel
 function dgsFindOnSurfaces(sx, sy)
     local nearest, best, bx, by
     for i = 1, #gSurfaces do

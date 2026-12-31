@@ -1,19 +1,19 @@
 --[[
 ================================================================================
-兼容 DGS 3：DynamicShader
+DGS 3 compatibility: DynamicShader
 ================================================================================
 
-运行时拼装 HLSL 源码并生成 shader。DGS 4 这边用实例方法组织，同时保留旧版
-dgsCreateDynamicShader / dgsDynamicShader... 那组全局函数，旧脚本不用改。
+Assembles HLSL source at runtime and creates a shader. On the DGS 4 side it is organized as instance methods, while keeping the old
+dgsCreateDynamicShader / dgsDynamicShader... global functions, so old scripts do not need changes.
 
-  - 数据存 instance.dt.shaderData（单一真相源，不再有 dgsSetData 第二张表）
-  - 被 dgsImage 当作 image 源引用时，走 dgsRegisterCustomTexture 注册的绘制分发
-  - 类型标记 dgsRegisterType(..., { plugin = true }) 让 dgsIsPluginType 识别
-  - 旧版 shaderData 结构不变：
+  - Data lives in instance.dt.shaderData (single source of truth; no second dgsSetData table anymore)
+  - When referenced by dgsImage as an image source, dispatch goes through the draw function registered with dgsRegisterCustomTexture
+  - The type marker dgsRegisterType(..., { plugin = true }) lets dgsIsPluginType recognize it
+  - The old shaderData structure is unchanged:
       macros / consts / classes / functions / techniques / mainRenderFunction
 
 Inheritance chain: dgsElement -> dgsElement2D -> dgsDynamicShader
-类型名: "dgs-dynamicshader"（旧版元素类型名用 dgsGetType 仍得到 dgs-dxdynamicshader）
+Type name: "dgs-dynamicshader" (dgsGetType still returns the old element type name dgs-dxdynamicshader)
 ================================================================================
 ]]
 
@@ -32,9 +32,9 @@ Constructor
     dgsDynamicShader = function(self, parent)
         dgsElement2D.dgsElement2D(self, "dgs-dynamicshader")
 
-        -- 声明插件名：被 dgsDrawImage(image=本实例) 引用时走注册表绘制函数。
-        -- 旧版属性系统通过 dt.props 取 asPlugin（compat/core 的 dgsGetPluginType），
-        -- DGS 4 的 drawer 查找则读 dt.asPlugin，两处都写上。
+        -- Declare the plugin name: when referenced by dgsDrawImage(image=this instance), use the registry draw function.
+        -- The old property system reads asPlugin through dt.props (compat/core's dgsGetPluginType),
+        -- while DGS 4's drawer lookup reads dt.asPlugin; set both.
         self.dt.asPlugin = "dgs-dynamicshader"
         self.dt.props.asPlugin = "dgs-dynamicshader"
 
@@ -46,12 +46,12 @@ Constructor
             techniques = {},
             mainRenderFunction = nil,
         }
-        -- 旧版创建时就是 true（第一次绘制/取出 shader 时生成）。
+        -- The old version was true at creation (generated on first draw or when getting the shader).
         self.dt.regenerateNeeded = true
         self.dt.shader = false
 
-        -- 旧版 dynamicShader 只是被图片引用的 Shader 来源，本身不进界面树。
-        -- 只有显式给了 parent 才作为普通元素挂进去；默认不当根元素每帧画一次。
+        -- The old dynamicShader was only a Shader source referenced by images and did not enter the UI tree itself.
+        -- Only if a parent is passed explicitly is it attached as a normal element; by default it is not drawn every frame as a root element.
         if parent then
             self:setParent(parent)
         else
@@ -74,7 +74,7 @@ Destruction
 
 --[[
 ================================================================================
-Shader 源码生成（对应老版 dgsDynamicShaderGenerate）
+Shader source generation (corresponds to old dgsDynamicShaderGenerate)
 ================================================================================
 ]]
     generate = function(self)
@@ -100,7 +100,7 @@ Shader 源码生成（对应老版 dgsDynamicShaderGenerate）
         end
         shaderString = shaderString .. constantString .. "\n"
 
-        -- Classes（默认 PSInput / VSInput + 用户自定义）
+        -- Classes (default PSInput / VSInput + user-defined)
         local classString = "//-----------Classes\n"
         classString = classString .. [[
 struct PSInput{
@@ -133,7 +133,7 @@ struct VSInput{
         end
         shaderString = shaderString .. fncString .. "\n"
 
-        -- Main Render（若启用）
+        -- Main Render (if enabled)
         local mainRenderFunction = shaderData.mainRenderFunction
         if mainRenderFunction then
             local fncMainString = "//-----------Main Render Function\n"
@@ -167,7 +167,7 @@ struct VSInput{
 
 --[[
 ================================================================================
-惰性重建：数据变更后标记 regenerateNeeded，getShader 时真正 dxCreateShader
+Lazy rebuild: mark regenerateNeeded after data changes; call dxCreateShader for real in getShader
 ================================================================================
 ]]
     getShader = function(self)
@@ -184,7 +184,7 @@ struct VSInput{
 
 --[[
 ================================================================================
-shaderData 修改 API（老版同名函数，去掉 dgsSetData / dgsElementData 间接层）
+shaderData modification API (same function names as the old version, without the dgsSetData / dgsElementData indirection layer)
 ================================================================================
 ]]
     setMacro = function(self, key, value)
@@ -294,7 +294,7 @@ shaderData 修改 API（老版同名函数，去掉 dgsSetData / dgsElementData 
 
 --[[
 ================================================================================
-Render（作为独立树节点时：画出自己的 shader）
+Render (when it is an independent tree node: draw its own shader)
 ================================================================================
 ]]
     render = function(self)
@@ -315,10 +315,10 @@ Render（作为独立树节点时：画出自己的 shader）
 
 --[[
 ================================================================================
-注册为可绘制插件（对应老版 dgsCustomTexture["dgs-dxdynamicshader"]）
+Register as a drawable plugin (corresponds to old dgsCustomTexture["dgs-dxdynamicshader"])
 
-任何地方 dgsDrawImage(..., image = dgsDynamicShader 实例, ...) 都会走这里，
-而不是把实例当纹理交给 dxDrawImage。签名见 core/functions/drawable.lua。
+Anywhere dgsDrawImage(..., image = dgsDynamicShader instance, ...) is called, it goes here,
+instead of passing the instance as a texture to dxDrawImage. See core/functions/drawable.lua for the signature.
 ================================================================================
 ]]
 local function drawDynamicShader(posX, posY, width, height, _, _, _, _, drawable, rotation, rotationX, rotationY, color, postGUI, isInRndTgt)
@@ -333,13 +333,13 @@ end
 dgsRegisterCustomTexture("dgs-dynamicshader", drawDynamicShader)
 dgsRegisterCustomTexture("dgs-dxdynamicshader", drawDynamicShader)
 
--- 类型标记：声明本组件为插件（位于 plugin/ 目录）。
+-- Type marker: declares this component as a plugin (in the plugin/ directory).
 dgsRegisterType("dgs-dynamicshader", { plugin = true })
 dgsRegisterType("dgs-dxdynamicshader", { plugin = true })
 
 --[[
 ================================================================================
-旧版全局函数（dgsCreateDynamicShader / dgsDynamicShaderSet... 等）
+Old global functions (dgsCreateDynamicShader / dgsDynamicShaderSet..., etc.)
 ================================================================================
 ]]
 local function dynamicShaderOf(handle, name)

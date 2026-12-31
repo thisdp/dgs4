@@ -1,25 +1,25 @@
 --[[
 ================================================================================
-dgsElementShadow — 元素 box-shadow（CSS 语义）
+dgsElementShadow — element box-shadow (CSS semantics)
 ================================================================================
 
-CSS 对应：`box-shadow: [inset] offset-x offset-y blur [spread] color`，
-逗号分隔可写多条。
+CSS equivalent: `box-shadow: [inset] offset-x offset-y blur [spread] color`,
+comma-separated for multiple shadows.
 
-与 text-shadow 的分工：
-  · text-shadow → richText.lua（对"文字剪影"做模糊）
-  · box-shadow  → 本文件（对元素的圆角矩形盒子做阴影）
+Division of labor with text-shadow:
+  · text-shadow → richText.lua (blurs the "text silhouette")
+  · box-shadow  → this file (shadows the element's rounded-rectangle box)
 
-实现：
-  · blur == 0  → 直接画偏移/内缩的圆角矩形（S0，无缓存，1 次绘制）
-  · blur > 0   → 形状 → 临时 RT → dgsBlurFilter（mip 链默认） → 缓存 RT；之后每帧贴图
-  · inset      → 用"整块白 + 抠洞"得到内阴影环，模糊后裁在盒子内
+Implementation:
+  · blur == 0  → draw the offset/inset rounded rectangle directly (S0, no cache, 1 draw)
+  · blur > 0   → shape → temporary RT → dgsBlurFilter (mip chain by default) → cache RT; then blit each frame
+  · inset      → "whole white block + hole" gives the inner shadow ring; after blurring, clipped inside the box
 
-缓存键：形状尺寸/圆角/模糊/spread/inset（外阴影不含颜色与位置；
-内阴影含偏移，因为偏移会改变洞的位置）。颜色与透明度在贴图时乘。
+Cache key: shape size/corner radius/blur/spread/inset (outer shadows exclude color and position;
+inner shadows include offset because it moves the hole). Color and alpha are multiplied when blitting.
 
-降级：
-  · 模糊不可用 / RT 创建失败 → 退回实心偏移（外）或实心内缩（内）
+Fallback:
+  · blur unavailable / RT creation fails → solid offset (outer) or solid inset (inner)
 ================================================================================
 ]]
 
@@ -37,19 +37,19 @@ function dgsElementShadow.getStats()
 end
 
 --------------------------------------------------------------------------------
--- 颜色乘透明度（0xAARRGGBB）
+-- Color multiplied by alpha (0xAARRGGBB)
 --------------------------------------------------------------------------------
 
 function dgsElementShadow._alphaColor(color, alpha)
     local a = (mathfloor(color / 0x1000000) % 0x100) * (alpha or 1)
     a = mathfloor(a)
     if a < 0 then a = 0 elseif a > 255 then a = 255 end
-    -- 保留 RGB，只替换 alpha（曾经把 RGB 一起清零，导致所有阴影都是黑色）
+    -- Keep RGB and replace only alpha (once the RGB was zeroed too, making all shadows black)
     return (color % 0x1000000) + a * 0x1000000
 end
 
 --------------------------------------------------------------------------------
--- 圆角矩形（参考 MTA wiki 的 dxDrawRoundedRectangle 配方）
+-- Rounded rectangle (following the dxDrawRoundedRectangle recipe on the MTA wiki)
 --------------------------------------------------------------------------------
 
 local CIRCLE_SEGMENTS = 16
@@ -77,7 +77,7 @@ local function drawRoundedRect(x, y, w, h, radius, color, postGUI)
 end
 
 --------------------------------------------------------------------------------
--- 模糊缓存
+-- Blur cache
 --------------------------------------------------------------------------------
 
 local caches = {}   -- key -> { rt, w, h, pad, lastUsed }
@@ -127,7 +127,7 @@ local function getCache(key, builder)
     return cache
 end
 
--- 外阴影：形状 → 模糊 → 拷进缓存 RT
+-- Outer shadow: shape → blur → copy into the cache RT
 local function buildOuter(sw, sh, radius, blur)
     local pad = mathceil(blur * 1.5) + 2
     local tw, th = mathceil(sw) + pad * 2, mathceil(sh) + pad * 2
@@ -163,7 +163,7 @@ local function buildOuter(sw, sh, radius, blur)
     return { rt = rt, w = tw, h = th, pad = pad }
 end
 
--- 内阴影：整块白 → 抠洞 → 模糊 → 裁在盒子内
+-- Inner shadow: whole white block → cut hole → blur → clip inside the box
 local function buildInset(w, h, radius, blur, spread, ox, oy)
     w, h = mathceil(w), mathceil(h)
     if w <= 0 or h <= 0 or w > 4096 or h > 4096 then return nil end
@@ -176,7 +176,7 @@ local function buildInset(w, h, radius, blur, spread, ox, oy)
         return nil
     end
 
-    -- 白色 = 阴影区域；再用 "none" 混合把中间挖掉（写入透明）
+    -- White = shadow area; then use "none" blending to cut out the middle (write transparent)
     dxSetBlendMode("overwrite")
     dxDrawRectangle(0, 0, w, h, 0xFFFFFFFF)
     drawRoundedRect(ox + spread, oy + spread,
@@ -204,7 +204,7 @@ local function buildInset(w, h, radius, blur, spread, ox, oy)
 end
 
 --------------------------------------------------------------------------------
--- 单条阴影绘制
+-- Draw a single shadow
 --------------------------------------------------------------------------------
 
 local function drawOne(spec, x, y, w, h, radius, alpha, postGUI)
@@ -225,7 +225,7 @@ local function drawOne(spec, x, y, w, h, radius, alpha, postGUI)
         if cache then
             dxDrawImage(x, y, w, h, cache.rt, 0, 0, 0, color, postGUI)
         else
-            -- 降级：实心内缩矩形（边线近似）
+            -- Fallback: solid inset rectangle (approximate edges)
             drawRoundedRect(x + spec.spread + spec.x, y + spec.spread + spec.y,
                 w - spec.spread * 2, h - spec.spread * 2,
                 mathmax(0, radius - spec.spread), color, postGUI)
@@ -253,19 +253,19 @@ local function drawOne(spec, x, y, w, h, radius, alpha, postGUI)
         dxDrawImage(px - cache.pad, py - cache.pad, cache.w, cache.h, cache.rt,
             0, 0, 0, color, postGUI)
     else
-        -- 降级：无模糊实心偏移
+        -- Fallback: solid offset with no blur
         dxDrawRectangle(px, py, sw, sh, color, postGUI)
     end
 end
 
 --------------------------------------------------------------------------------
--- 对外绘制
+-- Public drawing
 --------------------------------------------------------------------------------
 
 --[[
-在元素自身渲染之前调用。
-x, y, w, h 是元素在屏幕上的绝对矩形（cache.position / cache.size）。
-返回是否绘制了阴影。
+Called before the element renders itself.
+x, y, w, h are the element's absolute rectangle on screen (cache.position / cache.size).
+Returns whether a shadow was drawn.
 ]]
 function dgsElementShadow.draw(element, x, y, w, h)
     if not dgsElementShadow.enabled then return false end
@@ -276,7 +276,7 @@ function dgsElementShadow.draw(element, x, y, w, h)
     local raw = dt.boxShadow
     if raw == nil then return false end
 
-    -- 解析结果缓存在元素上（raw 换了才重新解析）
+    -- The parsed result is cached on the element (reparsed only when raw changes)
     if dt._boxShadowRaw ~= raw then
         dt._boxShadowRaw = raw
         dt._boxShadowList = dgsTextShadow.parseBox(raw)
@@ -285,11 +285,11 @@ function dgsElementShadow.draw(element, x, y, w, h)
     local list = dt._boxShadowList
     if not list or #list == 0 then return false end
 
-    local radius = tonumber(dt.borderRadius) or 0
+    local radius = dt.box and mathmax(dgsBoxStyle.resolveRadii(dt.box, w, h)) or 0
     local alpha = dt.cache.alpha or 1
     local postGUI = dt.postGUI
 
-    -- CSS：先声明的阴影画在上层 → 倒序绘制
+    -- CSS: shadows declared first are drawn on top → draw in reverse
     for i = #list, 1, -1 do
         drawOne(list[i], x, y, w, h, radius, alpha, postGUI)
     end
@@ -297,7 +297,7 @@ function dgsElementShadow.draw(element, x, y, w, h)
     return true
 end
 
--- 兼容旧接口：返回第一条解析后的规范
+-- Compatibility with the old interface: return the first parsed spec
 function dgsElementShadow.normalize(shadow)
     local list = dgsTextShadow.parseBox(shadow)
     return list and list[1] or nil

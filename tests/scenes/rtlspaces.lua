@@ -1,4 +1,4 @@
--- 一行里有从右往左的文字、又夹着一长串空格：每一行的空格都应该看得见，最短那行只有一个
+-- A line with right-to-left text and a long run of spaces: the spaces on every line should be visible; the shortest line has only one
 local T = "مگه و میانگیaa                    ن حجم"
 local short = "مگه و میانگیaa ن حجم"
 local memo = dgsCreateMemo(60, 60, 700, 120, T, false)

@@ -1,11 +1,11 @@
 --[[
 ================================================================================
-兼容 DGS 3：图表
+DGS 3 compatibility: charts
 ================================================================================
 
-旧版 DGS 3 的 chart 只有 "line" 一个处理器（bar/pie/area 是未完成的 DGS 4 类里
-另写的一套，没对上旧导出接口，已随旧插件删除）。这里保留旧版 10 个导出和
-updateNextFrame 延迟刷新：数据没变时只重画已经算好的 SVG，不会每帧重建节点。
+The old DGS 3 chart had only one handler, "line" (bar/pie/area were a separate set written in the unfinished DGS 4 classes,
+not matching the old exported interface, and were removed with the old plugins). Here the old 10 exports are kept, plus
+updateNextFrame delayed refresh: when data is unchanged, only the already-computed SVG is redrawn, without rebuilding nodes every frame.
 ================================================================================
 ]]
 dgsRegisterPluginType("dgs-dxchart")
@@ -237,7 +237,7 @@ function dgsChartRemoveDataset(chart,datasetID)
 	local eleData = dgsElementData[chart]
 	local datasets = eleData.datasets
 	if datasets[datasetID] then
-		-- 旧版这里误用了 [1]（数据表），SVG 节点在 [0]
+		-- The old version mistakenly used [1] here (the data table); the SVG node is at [0]
 		dgsSVGDestroyNode(datasets[datasetID][0])
 		table.remove(datasets,datasetID)
 		dgsSetData(chart,"updateNextFrame",true)

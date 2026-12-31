@@ -1,4 +1,4 @@
--- 旧版 dgsLabelSetColor(元素, color, true) 重载：第二个参数是打包颜色，第三个是 true。
+-- Old dgsLabelSetColor(element, color, true) overload: the second argument is a packed color and the third is true.
 local label = dgsCreateLabel(20, 20, 200, 30, "hello", false)
 
 dgsLabelSetColor(label, tocolor(10, 20, 30, 128), true)

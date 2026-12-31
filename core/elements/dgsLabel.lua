@@ -1,15 +1,15 @@
 --[[
 ================================================================================
-DGS4 标签
+DGS4 label
 ================================================================================
 
-  setText("Hello")                       一段文字
-  setText({ {text="A", color=红}, … })    分段的富文本，每段可以有自己的颜色、字体、大小、背景
-  setText({ {image=贴图, width=20} })     文字中间放图片
-  setText(dgsHTMLLoader.parse("<b>X</b>")) 用 HTML 写
+  setText("Hello")                       one block of text
+  setText({ {text="A", color=red}, … })    segmented rich text; each segment can have its own color, font, size, background
+  setText({ {image=tex, width=20} })     place an image in the middle of the text
+  setText(dgsHTMLLoader.parse("<b>X</b>")) write in HTML
 
-颜色码 #RRGGBB：colorCoded = true 按颜色码解释，false 原样显示，不设（nil）时自动识别。
-阿拉伯文、希伯来文自动按从右往左排。
+Color codes #RRGGBB: colorCoded = true interprets them, false displays literally, unset (nil) auto-detects.
+Arabic and Hebrew are automatically laid out right to left.
 ]]
 
 class "dgsLabel" { extends = { dgsElement2D },
@@ -35,7 +35,7 @@ class "dgsLabel" { extends = { dgsElement2D },
         return dgsElement2D.destroy(self)
     end,
 
-    -- 文字后面的底色，跟着文字的大小走
+    -- Background color behind the text, following the text's size
     setBackgroundColor = function(self, color)
         self.dt.textBackground = color or nil
         self:markPaint()
@@ -43,7 +43,7 @@ class "dgsLabel" { extends = { dgsElement2D },
     end,
     getBackgroundColor = function(self) return self.dt.textBackground end,
 
-    -- CSS 模糊阴影有多浓，默认 1
+    -- How dense the CSS blurred shadow is, default 1
     setTextShadowIntensity = function(self, value)
         self.dt.textShadowIntensity = tonumber(value) or 1
         self:markPaint()

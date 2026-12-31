@@ -1,36 +1,36 @@
 --[[
 ================================================================================
-DGS4 动图
+DGS4 animated images
 ================================================================================
 
-  local gif = dgsCreateGIF("smile.gif")         路径，或整个文件的内容
-  dgsImageSetImage(图片, gif)                   能放图片的地方都能放：图片、按钮、富文本……
+  local gif = dgsCreateGIF("smile.gif")         path, or the entire file contents
+  dgsImageSetImage(image, gif)                  anywhere an image fits: images, buttons, rich text...
   dgsGIFPlay(gif)
 
-省 CPU：每帧最多花 BUDGET 毫秒在后台解码，边放边解；没解完就停在最后解好的那一帧等。
-        LZW 按"一段一段"拼像素，不是一个一个拼，Lua 里不用给每个像素建一项。
-省显存：每一帧只存变了的那一块，放的时候画到同一张画布上（浏览器也是这样做的）。
-        KEEP 毫秒没画过就把贴图全放掉，只留原文件，再露出来时重新解码。
+Saves CPU: spend at most BUDGET milliseconds per frame decoding in the background, playing while decoding; if not finished, it waits on the last decoded frame.
+        LZW assembles pixels "segment by segment", not one by one, so Lua does not create an entry per pixel.
+Saves VRAM: each frame only stores the rectangle that changed, and playback draws onto the same canvas (browsers do this too).
+        After KEEP milliseconds without drawing, all textures are dropped and only the original file remains; they are decoded again when shown.
 
-和 DGS3 不同：透明的像素露出上一帧（DGS3 会挖成洞）；延时写 0 的按 100 毫秒放，和浏览器一样；
-不循环的放完以后停下来，并触发 onDgsGIFStop。
+Unlike DGS3: transparent pixels reveal the previous frame (DGS3 cuts holes); frames with a 0 delay play at 100 milliseconds, like browsers;
+non-looping GIFs stop after the last frame and trigger onDgsGIFStop.
 ]]
 
 local byte, sub, char, rep, concat = string.byte, string.sub, string.char, string.rep, table.concat
 local floor, min, max = math.floor, math.min, math.max
 local getTickCount, isElement = getTickCount, isElement
 
-local BUDGET = 4                    -- 所有动图加起来，每帧最多解码多少毫秒
-local AHEAD = 3                     -- 提前解几帧
-local KEEP = 10000                  -- 多久没画就放掉贴图
-local MAX_PIXELS = 4096 * 4096      -- 再大就不解了
+local BUDGET = 4                    -- Total milliseconds spent decoding per frame across all animated images
+local AHEAD = 3                     -- How many frames to decode ahead
+local KEEP = 10000                  -- How long without drawing before textures are dropped
+local MAX_PIXELS = 4096 * 4096      -- Anything larger is not decoded
 local CLEAR = "\0\0\0\0"
 local POWER = {}
 for i = 0, 40 do POWER[i] = 2 ^ i end
 
 local deadline = 0
 
--- ==================== 读文件结构 ====================
+-- ==================== Read file structure ====================
 
 local function u16(s, pos)
     local a, b = byte(s, pos, pos + 1)
@@ -46,7 +46,7 @@ local function skipBlocks(s, pos)
     end
 end
 
--- 只记每一帧在文件里的位置，不复制数据
+-- Only remember each frame's position in the file; do not copy data
 local function parse(raw)
     local head = sub(raw, 1, 6)
     if head ~= "GIF87a" and head ~= "GIF89a" then error("not a GIF file", 0) end
@@ -83,19 +83,19 @@ local function parse(raw)
             pos = skipBlocks(raw, pos + 1)
             frame.full = frame.x == 0 and frame.y == 0 and frame.w >= gif.w and frame.h >= gif.h
             local last = gif[#gif]
-            -- 从哪一帧开始画就够了：盖满整张的，或者上一帧放完会整张擦掉的
+            -- Which frame is enough to start from: a full-cover frame, or one whose previous frame clears the whole image
             frame.key = (not last or frame.full and not transparent or last.full and last.disposal == 2) and #gif + 1 or last.key
             if frame.w * frame.h <= MAX_PIXELS then gif[#gif + 1] = frame end
             delay, transparent, disposal = 10, nil, 0
         else
-            break                   -- 结束标记，或者文件断在这里：前面的照样能放
+            break                   -- End marker, or the file ends here: the frames before it still play
         end
     end
     if #gif == 0 then error("no frames", 0) end
     return gif
 end
 
--- ==================== 解码 ====================
+-- ==================== Decode ====================
 
 local function pause()
     if getTickCount() >= deadline then coroutine.yield() end
@@ -112,9 +112,9 @@ local function readPalette(raw, at)
 end
 
 --[[
-LZW。dict[编号] 是一段现成的像素（每个 4 字节），first[编号] 是它的第一个像素：
-解出一个编号就接上一整段，循环次数是编号的个数，比像素少得多。
-新编号 = base 里的一段 + last 里的一个像素，多数编号一次也用不到，所以等用到时才拼。
+LZW. dict[code] is a ready-made run of pixels (4 bytes each), and first[code] is its first pixel:
+decoding a code appends a whole run; the loop runs once per code, far fewer than pixels.
+A new code = a run from base + one pixel from last; most codes are never used, so they are built only when needed.
 ]]
 local function unpackPixels(raw, frame)
     local palette = readPalette(raw, frame.palette)
@@ -140,7 +140,7 @@ local function unpackPixels(raw, frame)
     local width, limit, free = least + 1, reset * 2, reset + 2
     local buffer, bits, pos = 0, 0, 1
     local out, n, done, need = {}, 0, 0, frame.w * frame.h * 4
-    local previous, head            -- 上一段，和它的第一个像素
+    local previous, head            -- The previous run, and its first pixel
     while done < need do
         if bits < width then
             local a, b, c = byte(data, pos, pos + 2)
@@ -194,7 +194,7 @@ local function decodeFrame(raw, frame)
     if frame.w * frame.h == 0 then frame.texture = false return end
     local pixels = unpackPixels(raw, frame)
     pause()
-    -- 先建空贴图再写像素，大小一点不差；直接用像素建会被放大到 2 的次方，画面发虚
+    -- Create an empty texture first, then write pixels, so the size is exact; creating it directly from pixels would round up to a power of 2 and look blurry
     local texture = dxCreateTexture(frame.w, frame.h, "argb", "clamp")
     if texture then
         dxSetTexturePixels(texture, pixels .. char(frame.w % 256, floor(frame.w / 256), frame.h % 256, floor(frame.h / 256)))
@@ -202,10 +202,10 @@ local function decodeFrame(raw, frame)
     frame.texture = texture
 end
 
--- ==================== 每帧 ====================
+-- ==================== Per frame ====================
 
-local shown = {}            -- 最近画过的动图
-local queue = {}            -- 要解码的，轮流来
+local shown = {}            -- Recently drawn animated images
+local queue = {}            -- Those needing decode, served in rotation
 
 local function step(now)
     for gif in pairs(shown) do
@@ -227,13 +227,13 @@ end
 gBeforeRender[#gBeforeRender + 1] = function() step(getTickCount()) end
 
 addEventHandler("onClientRestore", root, function(cleared)
-    if cleared then for gif in pairs(shown) do gif.composed = nil end end       -- 画布内容没了，下一帧从头合成
+    if cleared then for gif in pairs(shown) do gif.composed = nil end end       -- Canvas contents are gone; compose from scratch next frame
 end)
 
--- ==================== 动图 ====================
+-- ==================== Animated images ====================
 
 class "dgsGIF" { extends = { dgsElement },
-    noLifeEvents = true,       -- 不在界面树里，和 DGS 3 一样不触发 onDgsCreate、onDgsDestroy；同时开着 DGS 3 时，它收到不认识的类型会报错
+    noLifeEvents = true,       -- Not in the UI tree, and like DGS 3 it does not trigger onDgsCreate/onDgsDestroy; when DGS 3 is also running, it errors on unrecognized types
     dgsGIF = function(self, input, lazyLoad)
         local raw = input
         if sub(input, 1, 4) ~= "GIF8" then
@@ -251,7 +251,7 @@ class "dgsGIF" { extends = { dgsElement },
         dt.size = { frames.w, frames.h }
         dt.playing, dt.loop, dt.speed, dt.lazyLoad = false, true, 1, lazyLoad ~= false
         self.raw, self.frames, self.decoded, self.current, self.time = raw, frames, 0, 1, 0
-        self.starts = {}                    -- 每一帧从第几毫秒开始
+        self.starts = {}                    -- Millisecond timestamp at which each frame starts
         local at, direct = 0, true
         for i = 1, #frames do
             self.starts[i] = at
@@ -259,7 +259,7 @@ class "dgsGIF" { extends = { dgsElement },
             direct = direct and frames[i].full and frames[i].key == i and frames[i].w == frames.w and frames[i].h == frames.h
         end
         self.length = at
-        self.direct = direct                -- 每一帧都是完整的一张：不用画布，直接画那一帧
+        self.direct = direct                -- Each frame is a complete image: no canvas, just draw that frame
         if not dt.lazyLoad then self:want(#frames) end
         return self
     end,
@@ -279,9 +279,9 @@ class "dgsGIF" { extends = { dgsElement },
         self.canvas, self.composed, self.decoded, self.worker, self.target = nil, nil, 0, nil, nil
     end,
 
-    -- ==================== 解码 ====================
+    -- ==================== Decode ====================
 
-    -- 解到第 count 帧
+    -- Decode up to frame count
     want = function(self, count)
         count = min(count, #self.frames)
         if count <= max(self.target or 0, self.decoded) or self.failed then return end
@@ -313,9 +313,9 @@ class "dgsGIF" { extends = { dgsElement },
         return self.decoded < (self.target or 0)
     end,
 
-    -- ==================== 合成 ====================
+    -- ==================== Compose ====================
 
-    -- 让画布上是第 n 帧
+    -- Make the canvas show frame n
     compose = function(self, n)
         if self.direct or self.composed == n then return end
         local frames = self.frames
@@ -329,12 +329,12 @@ class "dgsGIF" { extends = { dgsElement },
         dxSetRenderTarget(self.canvas, fresh)
         for i = from + 1, n do
             local last = i > 1 and not (fresh and i == from + 1) and frames[i - 1]
-            if last and last.disposal == 2 then             -- 上一帧放完要擦掉
+            if last and last.disposal == 2 then             -- Erase when the previous frame finishes
                 dxSetBlendMode("overwrite")
                 dxDrawRectangle(last.x, last.y, last.w, last.h, 0)
             end
             local frame = frames[i]
-            if frame.texture and (i == n or frame.disposal ~= 3) then      -- 3：放完恢复成放之前的样子，路过时就不画
+            if frame.texture and (i == n or frame.disposal ~= 3) then      -- 3: when finished, restore to the state before it played; do not draw while passing through
                 dxSetBlendMode("blend")
                 dxDrawImage(frame.x, frame.y, frame.w, frame.h, frame.texture)
             end
@@ -354,7 +354,7 @@ class "dgsGIF" { extends = { dgsElement },
         if index > self.decoded then
             self:want(index + AHEAD)
             index = self.decoded
-            if dt.playing then self:setTime(self.starts[index + 1] - 1, now) end       -- 等解码，时间先停住
+            if dt.playing then self:setTime(self.starts[index + 1] - 1, now) end       -- Waiting for decode, pause time
         elseif dt.playing then
             self:want(index + AHEAD)
         end
@@ -363,7 +363,7 @@ class "dgsGIF" { extends = { dgsElement },
         if dt.playing and not dt.loop and self:getTime(now) >= self.length then self:stop() end
     end,
 
-    -- 画图的地方每帧来问现在用哪张贴图（见 renderer.lua 的 dgsDrawProvider）
+    -- The drawing code asks each frame which texture to use now (see dgsDrawProvider in renderer.lua)
     getDrawTexture = function(self)
         self.used = true
         if not shown[self] then
@@ -377,7 +377,7 @@ class "dgsGIF" { extends = { dgsElement },
     end,
     getImageSize = function(self) return self.frames.w, self.frames.h end,
 
-    -- ==================== 播放 ====================
+    -- ==================== Playback ====================
 
     frameAt = function(self, time)
         local starts, i = self.starts, self.current
@@ -386,7 +386,7 @@ class "dgsGIF" { extends = { dgsElement },
         return i
     end,
 
-    -- 放到第几毫秒了（按原来的速度算）
+    -- Playback position in milliseconds (at the original speed)
     getTime = function(self, now)
         local dt = self.dt
         if not dt.playing then return self.time end
@@ -401,7 +401,7 @@ class "dgsGIF" { extends = { dgsElement },
     play = function(self, speed, frame)
         local dt = self.dt
         local time = frame and self.starts[max(1, min(#self.frames, floor(frame)))] or self:getTime()
-        if time >= self.length then time = 0 end            -- 上次放完了，从头来
+        if time >= self.length then time = 0 end            -- The last run finished; start over
         if speed and speed > 0 then dt.speed = speed end
         self:setTime(time)
         dt.playing = true
@@ -440,7 +440,7 @@ class "dgsGIF" { extends = { dgsElement },
     getSize = function(self) return self.frames.w, self.frames.h end,
     getImageCount = function(self) return #self.frames end,
 
-    -- 每一帧完整的图。解码在后台进行，返回的表会慢慢填满；调用过以后贴图就一直留着
+    -- Complete images for every frame. Decoding happens in the background and the returned table fills in over time; once called, textures stay around
     getImages = function(self)
         if not self.images then
             self.images = {}

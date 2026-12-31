@@ -1,14 +1,14 @@
 --[[
 ================================================================================
-DGS4 表工具库 - 来自old_dgs的表操作函数
+DGS4 table utility library - table operations from old_dgs
 ================================================================================
 ]]
 
--- ==================== 本地加速 ====================
+-- ==================== Local acceleration ====================
 local tableInsert = table.insert
 local tableRemove = table.remove
 
--- ==================== 基础查找和删除 ====================
+-- ==================== Basic lookup and removal ====================
 
 function table.find(t, key)
     for k, v in next, t do
@@ -38,7 +38,7 @@ function table.removeItemFromArray(t, item)
     return false
 end
 
--- ==================== 计数 ====================
+-- ==================== Counting ====================
 
 function table.count(t)
     local cnt = 0
@@ -59,7 +59,7 @@ function table.deepcount(tabl)
     return cnt
 end
 
--- ==================== 复制 ====================
+-- ==================== Copy ====================
 
 function table.deepCopy(obj)
     local InTable = {}
@@ -85,7 +85,7 @@ function table.shallowCopy(obj)
     return InTable
 end
 
--- ==================== 键操作 ====================
+-- ==================== Key operations ====================
 
 function table.getKeys(obj)
     local newTable = {}
@@ -96,7 +96,7 @@ function table.getKeys(obj)
     return newTable
 end
 
--- ==================== 合并和补集 ====================
+-- ==================== Merge and complement ====================
 
 function table.merger(...)
     local tab = {...}

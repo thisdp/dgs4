@@ -1,5 +1,5 @@
-// 诊断用：useTexture=1 时采样 tex0，否则输出纯色，用于区分
-// "dxDrawImage(shader) 画不出来" 还是 "RT 不能作为 shader 纹理"
+// diagnostic: with useTexture=1 sample tex0, otherwise output a solid color, to distinguish
+// "dxDrawImage(shader) does not draw" vs "an RT cannot be a shader texture"
 texture tex0;
 
 float useTexture = 1.0;

@@ -1,7 +1,7 @@
--- 根级元素的顺序：bottom < center < top；同层后建的在上面；dgsLowerElement 放到
--- 本层最底下。随机建 200 个、反复改层/前后移动/设层内序号，每一步都和旧写法的
--- 顺序表逐个元素比对。根表的成员缓存、从尾往前找都不能改变这四条规则。
--- 只测 DGS4（用的是 DGS4 的根表和内部元素类）。
+-- Root element order: bottom < center < top; within a layer, later-created ones are on top; dgsLowerElement puts one
+-- at the bottom of its layer. Randomly create 200 elements, repeatedly change layers/move before/after/set the slot within the layer, and compare each step element by element against the old code's
+-- order list. The root table's membership cache and searching from the tail backwards must not change these four rules.
+-- Only tests DGS4 (uses DGS4's root table and internal element classes).
 if version ~= "dgs4" then return end
 local dgs = Sim.resources.dgs.env
 local bad = 0
@@ -12,7 +12,7 @@ local function eq(name, got, want)
     end
 end
 
--- 先建再毁一个，把元素模块的懒加载做掉，免得它偷偷动根表
+-- Create and destroy one first to finish lazy-loading the element module, so it does not quietly touch the root table
 local warm = dgs.dgsImage(nil, 0, 0, 1, 1)
 warm:destroy()
 
@@ -20,7 +20,7 @@ math.randomseed(20261228)
 local ref = {}
 for i, element in ipairs(dgs.dgsGetRootElements()) do ref[i] = element end
 
--- 旧写法：从头往后扫的 rootIndex / layerSlot。只用来生成参考顺序。
+-- Old approach: rootIndex / layerSlot scanning forward from the head. Used only to generate the reference order.
 local layerOrder = { bottom = 1, center = 2, top = 3 }
 local function clamp(value, low, high)
     if value < low then return low elseif value > high then return high else return value end
@@ -67,7 +67,7 @@ local function oldSetCurrentLayerIndex(element, wanted)
             count = count + 1
         end
     end
-    if first == 0 then first = oldLayerSlot(layer, true) end      -- 旧写法放到整张表最后，会盖住上面的层；这是有意改的
+    if first == 0 then first = oldLayerSlot(layer, true) end      -- The old approach placed it at the end of the whole table, covering layers above; this change is intentional
     table.insert(ref, first + clamp(wanted, 1, count + 1) - 1, element)
 end
 
@@ -95,7 +95,7 @@ for i = 1, 200 do
     oldAdd(element)
     compare("create " .. i)
 
-    -- 建成后再打乱层：每次 setLayer 都要从根表拿掉再按新层插回去
+    -- Shuffle layers after creation: every setLayer removes from the root table and reinserts according to the new layer
     dgs.dgsSetElementLayer(element, layers[math.random(1, 3)])
     oldSetLayer(element)
     compare("layer " .. i)
@@ -113,8 +113,8 @@ for i = 1, 200 do
     end
 end
 
--- compat 的 dgsSetCurrentLayerIndex 以前直接 table.remove/insert gRenderRoots；
--- 现在走根表函数，也要和旧算法一致。
+-- The compat dgsSetCurrentLayerIndex used to table.remove/insert gRenderRoots directly;
+-- now it goes through the root table functions and must also match the old algorithm.
 for i = 1, 40 do
     local element = created[math.random(1, #created)]
     local wanted = math.random(1, 5)
@@ -123,7 +123,7 @@ for i = 1, 40 do
     compare("layer index " .. i)
 end
 
--- 这一层只有它自己时，设序号也不能跑到上面的层里
+-- When it is the only one in its layer, setting the index must not move it into a higher layer
 do
     local bottoms = {}
     for _, element in ipairs(created) do if element.dt.layer == "bottom" then bottoms[#bottoms + 1] = element end end
@@ -137,7 +137,7 @@ do
     eq("最底层还在最底下", dgs.dgsGetRootElements()[1] == bottoms[1], true)
 end
 
--- 按创建顺序销毁（批量删根元素时位置提示要能跟上，剩余顺序也不能变）
+-- Destroy in creation order (when batch-deleting root elements the position hint must keep up, and the remaining order must not change)
 for i = 1, #created do
     created[i]:destroy()
     oldRemove(created[i])

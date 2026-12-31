@@ -1,54 +1,54 @@
 --[[
 ================================================================================
-兼容 DGS 3：SVG
+DGS 3 compatibility: SVG
 ================================================================================
 
-MTA 原生 svg element 的可绘制接入层。svg 由引擎 svgCreate 创建（不是 DGS class
-实例），所以这里保持【函数式 API】而非 class —— 老版 dgsCreateSVG / dgsSVGGetDocument
-等函数同名同签名，让老脚本无痛迁移。
+Drawable access layer for MTA's native svg element. The svg is created by the engine's svgCreate (not a DGS class
+instance), so this keeps a [functional API] rather than a class — the old dgsCreateSVG / dgsSVGGetDocument
+functions keep the same names and signatures, so old scripts migrate painlessly.
 
-与老版"createElement+dgsSetData 架构"的差异：
-  - 不再用 dgsElementData[svg] 存 document 状态，改 module 级弱表（避免泄漏）：
-      dgsSVGXMLRef  —— XML 根节点 → svg element（dgsSVGMarkUpdate 反查用）
-      dgsSVGState   —— svg element → 缓存的 document
-    dgsSVGGetDocument 必须返回同一个 XML 根节点，否则改了节点以后
-    dgsSVGMarkUpdate 找不到对应的 svg，画面不会跟着变。
-  - 绘制分发：dgsGetPluginType(svg) 回退到 dgsTypeOf(svg) = "svg"，
-    因此注册 dgsRegisterCustomTexture("svg", drawer)（老版是 "dgs-dxsvg"）。
-  - 节点改完立即 svgSetDocumentXML：DGS 4 会缓存绘制指令，不能等下次重绘才应用。
+Differences from the old "createElement+dgsSetData architecture":
+  - Document state is no longer kept in dgsElementData[svg]; a module-level weak table is used instead (to avoid leaks):
+      dgsSVGXMLRef  —— XML root node → svg element (used by dgsSVGMarkUpdate for reverse lookup)
+      dgsSVGState   —— svg element → cached document
+    dgsSVGGetDocument must return the same XML root node, otherwise after a node changes
+    dgsSVGMarkUpdate cannot find the matching svg and the picture will not update.
+  - Draw dispatch: dgsGetPluginType(svg) falls back to dgsTypeOf(svg) = "svg",
+    so dgsRegisterCustomTexture("svg", drawer) is registered (the old version used "dgs-dxsvg").
+  - After a node changes, call svgSetDocumentXML immediately: DGS 4 caches draw commands, so it cannot wait for the next repaint.
 
-老版 svg.lua 有 6 处 bug，此处一并修正：
-  1. dgsCreateSVG 的 `not(type(w) == "number")` —— not 优先级高于 ==，恒 false
-  2. dgsSVGMarkUpdate 的 `not dgsGetPluginType(ele) == "dgs-dxsvg"` —— 同上恒 false
-  3. dgsSVGGetSize / dgsSVGSetSize 用未定义的 dgsEle（应为 svg）
-  4. dgsSVGNodeGetElementStyle / SetElementStyle 用未定义的 fromStyle / toStyle
-     （实际定义的是 svgFromStyle / svgToStyle）
-  5. svgFromStyle 用未定义的 split（应为 string.split）
-  6. dgsSVGGetRawDocument 依赖老版 dgsTypeOf 的 "xml-node"，新版是 "garbage"，
-     改 xmlNodeGetName 探测
+The old svg.lua had 6 bugs, all fixed here:
+  1. dgsCreateSVG's `not(type(w) == "number")` — not binds tighter than ==, so it is always false
+  2. dgsSVGMarkUpdate's `not dgsGetPluginType(ele) == "dgs-dxsvg"` — same as above, always false
+  3. dgsSVGGetSize / dgsSVGSetSize use undefined dgsEle (should be svg)
+  4. dgsSVGNodeGetElementStyle / SetElementStyle use undefined fromStyle / toStyle
+     (actually defined as svgFromStyle / svgToStyle)
+  5. svgFromStyle uses undefined split (should be string.split)
+  6. dgsSVGGetRawDocument relies on old dgsTypeOf "xml-node"; the new version is "garbage",
+     so changed to probe with xmlNodeGetName
 ================================================================================
 ]]
 
 local dxDrawImage = dxDrawImage
 local dxDrawImageSection = dxDrawImageSection
 
--- XML 根节点 → svg element（弱 key：svg document 被 svg element 持有，不会提前回收）
+-- XML root node → svg element (weak key: the svg document is held by the svg element, so it is not collected early)
 local dgsSVGXMLRef = setmetatable({}, {__mode = "k"})
--- svg element → 缓存的 XML document
+-- svg element → cached XML document
 local dgsSVGState = setmetatable({}, {__mode = "k"})
 
 local function rememberDocument(svg)
     local state = dgsSVGState[svg]
     if state then return state end
     local document = svgGetDocumentXML(svg)
-    if not document then return {} end      -- 还没有内容，下次再取
+    if not document then return {} end      -- No content yet; try again next time
     state = { document = document }
     dgsSVGState[svg] = state
     dgsSVGXMLRef[document] = svg
     return state
 end
 
--- @dgsLazy 首次调用 dgsCreateSVG 才加载
+-- @dgsLazy loads only on the first call of dgsCreateSVG
 function dgsCreateSVG(...)
     local svg
     if select("#", ...) == 3 then
@@ -74,7 +74,7 @@ function dgsSVGGetDocument(svg)
     return rememberDocument(svg).document
 end
 
--- 从 XML 节点向上找到所属 svg element，立刻把改过的 document 同步给引擎
+-- Walk up from the XML node to the owning svg element and immediately sync the modified document to the engine
 function dgsSVGMarkUpdate(ele)
     local cnt = 0
     while ele do
@@ -341,7 +341,7 @@ function dgsSVGGetRawDocument(svgDoc)
         local state = dgsSVGState[svgDoc]
         return dgsSVGGetRawDocument(state and state.document or svgGetDocumentXML(svgDoc))
     elseif svgDocType == "xml-node" then
-        -- XML 节点：写到临时文件再读回，得到序列化字符串
+        -- XML node: write to a temporary file and read it back to get the serialized string
         local fName = "tmpSVG" .. getTickCount() .. ".xml"
         local f = xmlCreateFile(fName, xmlNodeGetName(svgDoc))
         dgsSVGCopyNodeContent(svgDoc, f)
@@ -573,13 +573,13 @@ SVGElementAttribute = {
 
 --[[
 ================================================================================
-注册为可绘制插件。
+Register as a drawable plugin.
 
-dgsGetPluginType(svg) 对原生 svg element 回退到 dgsTypeOf(svg) = "svg"，
-所以这里注册名是 "svg"（老版 dgsCustomTexture 里是 "dgs-dxsvg"）。
-新版 dgsDrawImage / dgsDrawImageSection 调用 drawer 时第 5~8 参数固定传 nil，
-u/v/usize/vsize 恒 nil → 走 dxDrawImage 整图分支；保留 u/v 判断是为将来
-dgsDrawImageSection 传 section 参数时能无缝兼容。
+dgsGetPluginType(svg) falls back to dgsTypeOf(svg) = "svg" for native svg elements,
+so the registered name here is "svg" (in the old dgsCustomTexture it was "dgs-dxsvg").
+When the new dgsDrawImage / dgsDrawImageSection call drawer, arguments 5~8 are always nil,
+so u/v/usize/vsize are always nil → the whole-image dxDrawImage branch is used; the u/v check is kept for seamless
+compatibility when dgsDrawImageSection passes a section argument in the future.
 ]]
 dgsRegisterCustomTexture("svg", function(posX, posY, width, height, u, v, usize, vsize, drawable, rotation, rotationX, rotationY, color, postGUI, isInRndTgt)
     local svg = drawable

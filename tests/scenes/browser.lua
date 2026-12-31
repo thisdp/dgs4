@@ -1,4 +1,4 @@
--- 网页浏览器：发给网页的鼠标、滚轮、焦点，大小、暂停
+-- Web browser: mouse, wheel and focus sent to the page; size; pause
 showCursor(true)
 local function sent(name) note(name, table.concat(Sim.pageInput or {}, " | ")) Sim.pageInput = {} end
 local b = dgsCreateBrowser(100, 80, 400, 300, false, nil, true, true, 800, 600)

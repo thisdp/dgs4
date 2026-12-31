@@ -1,12 +1,12 @@
 --[[
 ================================================================================
-兼容 DGS 3：数据表和类型
+DGS 3 compatibility: data tables and types
 ================================================================================
 
-compat/ 里是 DGS 3 的导出函数，旧脚本不用改就能用。DGS 4 自己的代码不依赖这里。
+compat/ holds DGS 3's exported functions, so old scripts keep working unchanged. DGS 4's own code does not depend on this.
 
-DGS 3 的着色器插件（圆角矩形、圆、模糊框……）返回的是真的着色器元素，数据放在 dgsElementData 里。
-这里保留这张表：着色器的数据就存在表里；DGS 4 的元素读写会转到它的属性上。
+DGS 3 shader plugins (rounded rectangle, circle, blur box, ...) return real shader elements with their data in dgsElementData.
+This table is kept here: shader data lives in it, and DGS 4 element reads/writes go to its properties.
 ]]
 
 local pluginData = {}
@@ -33,7 +33,7 @@ dgsElementData = setmetatable({}, {
     __newindex = function(_, element, value) pluginData[element] = value end,
 })
 
--- 存一个值：声明过的属性照常生效，没声明过的就当作附带的数据
+-- Store a value: declared properties take effect as usual; undeclared ones are stored as attached data
 function dgsStoreData(instance, key, value)
     if dgsGetTypeProperty(instance.dt.type, key) then return dgsSetProperty(instance, key, value) end
     instance.dt.props[key] = value
@@ -56,7 +56,7 @@ function dgsGetData(element, key)
     return data and data[key] or false
 end
 
--- 元素没了，它的数据和跟着它销毁的东西也清掉
+-- The element is gone; its data and anything destroyed with it are cleared
 function dgsDestroyAttached(list)
     for _, item in pairs(list or {}) do
         if isElement(item) then destroyElement(item) end
@@ -70,7 +70,7 @@ addEventHandler("onClientElementDestroy", resourceRoot, function()
     dgsDestroyAttached(data.autoDestroyList)
 end)
 
--- ==================== 类型 ====================
+-- ==================== Types ====================
 
 dgsPluginType = {}
 function dgsRegisterPluginType(typeName) dgsPluginType[typeName] = typeName end
@@ -111,9 +111,9 @@ end
 
 function dgsSetType(element, typeName) return dgsSetData(element, "customType", typeName) end
 
--- ==================== 着色器插件画自己的办法 ====================
+-- ==================== How shader plugins draw themselves ====================
 
--- dgsCustomTexture[插件类型] = function(x, y, w, h, u, v, us, vs, image, rot, rotX, rotY, color, postGUI)
+-- dgsCustomTexture[plugin type] = function(x, y, w, h, u, v, us, vs, image, rot, rotX, rotY, color, postGUI)
 dgsCustomTexture = {}
 
 gDrawerFinders[#gDrawerFinders + 1] = function(element)

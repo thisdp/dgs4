@@ -1,0 +1,15 @@
+-- sim-viewport: 640 360
+-- Probe seed 5131: does replacing a longer line re-clamp the horizontal text offset?
+local pane = dgsCreateScrollPane(113, 164, 191, 79, false)
+dgsSetProperty(pane, "changeOrder", false)
+local edit = dgsCreateEdit(0.3, 0.45, 0.2, 0.25, "中文换行", true, pane)
+Sim.step(4)
+note("initial", dgsGetText(edit), dgsEditGetCaretPosition(edit), dgsGetProperty(edit, "showPos"))
+shot("before")
+dgsSetText(edit, "alpha")
+dgsSetProperty(edit, "postGUI", true)
+Sim.step(3)
+note("short", dgsGetText(edit), dgsEditGetCaretPosition(edit), dgsGetProperty(edit, "showPos"))
+shot("short")
+dgsEditSetCaretPosition(edit, 0)
+shot("caret-reset")

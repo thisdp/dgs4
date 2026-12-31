@@ -1,51 +1,51 @@
 --[[
 ================================================================================
-DGS4 类型识别与参数断言（通用底层 L1）
+DGS4 type identification and argument assertions (shared low-level layer L1)
 ================================================================================
 
-本文件提供两样东西：
+This file provides two things:
 
-  1. 类型识别：dgsIsInstanceType / dgsTypeOf / dgsIsDGSHandle
-     把"DGS 实例 / MTA Element / 已销毁残留 / 普通 Lua 值"统一成可判断的类型串。
+  1. Type identification: dgsIsInstanceType / dgsTypeOf / dgsIsDGSHandle
+     unify "DGS instance / MTA Element / destroyed remnant / plain Lua value" into decidable type strings.
 
-  2. 参数断言宏：dgsAsrt / dgsArgTypeAsrt / dgsArgRangeAsrt / dgsWarn
-     由宏预处理器展开，在调用点内联成 error/outputDebugString，无函数调用开销。
+  2. Argument assertion macros: dgsAsrt / dgsArgTypeAsrt / dgsArgRangeAsrt / dgsWarn
+     expanded by the macro preprocessor and inlined into error/outputDebugString at the call site, with no function call overhead.
 
-注意：本文件经 bootloader 的宏预处理器加载，因此可以使用 define 出来的宏。
-      写在 define 里的参数名有前缀包含关系（@arg 是 @argIndex 的前缀），
-      宏替换按声明顺序进行，所以 @arg 必须放最后 —— 不要调整参数顺序。
+Note: this file is loaded by bootloader's macro preprocessor, so it can use macros defined with define.
+      The argument names written in define have prefix relationships (@arg is a prefix of @argIndex),
+      and macro replacement runs in declaration order, so @arg must be last — do not reorder arguments.
 ]]
 
--- ==================== 类型识别 ====================
+-- ==================== Type identification ====================
 
--- 是否为 DGS 实例（纯 Lua table + dt 数据表）
+-- Whether it is a DGS instance (plain Lua table + dt data table)
 function dgsIsInstanceType(mixedInstance)
 	if type(mixedInstance) ~= "table" then return false end
 	local dt = mixedInstance.dt
 	return type(dt) == "table" and dt.valid ~= nil
 end
 
--- 是否为"DGS 句柄"：既接受 DGS 实例，也接受 MTA Element
+-- Whether it is a "DGS handle": accepts both DGS instances and MTA Elements
 function dgsIsDGSHandle(mixed)
 	return dgsIsInstanceType(mixed) or isElement(mixed)
 end
 
--- 统一类型串
+-- Unified type string
 function dgsTypeOf(mixed)
 	if dgsIsInstanceType(mixed) then
-		-- DGS 实例：类型存在 dt.type（旧架构是 mixed.dgsType，已废弃）
+		-- DGS instance: the type is in dt.type (old architecture mixed.dgsType, deprecated)
 		return mixed.dt.type or "dgs-element"
 	elseif isElement(mixed) then
-		-- MTA Element：用引擎自己的类型串
+		-- MTA Element: use the engine's own type string
 		return getElementType(mixed)
 	elseif type(mixed) == "userdata" then
-		-- 已销毁的 element 会退化成普通 userdata 残留
+		-- A destroyed element degrades into a plain userdata remnant
 		return "garbage"
 	end
 	return type(mixed)
 end
 
--- 更严格的判断：这个句柄是不是一个"仍然有效"的 DGS 元素
+-- Stricter check: is this handle a still-valid DGS element
 function dgsIsElement(mixed)
 	if dgsIsInstanceType(mixed) then
 		return mixed.dt.valid == true
@@ -54,63 +54,63 @@ function dgsIsElement(mixed)
 end
 
 --[[
-严格句柄解析：只认"这个句柄自己就是 DGS 实例"，**不沿父链上溯**。
+Strict handle resolution: only accepts "this handle is itself a DGS instance", **no walk up the parent chain**.
 
-与 utils/events.lua 的 dgsResolveInstance 的差别在这里是本质的，不是风格问题：
-  · 事件语义是"冒泡" —— 子元素上的事件沿父链找到处理器，上溯是对的。
-  · 属性/绘制语义是"它自己是什么" —— 沿父链会让一个恰好被 setElementParent
-    挂到 DGS 元素下的原生 shader / 原生元素被误判成 DGS 实例，
-    于是本该走原生分支的走成了 DGS 分支，表现为"画错/属性读错"，极难定位。
+The difference from dgsResolveInstance in utils/events.lua is fundamental here, not style:
+  · event semantics are "bubbling" — an event on a child finds handlers along the parent chain, so walking up is right.
+  · property/draw semantics are "what is it itself" — walking up would make a native shader / native element
+    that happens to be parented under a DGS element via setElementParent be misjudged as a DGS instance,
+    so what should take the native branch takes the DGS branch, showing up as "drawn wrong / property read wrong", very hard to locate.
 
-所以两个解析器都要保留，调用点必须选对语义。
+So both resolvers must be kept, and call sites must choose the right semantics.
 ]]
 function dgsResolveInstanceStrict(handle)
 	if type(handle) == "table" then
-		-- 已经是 DGS 实例（带 dt 表）
+		-- Already a DGS instance (has a dt table)
 		return handle.dt and handle or nil
 	elseif isElement(handle) then
-		-- MTA Element：查反查表，查不到就是 nil（不上溯）
+		-- MTA Element: check the reverse table; not found means nil (no walking up)
 		return gElementsByMTAElement[handle]
 	end
 	return nil
 end
 
--- ==================== 参数断言宏 ====================
+-- ==================== Argument assertion macros ====================
 
--- 无条件断言：条件为假则抛错
+-- Unconditional assertion: raises an error if the condition is false
 define "dgsAsrt(@fncName,@info)" "error('[DGS]Bad argument @'..tostring(@fncName)..', '@info)"
 
--- 类型断言：实参类型不符则抛错
+-- Type assertion: raises an error if the argument type does not match
 define "dgsArgTypeAsrt(@fncName,@argIndex,@argExpectedType,@arg)" "error('[DGS]Bad argument @'..tostring(@fncName)..', at argument @argIndex, expected @argExpectedType, got '..tostring(dgsTypeOf(@arg)))"
 
--- 范围断言：实参超出范围则抛错
+-- Range assertion: raises an error if the argument is out of range
 define "dgsArgRangeAsrt(@fncName,@argIndex,@argExpectedType,@argExpectedRange,@arg)" "error('[DGS]Bad argument @'..tostring(@fncName)..', at argument @argIndex, expected @argExpectedType @argExpectedRange, got '..tostring(dgsTypeOf(@arg))..' ('..tostring(@arg)..')')"
 
--- 类型警告：不抛错，只输出调试信息（用于宽松兼容场景）
+-- Type warning: does not raise, only outputs debug info (for lenient compatibility)
 define "dgsWarn(@fncName,@argIndex,@argExpectedType,@arg)" "outputDebugString('[DGS]Bad argument @'..tostring(@fncName)..', at argument @argIndex, expected @argExpectedType, got '..tostring(dgsTypeOf(@arg)),2)"
 
--- ==================== 常用校验工具（函数形式，供非宏场景使用）====================
+-- ==================== Common validation helpers (function form, for non-macro contexts) ====================
 
--- 把参数强制转成数字，失败时返回默认值
+-- Coerce the argument to a number; return the default on failure
 function dgsToNumber(value, default)
 	local n = tonumber(value)
 	if n == nil then return default end
 	return n
 end
 
--- 把参数强制转成布尔
+-- Coerce the argument to a boolean
 function dgsToBoolean(value, default)
 	if value == nil then return default end
 	return value and true or false
 end
 
--- 把参数强制转成字符串
+-- Coerce the argument to a string
 function dgsToString(value, default)
 	if value == nil then return default end
 	return tostring(value)
 end
 
--- 别的资源传来的相对路径是相对那个资源的
+-- Relative paths passed from another resource are relative to that resource
 function dgsGetCallerPath(path)
 	if path:find(":", 1, true) then return path end
 	return ":" .. getResourceName(sourceResource or resource) .. "/" .. path:gsub("^/", "")

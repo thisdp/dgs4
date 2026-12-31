@@ -1,14 +1,14 @@
 --[[
 ================================================================================
-DGS4 开关
+DGS4 switch button
 ================================================================================
 
-style：
-  1  滑块两边各画一块（开的颜色、关的颜色）
-  2  和 1 一样，但图片按位置切开画，不会被压扁
-  3  整条底图，颜色在两种之间渐变，文字跟着状态换
-  4  整条底图，两张图淡入淡出，不画滑块
-isReverse 把开和关的左右换过来。cursorMoveSpeed 是滑块移动的快慢（1/60 秒走的比例，全程算 2）。
+style:
+  1  draw two blocks on each side of the knob (on color, off color)
+  2  same as 1, but images are cut by position and not squashed
+  3  one full background image, color blends between the two states, text changes with state
+  4  one full background image, two images crossfade, no knob
+isReverse swaps left and right for on and off. cursorMoveSpeed is knob movement speed (fraction moved per 1/60 second, full travel counts as 2).
 ]]
 
 class "dgsSwitchButton" { extends = { dgsElement2D },
@@ -46,6 +46,7 @@ class "dgsSwitchButton" { extends = { dgsElement2D },
         self.dt.state = state
         self.dt.animTick = getTickCount()
         self:markPaint()
+        if gStyleHook then gStyleHook("checked", self) end
         dgsTriggerEvent("onDgsSwitchButtonStateChange", self, state, old)
         return true
     end,
@@ -73,10 +74,10 @@ class "dgsSwitchButton" { extends = { dgsElement2D },
     onClick = function(self)
         if self.dt.clickState ~= "down" then self:setState(not self.dt.state) end
     end,
-    -- 鼠标在滑块上和不在滑块上颜色不同
+    -- Color differs when the mouse is on the knob vs not
     onMouseMove = function(self) self:markPaint() end,
 
-    -- 滑块往目标挪一步，返回位置（0 在最左边）
+    -- Move the knob one step toward the target; returns its position (0 is leftmost)
     slide = function(self)
         local dt = self.dt
         local goal = dt.state and 1 or -1

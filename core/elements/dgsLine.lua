@@ -1,17 +1,17 @@
 --[[
 ================================================================================
-DGS4 线条
+DGS4 lines
 ================================================================================
 
-  local line = dgsLine(父元素, x, y, 宽, 高, 颜色, 粗细)      -- 先有一条从左上到右下的
-  line:addItem(0, 0, 0.5, 1, nil, nil, true)               -- 起点、终点、粗细、颜色、坐标是不是比例
-  line:addItem(nil, nil, 1, 0, 3, 红色, true)               -- 不写起点就接着上一条的终点，连成折线
+  local line = dgsLine(parent, x, y, width, height, color, thickness)      -- starts with one from top-left to bottom-right
+  line:addItem(0, 0, 0.5, 1, nil, nil, true)               -- start point, end point, thickness, color, whether coordinates are ratios
+  line:addItem(nil, nil, 1, 0, 3, red, true)               -- omitting the start continues from the previous end, forming a polyline
 
-没写粗细、颜色的跟着整个元素的 lineWidth、color。鼠标要指在线上（附近 2 像素内）才算命中。
+Omitted thickness/color follow the element's lineWidth, color. The mouse must point on the line (within about 2 pixels) to hit.
 ]]
 
 local max, min = math.max, math.min
-local GRACE = 2                 -- 鼠标离线多近也算
+local GRACE = 2                 -- How close to the line still counts as a hit
 
 class "dgsLine" { extends = { dgsElement2D },
     dgsLine = function(self, parent, x, y, w, h, color, lineWidth)
@@ -26,7 +26,7 @@ class "dgsLine" { extends = { dgsElement2D },
         return self
     end,
 
-    -- ---------- 一条条的线 ----------
+    -- ---------- Individual lines ----------
 
     checkItem = function(self, i)
         local items = self.dt.lineData
@@ -67,7 +67,7 @@ class "dgsLine" { extends = { dgsElement2D },
         local item = self:checkItem(i)
         return item[1], item[2], item[3], item[4], item[7]
     end,
-    -- 传 nil 就跟着整个元素
+    -- Pass nil to follow the whole element
     setItemWidth = function(self, i, width)
         self:checkItem(i)[5] = width
         self:markPaint()
@@ -81,9 +81,9 @@ class "dgsLine" { extends = { dgsElement2D },
     end,
     getItemColor = function(self, i) return self:checkItem(i)[6] end,
 
-    -- ---------- 命中和绘制 ----------
+    -- ---------- Hit testing and drawing ----------
 
-    -- 对每一条调用 fn(起点 x, y, 终点 x, y, 那一条)，坐标从元素左上角算起；fn 返回真就停下
+    -- Call fn(start x, y, end x, y, that item) for each line, coordinates from the element's top-left; stop when fn returns true
     each = function(self, fn, ...)
         local w, h = self.dt.cache.size.w, self.dt.cache.size.h
         local x, y = 0, 0

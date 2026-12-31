@@ -1,31 +1,31 @@
 --[[
-DGS4 富文本可视示例（不是测试文件）
+DGS4 rich text visual example (not a test file)
 
-默认随资源加载；不需要时删除 dgsComponents.xml 里的
+Loaded with the resource by default; when not needed, delete from dgsComponents.xml the
   <script src="tests/example_richtext.lua" />
-或者改为手动加载：dgsImmediateLoad({ "tests/example_richtext.lua" })
+line, or change it to manual loading: dgsImmediateLoad({ "tests/example_richtext.lua" })
 ]]
 
 
--- 0. 深色背景板
+-- 0. Dark background panel
 local panel = dgsLabel(nil, 760, 560, 1060, 470)
 panel:setClip(false)
 panel:setText(" ")
 panel:setBackgroundColor(tocolor(26, 28, 34, 235))
 
--- 1. 大号阿拉伯文（plain/gold 路径）
+-- 1. Large Arabic text (plain/gold path)
 local big = dgsLabel(nil, 800, 620, 980, 70)
 big:setClip(false)
 big:setTextSize(2.6, 2.6)
 big:setText("Hello DGS4 — بسم الله الرحمن الرحيم")
 
--- 2. 中号阿拉伯文（single 路径）
+-- 2. Medium Arabic text (single path)
 local mid = dgsLabel(nil, 800, 710, 900, 60)
 mid:setClip(false)
 mid:setTextSize(1.9, 1.9)
 mid:setText("بسم الله الرحمن الرحيم")
 
--- 3. box-shadow 颜色
+-- 3. box-shadow color
 local boxes = {
     { "red",   "rgba(255,80,80,.9)",    "0 8px 22px 2px rgba(255,80,80,.75)" },
     { "green", "rgba(80,230,120,.9)",   "0 8px 22px 2px rgba(80,230,120,.75)" },
@@ -42,7 +42,7 @@ for i = 1, #boxes do
     lb:setProperty("boxShadow", b[3])
 end
 
--- 4. text-shadow 颜色
+-- 4. text-shadow color
 local texts = {
     { "text shadow", "rgba(255,120,120,.95)" },
     { "text shadow", "rgba(90,230,140,.95)" },
@@ -57,7 +57,7 @@ for i = 1, #texts do
     lb:setTextShadow("2px 3px 18px " .. texts[i][2])
 end
 
--- 5. blur 半径对比：18px vs 180px
+-- 5. blur radius comparison: 18px vs 180px
 local blurPanel = dgsLabel(nil, 20, 300, 760, 190)
 blurPanel:setClip(false)
 blurPanel:setText(" ")
@@ -80,7 +80,7 @@ b:setTextSize(2.2, 2.2)
 b:setText("blur 180")
 b:setTextShadow("0px 0px 180px rgba(255,90,90,.95)")
 
--- 动态文本阴影验证：每 100ms 更新一次
+-- Dynamic text shadow verification: update every 100ms
 local tickLabel = dgsLabel(nil, 40, 500, 320, 60)
 tickLabel:setClip(false)
 tickLabel:setTextSize(2.0, 2.0)
@@ -90,7 +90,7 @@ setTimer(function()
     tickLabel:setText("tick " .. tostring(getTickCount() % 100000))
 end, 100, 0)
 
--- 富文本 + 不同字体/字号 + per-run text-shadow
+-- Rich text + different fonts/sizes + per-run text-shadow
 local richShadow = dgsLabel(nil, 40, 560, 720, 120)
 richShadow:setClip(false)
 richShadow:setText({
@@ -102,7 +102,7 @@ richShadow:setText({
       shadow = "0 0 32px rgba(255,90,90,.95)" },
 })
 
--- 富文本阴影压力测试：字体 / 字号 / 半径 / 多阴影
+-- Rich text shadow stress test: font / size / radius / multiple shadows
 local fontLine = dgsLabel(nil, 40, 610, 1200, 30)
 fontLine:setClip(false)
 fontLine:setText({

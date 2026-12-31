@@ -1,27 +1,27 @@
 --[[
 ================================================================================
-DGS4 通用表格元素 - dgsTable (HTML-like 设计)
+DGS4 generic table element - dgsTable (HTML-like design)
 ================================================================================
 
-核心理念：借鉴 HTML <table> 的设计思想，将传统 GUI GridList 改造为：
-  1. 单元格 = 渲染槽 (slot)，而非纯文本数据槽
-  2. 每列可定义独立的 cell renderer（内置类型或自定义函数）
-  3. 支持 colspan / rowspan 单元格合并
-  4. CSS-like 列宽策略: auto / px / fr(fraction) / %
-  5. 行高支持 auto（自适应内容）或固定值
-  6. 虚拟渲染：只渲染可见行，支持海量数据
+Core idea: borrow HTML <table>'s design to turn the traditional GUI GridList into:
+  1. a cell = a render slot, not a plain-text data slot
+  2. each column can define its own cell renderer (built-in type or custom function)
+  3. support colspan / rowspan cell merging
+  4. CSS-like column width strategies: auto / px / fr(fraction) / %
+  5. row height supports auto (fits content) or a fixed value
+  6. virtual rendering: render only visible rows, supporting huge data
 
-继承链：dgsElement → dgsElement2D → dgsTable
-类型名: "dgs-table"
+Inheritance chain: dgsElement → dgsElement2D → dgsTable
+Type name: "dgs-table"
 
-使用示例:
+Usage example:
   local tbl = dgsTable(parent, 10, 10, 400, 300)
   tbl:setColumns({
-      { key = "name",  title = "名称",   width = "1fr" },
-      { key = "icon",  title = "图标",   width = 40,   renderer = "image" },
-      { key = "hp",    title = "血量",   width = 100,  renderer = "progressBar" },
+      { key = "name",  title = "Name",   width = "1fr" },
+      { key = "icon",  title = "Icon",   width = 40,   renderer = "image" },
+      { key = "hp",    title = "HP",     width = 100,  renderer = "progressBar" },
       { key = "action",title = "",       width = 60,   renderer = function(cell, x, y, w, h, rowIdx, colIdx, state)
-          -- 自定义渲染
+          -- custom render
       end},
   })
   tbl:setDataSource({
@@ -42,16 +42,16 @@ local dxGetTextSize = dxGetTextSize
 local getTickCount = getTickCount
 
 --------------------------------------------------------------------------------
--- Built-in Cell Renderers (内置单元格渲染器)
+-- Built-in Cell Renderers (built-in cell renderers)
 --------------------------------------------------------------------------------
 
--- 每个 renderer 是一个函数: function(tbl, cellData, x, y, w, h, rowIdx, colIdx, state)
--- cellData: 从 dataSource[rowIdx][colKey] 获取的值
+-- Each renderer is a function: function(tbl, cellData, x, y, w, h, rowIdx, colIdx, state)
+-- cellData: the value from dataSource[rowIdx][colKey]
 -- state: { hovered, selected, focused, isHeader, rowHeight, colDef }
 
 local BuiltinRenderers = {}
 
--- 文本渲染器
+-- Text renderer
 function BuiltinRenderers.text(tbl, cellData, x, y, w, h, rowIdx, colIdx, state)
     local text = cellData
     if type(text) == "table" then text = text.value or text.text or "" end
@@ -66,18 +66,18 @@ function BuiltinRenderers.text(tbl, cellData, x, y, w, h, rowIdx, colIdx, state)
     local scaleX = colDef.textScaleX or tbl.dt.textSize[1] or 1
     local scaleY = colDef.textScaleY or tbl.dt.textSize[2] or 1
 
-    -- 应用选择/悬停颜色
+    -- Apply selection/hover colors
     if state.selected and tbl.dt._selTextColor then
         color = tbl.dt._selTextColor
     elseif state.hovered and tbl.dt._hoverTextColor then
         color = tbl.dt._hoverTextColor
     end
 
-    -- 计算垂直居中
+    -- Compute vertical centering
     local textH = dxGetFontHeight(scaleY, font)
     local textY = y + (h - textH) / 2
 
-    -- 计算水平位置
+    -- Compute horizontal position
     local textX = x + (colDef.padding or 4)
     local textW = w - (colDef.padding or 4) * 2
 
@@ -94,7 +94,7 @@ function BuiltinRenderers.text(tbl, cellData, x, y, w, h, rowIdx, colIdx, state)
         true, false, false, false)
 end
 
--- 图片渲染器
+-- Image renderer
 function BuiltinRenderers.image(tbl, cellData, x, y, w, h, rowIdx, colIdx, state)
     local texture = cellData
     if type(cellData) == "table" then
@@ -112,7 +112,7 @@ function BuiltinRenderers.image(tbl, cellData, x, y, w, h, rowIdx, colIdx, state
     dxDrawImage(cx, cy, imgW, imgH, texture, 0, 0, 0, color)
 end
 
--- 进度条渲染器
+-- Progress bar renderer
 function BuiltinRenderers.progressBar(tbl, cellData, x, y, w, h, rowIdx, colIdx, state)
     local value = cellData
     if type(cellData) == "table" then value = cellData.value or cellData.progress end
@@ -125,11 +125,11 @@ function BuiltinRenderers.progressBar(tbl, cellData, x, y, w, h, rowIdx, colIdx,
     local barW = w - 8
     local fillW = math.max(0, math.min(barW, barW * value / 100))
 
-    -- 背景
+    -- Background
     local bgColor = colDef.barBgColor or tocolor(60, 60, 60, 255)
     dxDrawRectangle(barX, barY, barW, barH, bgColor)
 
-    -- 填充（颜色根据值变化）
+    -- Fill (color varies by value)
     local fillColor = colDef.barColor
     if not fillColor then
         if value > 66 then fillColor = tocolor(80, 200, 80, 255)
@@ -141,7 +141,7 @@ function BuiltinRenderers.progressBar(tbl, cellData, x, y, w, h, rowIdx, colIdx,
         dxDrawRectangle(barX, barY, fillW, barH, fillColor)
     end
 
-    -- 文字
+    -- Text
     local text = tostring(math.floor(value)) .. "%"
     local tw = dxGetTextWidth(text, 0.7, "default", false)
     local th = dxGetFontHeight(0.7, "default")
@@ -150,7 +150,7 @@ function BuiltinRenderers.progressBar(tbl, cellData, x, y, w, h, rowIdx, colIdx,
         "left", "top", false, false, false, false)
 end
 
--- 复选框渲染器
+-- Checkbox renderer
 function BuiltinRenderers.checkbox(tbl, cellData, x, y, w, h, rowIdx, colIdx, state)
     local checked = cellData
     if type(cellData) == "table" then checked = cellData.value or cellData.checked end
@@ -160,15 +160,15 @@ function BuiltinRenderers.checkbox(tbl, cellData, x, y, w, h, rowIdx, colIdx, st
     local cy = y + (h - size) / 2
     local color = state.hovered and tocolor(120, 180, 240, 255) or tocolor(180, 180, 180, 255)
 
-    -- 框
+    -- Box
     dxDrawRectangle(cx, cy, size, size, tocolor(40, 40, 40, 255))
-    -- 边框
+    -- Border
     dxDrawRectangle(cx, cy, size, 1, color)
     dxDrawRectangle(cx, cy + size - 1, size, 1, color)
     dxDrawRectangle(cx, cy, 1, size, color)
     dxDrawRectangle(cx + size - 1, cy, 1, size, color)
 
-    -- 勾选标记
+    -- Check mark
     if checked then
         dxDrawText("✓", cx, cy, cx + size, cy + size,
             tocolor(255, 255, 255, 255), 1, 1, "default", "center", "center",
@@ -181,12 +181,12 @@ end
 -- dgsTable Class
 --------------------------------------------------------------------------------
 
--- @dgsLazy 首次调用才加载本文件（tools/scan_lazy.py 扫描生成 wake）
+-- @dgsLazy this file is loaded only on first call (tools/scan_lazy.py scans to generate wake)
 class "dgsTable" { extends = {dgsElement2D},
 
 --[[
 ================================================================================
-构造函数
+Constructor
 ================================================================================
 ]]
     dgsTable = function(self, parent, x, y, w, h)
@@ -194,44 +194,44 @@ class "dgsTable" { extends = {dgsElement2D},
 
         x = x or 0; y = y or 0; w = w or 400; h = h or 300
 
-        -- ==================== 列定义 ====================
-        -- 每列: { key, title, width, minWidth, maxWidth, renderer, alignment,
+        -- ==================== Column definitions ====================
+        -- Each column: { key, title, width, minWidth, maxWidth, renderer, alignment,
         --         textColor, font, textScaleX, textScaleY, sortable, headerRenderer,
         --         padding, imageColor, imageWidth, imageHeight, barColor, barBgColor,
         --         barHeight, visible }
         self.dt._columns = {}
 
-        -- ==================== 数据源 ====================
-        -- 数组: [{colKey: value, ...}, ...]
-        -- cell 级覆盖: { value = ..., _colspan = {...}, _rowspan = {...}, _renderer = ..., _style = {...} }
+        -- ==================== Data source ====================
+        -- Array: [{colKey: value, ...}, ...]
+        -- cell-level overrides: { value = ..., _colspan = {...}, _rowspan = {...}, _renderer = ..., _style = {...} }
         self.dt._dataSource = {}
         self.dt._dataLength = 0
 
-        -- ==================== 计算后的布局数据 ====================
-        self.dt._computedWidths = {}     -- 每列的计算宽度
+        -- ==================== Computed layout data ====================
+        self.dt._computedWidths = {}     -- Computed width of each column
         self.dt._totalComputedWidth = 0
-        self.dt._computedRowHeight = 20  -- 计算后的行高
-        self.dt._colXPositions = {}      -- 每列的X起始位置(相对于元素)
+        self.dt._computedRowHeight = 20  -- Computed row heights
+        self.dt._colXPositions = {}      -- X start position of each column (relative to the element)
 
-        -- ==================== 行高策略 ====================
-        self.dt._rowHeightMode = "auto"  -- "auto" 或 number(固定px)
+        -- ==================== Row height strategy ====================
+        self.dt._rowHeightMode = "auto"  -- "auto" or number (fixed px)
         self.dt._minRowHeight = 18
-        self.dt._maxRowHeight = 200      -- auto 模式下的最大行高
+        self.dt._maxRowHeight = 200      -- Maximum row height in auto mode
 
-        -- ==================== 表头 ====================
-        self.dt._headerHeight = 28       -- 表头行高
+        -- ==================== Header ====================
+        self.dt._headerHeight = 28       -- Header row height
         self.dt._headerVisible = true
         self.dt._headerBgColor = tocolor(55, 55, 55, 255)
         self.dt._headerTextColor = tocolor(220, 220, 220, 255)
         self.dt._headerFont = "default-bold"
 
-        -- ==================== 颜色和样式 ====================
+        -- ==================== Colors and styles ====================
         self.dt.bgColor = tocolor(35, 35, 35, 255)
-        self.dt._rowColor = tocolor(42, 42, 42, 255)            -- 普通行
-        self.dt._rowAltColor = tocolor(48, 48, 48, 255)         -- 交替行
-        self.dt._rowHoverColor = tocolor(65, 65, 75, 255)       -- 悬停行
-        self.dt._rowSelectedColor = tocolor(60, 100, 160, 255)  -- 选中行
-        self.dt._gridLineColor = tocolor(55, 55, 55, 255)       -- 网格线
+        self.dt._rowColor = tocolor(42, 42, 42, 255)            -- Normal row
+        self.dt._rowAltColor = tocolor(48, 48, 48, 255)         -- Alternating row
+        self.dt._rowHoverColor = tocolor(65, 65, 75, 255)       -- Hovered row
+        self.dt._rowSelectedColor = tocolor(60, 100, 160, 255)  -- Selected row
+        self.dt._gridLineColor = tocolor(55, 55, 55, 255)       -- Grid lines
 
         self.dt._textColor = tocolor(220, 220, 220, 255)
         self.dt._selTextColor = tocolor(255, 255, 255, 255)
@@ -241,28 +241,28 @@ class "dgsTable" { extends = {dgsElement2D},
         self.dt.textSize = {1, 1}
         self.dt.clip = true
 
-        -- ==================== 选择 ====================
+        -- ==================== Selection ====================
         self.dt._selectionMode = "row"   -- "row" | "cell" | "none" | "multi-row"
         self.dt._selectedRows = {}       -- {[rowIdx] = true}
         self.dt._selectedCells = {}      -- {[rowIdx] = {[colIdx] = true}}
-        self.dt._anchorRow = -1          -- Shift+Click 锚点
+        self.dt._anchorRow = -1          -- Shift+Click anchor
 
-        -- ==================== 排序 ====================
+        -- ==================== Sorting ====================
         self.dt._sortEnabled = true
         self.dt._sortColumn = nil        -- column key
         self.dt._sortDirection = "asc"   -- "asc" | "desc"
-        self.dt._sortFunction = nil      -- 自定义排序函数(key, a, b, direction)
+        self.dt._sortFunction = nil      -- Custom sort function (key, a, b, direction)
 
-        -- ==================== 滚动 ====================
+        -- ==================== Scrolling ====================
         self.dt._scrollOffsetY = 0
         self.dt._scrollBarThick = 10
         self.dt._scrollBarVisible = false
         self.dt._scrollBarDragging = false
         self.dt._scrollBarDragStartY = 0
         self.dt._scrollBarDragStartOffset = 0
-        self.dt._scrollSensitivity = 30   -- 滚轮灵敏度(像素)
+        self.dt._scrollSensitivity = 30   -- Wheel sensitivity (pixels)
 
-        -- ==================== 鼠标状态 ====================
+        -- ==================== Mouse state ====================
         self.dt._mouse = {
             hoverRow = -1,
             hoverCol = -1,
@@ -271,13 +271,13 @@ class "dgsTable" { extends = {dgsElement2D},
             lastClickRow = -1,
         }
 
-        -- ==================== 渲染器注册表(可扩展) ====================
+        -- ==================== Renderer registry (extensible) ====================
         self.dt._renderers = {}
         for name, fn in pairs(BuiltinRenderers) do
             self.dt._renderers[name] = fn
         end
 
-        -- ==================== colspan / rowspan 合并单元格追踪 ====================
+        -- ==================== colspan / rowspan merged cell tracking ====================
         -- { [rowIdx] = { [colIdx] = { colspan = n, rowspan = n } } }
         self.dt._spans = {}
 
@@ -291,18 +291,18 @@ class "dgsTable" { extends = {dgsElement2D},
 
 --[[
 ================================================================================
-列定义 API
+Column definition API
 ================================================================================
 ]]
-    -- 设置列定义
+    -- Set column definitions
     -- columns: {
     --   { key = "id", title = "ID", width = 50 },
-    --   { key = "name", title = "名称", width = "1fr", renderer = "text", alignment = "left" },
+    --   { key = "name", title = "Name", width = "1fr", renderer = "text", alignment = "left" },
     --   { key = "icon", title = "", width = 32, renderer = "image", sortable = false },
     --   { key = "hp", title = "HP", width = "20%", renderer = "progressBar" },
     --   { key = "action", title = "", width = 60, renderer = myCustomFunc },
     -- }
-    -- width 支持: number(px), "auto", "Nfr"(fraction), "N%"(percentage)
+    -- width supports: number(px), "auto", "Nfr"(fraction), "N%"(percentage)
     setColumns = function(self, columns)
         if not self:isValid() then return false end
         if type(columns) ~= "table" then return false end
@@ -321,15 +321,15 @@ class "dgsTable" { extends = {dgsElement2D},
                 font = col.font,
                 textScaleX = col.textScaleX,
                 textScaleY = col.textScaleY,
-                sortable = col.sortable ~= false,   -- 默认可排序
+                sortable = col.sortable ~= false,   -- Sortable by default
                 headerRenderer = col.headerRenderer,
                 visible = col.visible ~= false,
                 padding = col.padding or 4,
-                -- 图片渲染器属性
+                -- Image renderer properties
                 imageColor = col.imageColor,
                 imageWidth = col.imageWidth,
                 imageHeight = col.imageHeight,
-                -- 进度条属性
+                -- Progress bar properties
                 barColor = col.barColor,
                 barBgColor = col.barBgColor,
                 barHeight = col.barHeight,
@@ -341,12 +341,12 @@ class "dgsTable" { extends = {dgsElement2D},
         return true
     end,
 
-    -- 获取列定义
+    -- Get column definitions
     getColumns = function(self)
         return self.dt._columns
     end,
 
-    -- 动态添加/移除列
+    -- Add/remove columns dynamically
     addColumn = function(self, colDef)
         if not self:isValid() then return false end
         self.dt._columns[#self.dt._columns + 1] = {
@@ -384,7 +384,7 @@ class "dgsTable" { extends = {dgsElement2D},
         return false
     end,
 
-    -- 注册自定义渲染器
+    -- Register a custom renderer
     registerRenderer = function(self, name, renderFn)
         if type(name) ~= "string" or type(renderFn) ~= "function" then
             return false
@@ -395,12 +395,12 @@ class "dgsTable" { extends = {dgsElement2D},
 
 --[[
 ================================================================================
-数据源 API
+Data source API
 ================================================================================
 ]]
-    -- 设置数据源
-    -- dataSource: 数组 [{key: value, ...}, ...]
-    -- 支持 cell 级覆盖: { value = "text", _colspan = {key=n}, _rowspan={key=n}, _renderer={key=fn} }
+    -- Set data source
+    -- dataSource: array [{key: value, ...}, ...]
+    -- cell-level overrides: { value = "text", _colspan = {key=n}, _rowspan={key=n}, _renderer={key=fn} }
     setDataSource = function(self, dataSource, preserveSelection)
         if not self:isValid() then return false end
         self.dt._dataSource = dataSource or {}
@@ -411,42 +411,42 @@ class "dgsTable" { extends = {dgsElement2D},
             self.dt._selectedCells = {}
         end
 
-        -- 如果已排序列，应用排序
+        -- If sorted by a column, apply sorting
         if self.dt._sortEnabled and self.dt._sortColumn then
             self:_applySort()
         end
 
-        -- 重建 spans 缓存
+        -- Rebuild spans cache
         self:_rebuildSpans()
 
         self:markDirty()
         return true
     end,
 
-    -- 获取数据源
+    -- Get the data source
     getDataSource = function(self)
         return self.dt._dataSource
     end,
 
-    -- 获取数据行数
+    -- Get the number of data rows
     getRowCount = function(self)
         return self.dt._dataLength
     end,
 
-    -- 获取某行数据
+    -- Get a row's data
     getRowData = function(self, rowIndex)
         if rowIndex < 1 or rowIndex > self.dt._dataLength then return nil end
         return self.dt._dataSource[rowIndex]
     end,
 
-    -- 获取单元格数据
+    -- Get cell data
     getCellData = function(self, rowIndex, colKey)
         local row = self:getRowData(rowIndex)
         if not row then return nil end
         return row[colKey]
     end,
 
-    -- 更新单个单元格
+    -- Update a single cell
     setCellData = function(self, rowIndex, colKey, value)
         if rowIndex < 1 or rowIndex > self.dt._dataLength then return false end
         self.dt._dataSource[rowIndex][colKey] = value
@@ -454,7 +454,7 @@ class "dgsTable" { extends = {dgsElement2D},
         return true
     end,
 
-    -- 更新整行
+    -- Update a whole row
     setRowData = function(self, rowIndex, rowData)
         if rowIndex < 1 or rowIndex > self.dt._dataLength then return false end
         self.dt._dataSource[rowIndex] = rowData
@@ -462,7 +462,7 @@ class "dgsTable" { extends = {dgsElement2D},
         return true
     end,
 
-    -- 添加行
+    -- Add a row
     addRow = function(self, rowData, index)
         index = index or (self.dt._dataLength + 1)
         table.insert(self.dt._dataSource, math.min(index, self.dt._dataLength + 1), rowData)
@@ -471,7 +471,7 @@ class "dgsTable" { extends = {dgsElement2D},
         return math.min(index, self.dt._dataLength)
     end,
 
-    -- 删除行
+    -- Remove a row
     removeRow = function(self, rowIndex)
         if rowIndex < 1 or rowIndex > self.dt._dataLength then return false end
         table.remove(self.dt._dataSource, rowIndex)
@@ -481,7 +481,7 @@ class "dgsTable" { extends = {dgsElement2D},
         return true
     end,
 
-    -- 清空数据
+    -- Clear data
     clear = function(self)
         self.dt._dataSource = {}
         self.dt._dataLength = 0
@@ -494,7 +494,7 @@ class "dgsTable" { extends = {dgsElement2D},
 
 --[[
 ================================================================================
-选择 API
+Selection API
 ================================================================================
 ]]
     setSelectionMode = function(self, mode)
@@ -515,7 +515,7 @@ class "dgsTable" { extends = {dgsElement2D},
         return self.dt._selectionMode
     end,
 
-    -- 选中行(1-based index)
+    -- Select a row (1-based index)
     selectRow = function(self, rowIndex, additive)
         if not additive then self.dt._selectedRows = {} end
         if rowIndex >= 1 and rowIndex <= self.dt._dataLength then
@@ -525,7 +525,7 @@ class "dgsTable" { extends = {dgsElement2D},
         return true
     end,
 
-    -- 获取选中的行索引列表
+    -- Get the list of selected row indices
     getSelectedRows = function(self)
         local result = {}
         for idx in pairs(self.dt._selectedRows) do
@@ -535,7 +535,7 @@ class "dgsTable" { extends = {dgsElement2D},
         return result
     end,
 
-    -- 获取选中行的数据
+    -- Get selected rows' data
     getSelectedData = function(self)
         local result = {}
         for idx in pairs(self.dt._selectedRows) do
@@ -544,14 +544,14 @@ class "dgsTable" { extends = {dgsElement2D},
         return result
     end,
 
-    -- 清除选择
+    -- Clear selection
     clearSelection = function(self)
         self.dt._selectedRows = {}
         self.dt._selectedCells = {}
         self:markDirty()
     end,
 
-    -- 全选
+    -- Select all
     selectAll = function(self)
         self.dt._selectedRows = {}
         for i = 1, self.dt._dataLength do
@@ -562,7 +562,7 @@ class "dgsTable" { extends = {dgsElement2D},
 
 --[[
 ================================================================================
-排序 API
+Sorting API
 ================================================================================
 ]]
     setSortEnabled = function(self, enabled)
@@ -570,7 +570,7 @@ class "dgsTable" { extends = {dgsElement2D},
         return true
     end,
 
-    -- 按列排序 (colKey: 列key, direction: "asc"/"desc")
+    -- Sort by column (colKey: column key, direction: "asc"/"desc")
     sortBy = function(self, colKey, direction)
         direction = direction or "asc"
         if direction ~= "asc" and direction ~= "desc" then
@@ -578,7 +578,7 @@ class "dgsTable" { extends = {dgsElement2D},
         end
 
         if self.dt._sortColumn == colKey then
-            -- 切换方向
+            -- Toggle direction
             direction = (self.dt._sortDirection == "asc") and "desc" or "asc"
         end
 
@@ -593,14 +593,14 @@ class "dgsTable" { extends = {dgsElement2D},
         return self.dt._sortColumn, self.dt._sortDirection
     end,
 
-    -- 设置自定义排序函数
-    -- fn(colKey, a, b, direction) 返回 true 表示 a 应在 b 前面
+    -- Set a custom sort function
+    -- fn(colKey, a, b, direction) returns true meaning a should come before b
     setSortFunction = function(self, fn)
         self.dt._sortFunction = fn
         return true
     end,
 
-    -- 内部排序实现
+    -- Internal sort implementation
     _applySort = function(self)
         local colKey = self.dt._sortColumn
         local dir = self.dt._sortDirection
@@ -634,7 +634,7 @@ class "dgsTable" { extends = {dgsElement2D},
 
 --[[
 ================================================================================
-外观 API
+Appearance API
 ================================================================================
 ]]
     setRowHeight = function(self, height)
@@ -668,7 +668,7 @@ class "dgsTable" { extends = {dgsElement2D},
         self:markDirty()
     end,
 
-    -- 颜色设置
+    -- Color settings
     setRowColor = function(self, color) self.dt._rowColor = color; self:markDirty() end,
     setRowAltColor = function(self, color) self.dt._rowAltColor = color; self:markDirty() end,
     setRowHoverColor = function(self, color) self.dt._rowHoverColor = color; self:markDirty() end,
@@ -681,7 +681,7 @@ class "dgsTable" { extends = {dgsElement2D},
         self:markDirty()
     end,
 
-    -- 滚动
+    -- Scrolling
     setScrollPosition = function(self, pos)
         pos = math.max(0, math.min(100, tonumber(pos) or 0))
         local maxScroll = self:_getMaxScrollY()
@@ -694,7 +694,7 @@ class "dgsTable" { extends = {dgsElement2D},
         return self.dt._scrollOffsetY / maxScroll * 100
     end,
 
-    -- 滚动到指定行
+    -- Scroll to a given row
     scrollToRow = function(self, rowIndex)
         rowIndex = math.max(1, math.min(self.dt._dataLength, rowIndex or 1))
         local rowH = self.dt._computedRowHeight
@@ -705,11 +705,11 @@ class "dgsTable" { extends = {dgsElement2D},
 
 --[[
 ================================================================================
-内部：列宽计算（CSS-like）
+Internal: column width calculation (CSS-like)
 ================================================================================
 ]]
-    -- 计算所有列的最终宽度
-    -- 支持: number(px), "auto", "Nfr", "N%"
+    -- Compute final width of all columns
+    -- Supports: number(px), "auto", "Nfr", "N%"
     _computeColumnWidths = function(self, totalWidth)
         local cols = self.dt._columns
         if #cols == 0 then
@@ -723,28 +723,28 @@ class "dgsTable" { extends = {dgsElement2D},
         local totalFr = 0
         local autoColumns = {}
 
-        -- 第一遍：处理固定宽度和百分比
+        -- First pass: fixed widths and percentages
         for i, col in ipairs(cols) do
             if not col.visible then
                 computed[i] = 0
             elseif type(col.width) == "number" then
-                -- 固定像素
+                -- Fixed pixels
                 computed[i] = math.max(col.minWidth, math.min(col.maxWidth, col.width))
                 remainingWidth = remainingWidth - computed[i]
             elseif type(col.width) == "string" then
                 local pct = col.width:match("^(%d+%.)?%d+%%$")
                 if pct then
-                    -- 百分比
+                    -- Percentage
                     computed[i] = totalWidth * tonumber(pct) / 100
                     computed[i] = math.max(col.minWidth, math.min(col.maxWidth, computed[i]))
                     remainingWidth = remainingWidth - computed[i]
                 elseif col.width == "auto" then
                     autoColumns[#autoColumns + 1] = i
                 else
-                    -- fr 单位
+                    -- fr units
                     local fr = tonumber(col.width:match("^([%d.]+)fr$")) or 1
                     totalFr = totalFr + fr
-                    computed[i] = {_fr = fr}  -- 标记为 fr 列，待分配
+                    computed[i] = {_fr = fr}  -- Mark as fr column, to be allocated
                 end
             else
                 computed[i] = 100  -- fallback
@@ -752,16 +752,16 @@ class "dgsTable" { extends = {dgsElement2D},
             end
         end
 
-        -- 第二遍：处理 auto 列（测量内容宽度）
+        -- Second pass: auto columns (measure content width)
         for _, i in ipairs(autoColumns) do
             local col = cols[i]
             local maxW = col.minWidth
 
-            -- 测量列标题
+            -- Measure column title
             local titleW = dxGetTextWidth(col.title, 1, self.dt._headerFont or "default-bold", false) + col.padding * 2
             maxW = math.max(maxW, titleW)
 
-            -- 抽样测量数据行（最多测20行，性能优化）
+            -- Sample data rows for measurement (at most 20 rows, performance optimization)
             local sampleCount = math.min(self.dt._dataLength, 20)
             for r = 1, sampleCount do
                 local row = self.dt._dataSource[r]
@@ -780,7 +780,7 @@ class "dgsTable" { extends = {dgsElement2D},
             remainingWidth = remainingWidth - computed[i]
         end
 
-        -- 第三遍：分配 fr 列
+        -- Third pass: allocate fr columns
         if totalFr > 0 and remainingWidth > 0 then
             for i, c in ipairs(computed) do
                 if type(c) == "table" and c._fr then
@@ -794,7 +794,7 @@ class "dgsTable" { extends = {dgsElement2D},
 
         self.dt._computedWidths = computed
 
-        -- 计算每列的 X 起始位置
+        -- Compute each column's X start position
         self.dt._colXPositions = {}
         local cx = 0
         for i = 1, #cols do
@@ -806,14 +806,14 @@ class "dgsTable" { extends = {dgsElement2D},
 
 --[[
 ================================================================================
-内部：行高计算
+Internal: row height calculation
 ================================================================================
 ]]
     _computeRowHeight = function(self)
         if self.dt._rowHeightMode == "auto" then
-            -- 根据字体高度 + padding 计算
+            -- Computed from font height + padding
             local fontH = dxGetFontHeight(self.dt.textSize[2] or 1, self.dt.font)
-            local h = fontH + 8  -- 上下各4px padding
+            local h = fontH + 8  -- 4px padding top and bottom
             h = math.max(self.dt._minRowHeight, math.min(self.dt._maxRowHeight, h))
             self.dt._computedRowHeight = math.floor(h)
         else
@@ -823,7 +823,7 @@ class "dgsTable" { extends = {dgsElement2D},
 
 --[[
 ================================================================================
-内部：colspan/rowspan 缓存
+Internal: colspan/rowspan cache
 ================================================================================
 ]]
     _rebuildSpans = function(self)
@@ -849,7 +849,7 @@ class "dgsTable" { extends = {dgsElement2D},
 
 --[[
 ================================================================================
-内部：计算身体区高度和最大滚动
+Internal: compute body height and maximum scroll
 ================================================================================
 ]]
     _getBodyHeight = function(self)
@@ -875,7 +875,7 @@ class "dgsTable" { extends = {dgsElement2D},
         local firstRow = math.floor(scrollY / rowH) + 1
         local lastRow = math.ceil((scrollY + bodyH) / rowH)
 
-        -- 多渲染一行防止空白
+        -- Render one extra row to prevent blank space
         firstRow = math.max(1, firstRow - 1)
         lastRow = math.min(self.dt._dataLength, lastRow + 1)
 
@@ -884,11 +884,11 @@ class "dgsTable" { extends = {dgsElement2D},
 
 --[[
 ================================================================================
-内部：判断某单元格是否被 colspan/rowspan 占据
+Internal: whether a cell is occupied by colspan/rowspan
 ================================================================================
 ]]
     _isCellCovered = function(self, rowIdx, colIdx)
-        -- 检查是否被前面的 rowspan 覆盖
+        -- Check whether covered by an earlier rowspan
         for r = math.max(1, rowIdx - 10), rowIdx - 1 do
             local spans = self.dt._spans[r]
             if spans and spans[colIdx] then
@@ -898,7 +898,7 @@ class "dgsTable" { extends = {dgsElement2D},
                 end
             end
         end
-        -- 检查是否被前面的 colspan 覆盖（同行）
+        -- Check whether covered by an earlier colspan (same row)
         local spans = self.dt._spans[rowIdx]
         if spans then
             for c = 1, colIdx - 1 do
@@ -915,7 +915,7 @@ class "dgsTable" { extends = {dgsElement2D},
 
 --[[
 ================================================================================
-内部：获取单元格的合并尺寸
+Internal: get cell merged size
 ================================================================================
 ]]
     _getCellSpan = function(self, rowIdx, colIdx)
@@ -947,7 +947,7 @@ class "dgsTable" { extends = {dgsElement2D},
 
 --[[
 ================================================================================
-update() - 计算列宽、行高、选择渲染器
+update() - compute column widths, row heights, select renderer
 ================================================================================
 ]]
     update = function(self)
@@ -957,16 +957,16 @@ update() - 计算列宽、行高、选择渲染器
         local w = cache.size.w
         if w <= 0 then return end
 
-        -- 计算列宽
+        -- Compute column widths
         self:_computeColumnWidths(w)
 
-        -- 计算行高
+        -- Compute row heights
         self:_computeRowHeight()
     end,
 
 --[[
 ================================================================================
-render() - 主渲染
+render() - main rendering
 ================================================================================
 ]]
     render = function(self)
@@ -987,25 +987,25 @@ render() - 主渲染
         local colCount = #cols
         if colCount == 0 then return end
 
-        -- ========== 1. 渲染背景 ==========
+        -- ========== 1. Render background ==========
         dxDrawRectangle(x, y, w, h, self.dt.bgColor, self.dt.postGUI)
 
-        -- ========== 2. 渲染表头 ==========
+        -- ========== 2. Render header ==========
         if self.dt._headerVisible then
             self:_renderHeader(x, y, w, headerH)
         end
 
-        -- ========== 3. 渲染表体 ==========
+        -- ========== 3. Render body ==========
         if bodyH <= 0 then return end
 
-        -- 设置 scissor/clip 区域
-        -- MTA 的 dxDrawRectangle 等函数本身不支持 clip，通过计算可见行来模拟
+        -- Set scissor/clip area
+        -- MTA functions like dxDrawRectangle do not support clip themselves; simulate by computing visible rows
         local firstRow, lastRow = self:_getVisibleRowRange()
         local scrollY = self.dt._scrollOffsetY
         local mouseX = gInputState and gInputState.mousePos and gInputState.mousePos.x or 0
         local mouseY = gInputState and gInputState.mousePos and gInputState.mousePos.y or 0
 
-        -- 更新鼠标悬停状态
+        -- Update mouse hover state
         local hoverRow = -1
         local hoverCol = -1
         if mouseX >= x and mouseX <= x + w and mouseY >= bodyY and mouseY <= bodyY + bodyH then
@@ -1028,23 +1028,23 @@ render() - 主渲染
         self.dt._mouse.hoverRow = hoverRow
         self.dt._mouse.hoverCol = hoverCol
 
-        -- 遍历可见行
+        -- Iterate visible rows
         for ri = firstRow, lastRow do
             local rowData = self.dt._dataSource[ri]
             if rowData then
                 local rowY = bodyY + (ri - 1) * rowH - scrollY
-                -- 跳过完全不可见的行
+                -- Skip fully invisible rows
                 if rowY + rowH >= bodyY and rowY <= bodyY + bodyH then
                     self:_renderRow(ri, rowData, x, rowY, w, rowH, hoverRow, hoverCol, bodyY, bodyH)
                 end
             end
         end
 
-        -- ========== 4. 渲染滚动条 ==========
+        -- ========== 4. Render scrollbar ==========
         self:_renderScrollBar(x + w - self.dt._scrollBarThick, bodyY,
             self.dt._scrollBarThick, bodyH)
 
-        -- ========== 5. 空数据提示 ==========
+        -- ========== 5. Empty data message ==========
         if self.dt._dataLength == 0 then
             local emptyText = self.dt._emptyText or "(无数据)"
             local tw = dxGetTextWidth(emptyText, 1, self.dt.font, false)
@@ -1059,14 +1059,14 @@ render() - 主渲染
 
 --[[
 ================================================================================
-内部：渲染表头
+Internal: render header
 ================================================================================
 ]]
     _renderHeader = function(self, x, y, w, h)
-        -- 背景
+        -- Background
         dxDrawRectangle(x, y, w, h, self.dt._headerBgColor, self.dt.postGUI)
 
-        -- 列标题
+        -- Column titles
         local cols = self.dt._columns
         for ci = 1, #cols do
             local col = cols[ci]
@@ -1074,13 +1074,13 @@ render() - 主渲染
                 local colX = x + (self.dt._colXPositions[ci] or 0)
                 local colW = self.dt._computedWidths[ci] or 0
 
-                -- 列分隔线
+                -- Column separators
                 if ci > 1 then
                     dxDrawRectangle(colX, y + 4, 1, h - 8,
                         tocolor(80, 80, 80, 200), self.dt.postGUI)
                 end
 
-                -- 排序图标
+                -- Sort icon
                 local sortIcon = ""
                 if self.dt._sortEnabled and self.dt._sortColumn == col.key then
                     sortIcon = self.dt._sortDirection == "asc" and " ▲" or " ▼"
@@ -1090,7 +1090,7 @@ render() - 主渲染
                 local textColor = col.textColor or self.dt._headerTextColor
                 local font = col.font or self.dt._headerFont or "default-bold"
 
-                -- 使用 headerRenderer 或默认渲染
+                -- Use headerRenderer or the default render
                 if col.headerRenderer and type(col.headerRenderer) == "function" then
                     col.headerRenderer(self, col, colX, y, colW, h, ci)
                 else
@@ -1112,14 +1112,14 @@ render() - 主渲染
             end
         end
 
-        -- 底部分隔线
+        -- Bottom separator
         dxDrawRectangle(x, y + h - 1, w, 1,
             tocolor(80, 80, 80, 255), self.dt.postGUI)
     end,
 
 --[[
 ================================================================================
-内部：渲染单行
+Internal: render one row
 ================================================================================
 ]]
     _renderRow = function(self, ri, rowData, x, y, w, h, hoverRow, hoverCol, bodyY, bodyH)
@@ -1128,7 +1128,7 @@ render() - 主渲染
         local isHovered = (ri == hoverRow)
         local isAlt = (ri % 2 == 0)
 
-        -- 确定行背景色
+        -- Determine row background color
         local rowBgColor
         if isSelected then
             rowBgColor = self.dt._rowSelectedColor
@@ -1140,23 +1140,23 @@ render() - 主渲染
             rowBgColor = self.dt._rowColor
         end
 
-        -- 行背景（使用 clip 确保不超出 body 区域）- 简化处理
+        -- Row background (use clip to stay within body) - simplified
         local clipY = math.max(y, bodyY)
         local clipH = math.min(y + h, bodyY + bodyH) - clipY
         if clipH > 0 then
-            -- 渲染行背景（裁剪到可视区域）
+            -- Render row background (clipped to visible area)
             dxDrawRectangle(x, clipY, w, clipH, rowBgColor, self.dt.postGUI)
         end
 
-        -- 渲染每个可见单元格
+        -- Render each visible cell
         for ci = 1, #cols do
             local col = cols[ci]
             if col.visible and not self:_isCellCovered(ri, ci) then
                 local cellX, cellY, cellW, cellH = self:_getCellRect(ri, ci, x, bodyY)
 
-                -- 裁剪到可视区域
+                -- Clip to visible area
                 if cellY + cellH > bodyY and cellY < bodyY + bodyH then
-                    -- 网格线 (可选)
+                    -- Grid lines (optional)
                     if self.dt._gridLinesVisible then
                         dxDrawRectangle(cellX, cellY, cellW, 1,
                             self.dt._gridLineColor, self.dt.postGUI)
@@ -1164,21 +1164,21 @@ render() - 主渲染
                             self.dt._gridLineColor, self.dt.postGUI)
                     end
 
-                    -- 获取单元格数据
+                    -- Get cell data
                     local cellData = rowData[col.key]
 
-                    -- 获取渲染器
+                    -- Get renderer
                     local renderer = col.renderer
-                    -- cell 级 renderer 覆盖
+                    -- cell-level renderer override
                     if type(cellData) == "table" and cellData._renderer then
                         renderer = cellData._renderer
                     end
-                    -- row 级 renderer 覆盖
+                    -- row-level renderer override
                     if rowData._renderer and rowData._renderer[col.key] then
                         renderer = rowData._renderer[col.key]
                     end
 
-                    -- 准备状态表
+                    -- Prepare state table
                     local state = {
                         hovered = isHovered and (ci == hoverCol),
                         selected = isSelected,
@@ -1188,7 +1188,7 @@ render() - 主渲染
                         colDef = col,
                     }
 
-                    -- 调用渲染器
+                    -- Call the renderer
                     local renderFn = nil
                     if type(renderer) == "function" then
                         renderFn = renderer
@@ -1199,7 +1199,7 @@ render() - 主渲染
                     if renderFn then
                         renderFn(self, cellData, cellX, cellY, cellW, cellH, ri, ci, state)
                     else
-                        -- 默认文本渲染
+                        -- Default text render
                         BuiltinRenderers.text(self, cellData, cellX, cellY, cellW, cellH, ri, ci, state)
                     end
                 end
@@ -1209,7 +1209,7 @@ render() - 主渲染
 
 --[[
 ================================================================================
-内部：渲染滚动条
+Internal: render scrollbar
 ================================================================================
 ]]
     _renderScrollBar = function(self, sbX, sbY, sbW, sbH)
@@ -1223,17 +1223,17 @@ render() - 主渲染
         local bodyH = self:_getBodyHeight()
         local totalRowsH = self.dt._dataLength * self.dt._computedRowHeight
 
-        -- 滑块高度
+        -- Thumb height
         local thumbH = math.max(20, sbH * bodyH / totalRowsH)
         local thumbTravel = sbH - thumbH
         local scrollRatio = self.dt._scrollOffsetY / maxScroll
         local thumbY = sbY + thumbTravel * scrollRatio
 
-        -- 轨道背景
+        -- Track background
         dxDrawRectangle(sbX, sbY, sbW, sbH,
             tocolor(30, 30, 30, 200), self.dt.postGUI)
 
-        -- 滑块
+        -- Thumb
         local thumbColor = self.dt._scrollBarDragging
             and tocolor(140, 140, 140, 255)
             or tocolor(100, 100, 100, 255)
@@ -1243,7 +1243,7 @@ render() - 主渲染
 
 --[[
 ================================================================================
-事件处理
+Event handling
 ================================================================================
 ]]
     onMouseDown = function(self, button, absX, absY)
@@ -1257,18 +1257,18 @@ render() - 主渲染
         local bodyY = y + headerH
         local bodyH = h - headerH
 
-        -- 检查是否点击了滚动条
+        -- Check whether the scrollbar was clicked
         local sbX = x + w - self.dt._scrollBarThick
         if self.dt._scrollBarVisible and absX >= sbX and absX <= sbX + self.dt._scrollBarThick
             and absY >= bodyY and absY <= bodyY + bodyH then
-            -- 开始拖动滚动条
+            -- Start dragging the scrollbar
             self.dt._scrollBarDragging = true
             self.dt._scrollBarDragStartY = absY
             self.dt._scrollBarDragStartOffset = self.dt._scrollOffsetY
             return
         end
 
-        -- 检查是否点击了表头（排序）
+        -- Check whether the header was clicked (sort)
         if self.dt._headerVisible and absY >= y and absY <= y + headerH then
             if self.dt._sortEnabled and absX >= x and absX <= x + w then
                 local relX = absX - x
@@ -1279,7 +1279,7 @@ render() - 主渲染
                         local colW = self.dt._computedWidths[ci] or 0
                         if relX >= colX and relX < colX + colW then
                             self:sortBy(col.key)
-                            -- 触发列点击事件
+                            -- Fire column click event
                             self:triggerEvent("onDgsTableColumnClick", col.key, ci)
                             return
                         end
@@ -1288,7 +1288,7 @@ render() - 主渲染
             end
         end
 
-        -- 检查是否点击了表体的行
+        -- Check whether a body row was clicked
         if bodyH > 0 and absX >= x and absX <= x + w and absY >= bodyY and absY <= bodyY + bodyH then
             local rowH = self.dt._computedRowHeight
             local relY = absY - bodyY + self.dt._scrollOffsetY
@@ -1297,7 +1297,7 @@ render() - 主渲染
             if clickedRow >= 1 and clickedRow <= self.dt._dataLength then
                 self.dt._mouse.isDown = true
 
-                -- 双击检测
+                -- Double-click detection
                 local now = getTickCount()
                 if clickedRow == self.dt._mouse.lastClickRow
                     and now - self.dt._mouse.lastClickTime < 400 then
@@ -1307,10 +1307,10 @@ render() - 主渲染
                 self.dt._mouse.lastClickTime = now
                 self.dt._mouse.lastClickRow = clickedRow
 
-                -- 选择处理
+                -- Selection handling
                 local mode = self.dt._selectionMode
                 if mode == "multi-row" then
-                    -- Ctrl+Click 多选
+                    -- Ctrl+Click multi-select
                     self.dt._selectedRows[clickedRow] = not self.dt._selectedRows[clickedRow]
                     if self.dt._selectedRows[clickedRow] == nil then
                         self.dt._selectedRows[clickedRow] = nil
@@ -1347,7 +1347,7 @@ render() - 主渲染
     end,
 
     onMouseEnter = function(self)
-        -- 可触发 onDgsTableHover 事件
+        -- Can fire onDgsTableHover event
     end,
 
     onMouseLeave = function(self)
@@ -1358,7 +1358,7 @@ render() - 主渲染
 
 --[[
 ================================================================================
-覆盖 isHit - 让整个表格区域接收鼠标事件
+Override isHit - let the whole table area receive mouse events
 ================================================================================
 ]]
     isHit = function(self, mouseX, mouseY)
@@ -1372,7 +1372,7 @@ render() - 主渲染
 
 --[[
 ================================================================================
-销毁
+Destroy
 ================================================================================
 ]]
     destroy = function(self)

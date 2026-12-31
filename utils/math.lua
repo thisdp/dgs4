@@ -1,18 +1,18 @@
 --[[
 ================================================================================
-DGS4 数学工具库 - 数学函数和变换
+DGS4 math utility library - math functions and transforms
 ================================================================================
 ]]
 
--- ==================== 本地加速 ====================
+-- ==================== Local acceleration ====================
 local cos, sin, rad, atan2, deg = math.cos, math.sin, math.rad, math.atan2, math.deg
 local pi180 = math.pi / 180
 
--- ==================== 旋转计算 ====================
+-- ==================== Rotation calculation ====================
 
 --[[
-计算二维旋转角度
-返回：旋转角度（0-360度）
+Compute a two-dimensional rotation angle
+Returns: rotation angle (0-360 degrees)
 ]]
 function findRotation(x1, y1, x2, y2, offsetFix)
     local t = -deg(atan2(x2 - x1, y2 - y1)) + (offsetFix or 0)
@@ -20,8 +20,8 @@ function findRotation(x1, y1, x2, y2, offsetFix)
 end
 
 --[[
-计算三维旋转角度
-返回：旋转x角, 旋转y角, 旋转z角
+Compute a three-dimensional rotation angle
+Returns: rotation x angle, rotation y angle, rotation z angle
 ]]
 function findRotation3D(x1, y1, z1, x2, y2, z2)
     local dx = x1 - x2
@@ -32,17 +32,17 @@ function findRotation3D(x1, y1, z1, x2, y2, z2)
     return rotx, 0, rotz
 end
 
--- ==================== 数学函数扩展 ====================
+-- ==================== Math function extensions ====================
 
 --[[
-线性映射：将值从 [in_min, in_max] 映射到 [out_min, out_max]
+Linear mapping: map a value from [in_min, in_max] to [out_min, out_max]
 ]]
 function math.map(value, in_min, in_max, out_min, out_max)
     return (value - in_min) / (in_max - in_min) * (out_max - out_min) + out_min
 end
 
 --[[
-夹取值到指定范围
+Clamp a value to a range
 ]]
 function math.clamp(value, n_min, n_max)
     if value <= n_min then
@@ -55,21 +55,21 @@ function math.clamp(value, n_min, n_max)
 end
 
 --[[
-检测值是否在范围内
+Check whether a value is in a range
 ]]
 function math.inRange(n_min, n_max, value)
     return value >= n_min and value <= n_max
 end
 
 --[[
-线性插值：在 a 和 b 之间插值，s 为 [0,1] 之间的插值参数
+Linear interpolation: interpolate between a and b; s is the interpolation parameter in [0,1]
 ]]
 function math.lerp(s, a, b)
     return a + s * (b - a)
 end
 
 --[[
-寻找数组中的空位（最小未填充索引）
+Find a free slot in an array (the smallest unfilled index)
 ]]
 function math.seekEmpty(list)
     local cnt = 1
@@ -80,7 +80,7 @@ function math.seekEmpty(list)
 end
 
 --[[
-计算组合数 C(n,r)
+Compute the binomial coefficient C(n,r)
 ]]
 function math.c(n, r)
     local up, down = 1, 1
@@ -93,13 +93,13 @@ function math.c(n, r)
     return up / down
 end
 
--- ==================== 曲线插值 ====================
+-- ==================== Curve interpolation ====================
 
 --[[
-获取贝塞尔曲线上的点
-pos: {{x1,y1}, {x2,y2}, ...}  控制点数组
-t: [0,1] 参数，0表示起点，1表示终点
-返回：x, y
+Get a point on a Bézier curve
+pos: {{x1,y1}, {x2,y2}, ...}  array of control points
+t: [0,1] parameter, 0 is the start point, 1 is the end point
+Returns: x, y
 ]]
 function math.getBezierPoint(pos, t)
     local retX, retY = 0, 0
@@ -113,18 +113,18 @@ function math.getBezierPoint(pos, t)
     return retX, retY
 end
 
--- ==================== 矩阵变换 ====================
+-- ==================== Matrix transforms ====================
 
 --[[
-计算 2D 旋转矩阵（针对 GUI 系统）
-angle: 旋转角度（度数）
-返回：4个矩阵元素 (cos θ, -sin θ, sin θ, cos θ)
-对应矩阵：
+Compute a 2D rotation matrix (for the GUI system)
+angle: rotation angle (degrees)
+Returns: 4 matrix elements (cos θ, -sin θ, sin θ, cos θ)
+Corresponding matrix:
     | cos  -sin |
     | sin   cos |
 ]]
 function getRotation2DMatrix(angle)
-    -- 将角度转换为弧度
+    -- Convert an angle to radians
     angle = angle * pi180
     local c = cos(angle)
     local s = sin(angle)
@@ -132,41 +132,41 @@ function getRotation2DMatrix(angle)
 end
 
 --[[
-将 2D 点围绕原点进行旋转变换
-x, y: 要变换的点
-cosA, negSinA, sinA, cosA: 旋转矩阵元素（来自 getRotation2DMatrix）
-返回：变换后的 x, y
+Rotate a 2D point around the origin
+x, y: point to transform
+cosA, negSinA, sinA, cosA: rotation matrix elements (from getRotation2DMatrix)
+Returns: transformed x, y
 ]]
 function transformPoint2D(x, y, cosA, negSinA, sinA, cosA_2)
     return x * cosA + y * negSinA, x * sinA + y * cosA_2
 end
 
 --[[
-将 2D 点围绕指定中心进行旋转变换
-x, y: 要变换的点（绝对坐标）
-centerX, centerY: 旋转中心
-angle: 旋转角度（度数）
-返回：变换后的 x, y
+Rotate a 2D point around a given center
+x, y: point to transform (absolute coordinates)
+centerX, centerY: center of rotation
+angle: rotation angle (degrees)
+Returns: transformed x, y
 ]]
 function rotatePointAroundCenter(x, y, centerX, centerY, angle)
-    -- 平移到原点
+    -- Translate to the origin
     local tx = x - centerX
     local ty = y - centerY
     
-    -- 获取旋转矩阵
+    -- Get the rotation matrix
     local cosA, negSinA, sinA, cosA_2 = getRotation2DMatrix(angle)
     
-    -- 应用旋转
+    -- Apply the rotation
     local rx = tx * cosA + ty * negSinA
     local ry = tx * sinA + ty * cosA_2
     
-    -- 平移回原位置
+    -- Translate back to the original position
     return rx + centerX, ry + centerY
 end
 
 --[[
-计算旋转矩阵（3D 版本，用于兼容旧代码）
-返回：9个矩阵元素 (m11, m12, m13, m21, m22, m23, m31, m32, m33)
+Compute a rotation matrix (3D version, for compatibility with old code)
+Returns: 9 matrix elements (m11, m12, m13, m21, m22, m23, m31, m32, m33)
 ]]
 function getRotationMatrix(rx, ry, rz)
     rx, ry, rz = rx * pi180, ry * pi180, rz * pi180
@@ -186,10 +186,10 @@ function getRotationMatrix(rx, ry, rz)
 end
 
 --[[
-使用旋转矩阵进行坐标变换（3D 版本）
-offx, offy, offz: 相对坐标
-x, y, z: 基点坐标
-m11..m33: 旋转矩阵元素
+Transform coordinates with a rotation matrix (3D version)
+offx, offy, offz: relative coordinates
+x, y, z: base point coordinates
+m11..m33: rotation matrix elements
 ]]
 function getPositionFromOffsetByRotMat(offx, offy, offz, x, y, z, m11, m12, m13, m21, m22, m23, m31, m32, m33)
     return 
@@ -198,7 +198,7 @@ function getPositionFromOffsetByRotMat(offx, offy, offz, x, y, z, m11, m12, m13,
         offx * m13 + offy * m23 + offz * m33 + z
 end
 
--- ==================== 对齐常数 ====================
+-- ==================== Alignment constants ====================
 
 HorizontalAlign = {
     left = "left",

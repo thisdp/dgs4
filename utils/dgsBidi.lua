@@ -1,23 +1,23 @@
 --[[
 ================================================================================
-DGS4 双向文字：每个字的方向层级，和阿拉伯文字母该用哪个字形
+DGS4 bidirectional text: each character's direction level, and which glyph an Arabic letter should use
 ================================================================================
 
-dxDrawText 一次画一整行时，系统会自己处理方向和连写。但是输入框要知道每个字画在哪里
-（光标、选区、鼠标点在哪个字上），富文本要把一行拆成几段画，这时就得自己算。
+When dxDrawText draws a whole line at once, the system handles direction and joining itself. But input fields need to know where each character is drawn
+(cursor, selection, which character the mouse is on), and rich text splits a line into runs, so this has to be computed here.
 
-  dgsBidiLevels(cps, n, base)      按 Unicode 双向算法（UAX #9 的隐式部分）算出每个字的层级。
-                                   奇数层从右往左。base 不给就看第一个有方向的字。
-  dgsBidiReorder(runs)             把一行里的几段按层级排成从左到右的显示顺序
-  dgsShapeGlyphs(cps, n, levels)   每个字实际要画的字符串：阿拉伯字母换成对应位置的字形，
-                                   从右往左的括号左右对调。被并进前一个字的返回空串。
+  dgsBidiLevels(cps, n, base)      Compute each character's level using the Unicode Bidirectional Algorithm (the implicit part of UAX #9).
+                                   Odd levels go right to left. If base is omitted, the first directional character decides.
+  dgsBidiReorder(runs)             Order the runs of a line for left-to-right display according to level
+  dgsShapeGlyphs(cps, n, levels)   The string actually drawn for each character: Arabic letters become the glyph for
+                                   their position, and mirrored brackets are swapped in right-to-left runs. Characters merged into the previous one return an empty string.
 ================================================================================
 ]]
 
 local encode = dgsUtf8Encode
 local isMark = dgsIsArabicMark
 
--- 每个字的双向类别。常见的先判断
+-- Bidi class of each character. Check the common ones first
 local function class(cp)
     if cp < 0x80 then
         if cp >= 65 and cp <= 90 or cp >= 97 and cp <= 122 then return "L" end
@@ -62,12 +62,12 @@ local function class(cp)
     if cp >= 0xFB50 and cp <= 0xFDFF or cp >= 0xFE70 and cp <= 0xFEFE then return "AL" end
     if cp >= 0xFE00 and cp <= 0xFE0F then return "NSM" end
     if cp >= 0xFF01 and cp <= 0xFF20 then return cp >= 0xFF10 and cp <= 0xFF19 and "EN" or "ON" end
-    if cp == 0xFFFC or cp >= 0x1F000 and cp <= 0x1FAFF then return "ON" end      -- 图片、表情
+    if cp == 0xFFFC or cp >= 0x1F000 and cp <= 0x1FAFF then return "ON" end      -- Images, emoji
     return "L"
 end
 dgsBidiClass = class
 
--- 第一个有方向的字决定整段的方向：0 从左往右，1 从右往左
+-- The first directional character decides the paragraph direction: 0 left to right, 1 right to left
 function dgsBidiBase(cps, n)
     for i = 1, n do
         local c = class(cps[i])
@@ -85,7 +85,7 @@ function dgsBidiLevels(cps, n, base)
     for i = 1, n do t[i] = class(cps[i]); original[i] = t[i] end
     local edge = base % 2 == 1 and "R" or "L"
 
-    -- W1 附加符号跟着前面的字；W2、W3 阿拉伯字母后面的数字是阿拉伯数字，字母本身当 R；W7 见下
+    -- W1 diacritics follow the previous character; W2, W3: numbers after Arabic letters are Arabic numbers and the letters count as R; W7 see below
     local previous, strong = edge, edge
     for i = 1, n do
         local c = t[i]
@@ -96,12 +96,12 @@ function dgsBidiLevels(cps, n, base)
         t[i] = c
     end
     for i = 1, n do if t[i] == "AL" then t[i] = "R" end end
-    -- W4 数字中间的一个分隔符算数字
+    -- W4 one separator between numbers counts as a number
     for i = 2, n - 1 do
         local a, c, b = t[i - 1], t[i], t[i + 1]
         if a == b and (c == "ES" and a == "EN" or c == "CS" and (a == "EN" or a == "AN")) then t[i] = a end
     end
-    -- W5 挨着数字的货币和百分号算数字；W6 剩下的分隔符是中性字符
+    -- W5 currency and percent signs next to numbers count as numbers; W6 remaining separators are neutral
     local i = 1
     while i <= n do
         if t[i] == "ET" then
@@ -115,13 +115,13 @@ function dgsBidiLevels(cps, n, base)
         end
         i = i + 1
     end
-    -- W7 从左往右的字后面的数字也当 L
+    -- W7 numbers after left-to-right characters also count as L
     strong = edge
     for k = 1, n do
         local c = t[k]
         if c == "L" or c == "R" then strong = c elseif c == "EN" and strong == "L" then t[k] = "L" end
     end
-    -- N0 成对的括号作为一个整体决定方向
+    -- N0 paired brackets decide direction as a unit
     local stack, pairsFound = {}, {}
     for k = 1, n do
         if original[k] == "ON" then
@@ -158,7 +158,7 @@ function dgsBidiLevels(cps, n, base)
         end
         if kind then t[pair[1]], t[pair[2]] = kind, kind end
     end
-    -- N1、N2 夹在同方向中间的中性字符跟着走，否则用整段的方向
+    -- N1, N2 neutral characters between same-direction text follow it, otherwise use the paragraph direction
     i = 1
     while i <= n do
         local c = t[i]
@@ -187,7 +187,7 @@ function dgsBidiLevels(cps, n, base)
     return levels, base, original
 end
 
--- runs 按原文顺序，每项有 level；返回从左到右的显示顺序（L2）
+-- runs are in source order, each has a level; returns the left-to-right display order (L2)
 function dgsBidiReorder(runs)
     local highest, lowest = 0, 99
     for i = 1, #runs do
@@ -214,7 +214,7 @@ function dgsBidiReorder(runs)
     return runs
 end
 
--- ==================== 字形 ====================
+-- ==================== Glyphs ====================
 
 local MIRROR = {}
 for a, b in pairs({ [40] = 41, [60] = 62, [91] = 93, [123] = 125, [0xAB] = 0xBB, [0x2039] = 0x203A, [0x2264] = 0x2265,
@@ -251,12 +251,12 @@ function dgsShapeGlyphs(cps, n, levels)
             local form = forms[cp]
             if ligature then
                 glyphs[i], glyphs[after] = encode(linkBefore and ligature[2] or ligature[1]), ""
-                joined[after] = i           -- 两个字画成一个
+                joined[after] = i           -- Two characters drawn as one
                 for k = i + 1, after - 1 do glyphs[k] = encode(cps[k]) end
                 i = after
             elseif form then
                 glyphs[i] = encode(linkBefore and linkAfter and form[4] or linkBefore and form[2] or linkAfter and form[3] or form[1])
-            else        -- 没有单独字形的字母：用零宽连接符告诉系统左右要不要连
+            else        -- Letters with no isolated glyph: a zero-width joiner tells the system whether to join left/right
                 glyphs[i] = (linkBefore and dgsZWJ or "") .. encode(cp) .. (linkAfter and dgsZWJ or "")
             end
         elseif levels[i] % 2 == 1 and MIRROR[cp] then

@@ -1,34 +1,34 @@
 --[[
 ================================================================================
-DGS4 打字：所有输入框共用一个隐藏的 GUI 文本框
+DGS4 typing: all input fields share one hidden GUI text box
 ================================================================================
 
-MTA 里只有 CEGUI 的输入框能用输入法、能粘贴，所以借用一个看不见的 guiMemo。
+In MTA only CEGUI input fields support IME and paste, so an invisible guiMemo is borrowed.
 
-正在输入的那个 DGS 输入框的全部文字、光标、选区都一直放在这个 guiMemo 里：
-输入法组字时，系统会先发几个退格把刚才的拼写删掉再写新的，日语输入法确认候选词时也是这样。
-如果每打一个字就把 guiMemo 清空，这些退格就没有东西可删，拼写会留在框里。
+The full text, caret and selection of the DGS input field currently being typed into are kept in this guiMemo at all times:
+during IME composition the system first sends backspaces to delete the previous spelling before writing the new one; Japanese IME candidate confirmation does the same.
+If guiMemo were cleared on every typed character, those backspaces would have nothing to delete and the spelling would stay in the box.
 
-  打字、粘贴、退格、删除、输入法   由 guiMemo 自己做，我们比较前后文字，把差异搬到输入框里
-  移动光标、选择、撤销、剪切复制   由输入框自己做，做完在下一帧或下一次按键前告诉 guiMemo
+  Typing, paste, backspace, delete, IME   done by guiMemo itself; we compare text before and after and move the difference into the input field
+  Caret move, select, undo, cut/copy       done by the input field itself; it then tells guiMemo before the next frame or next key
 
-几件从 MTA 源码里查到的事，决定了下面的写法：
-  · onClientKey 先触发，然后 guiMemo 一定还会处理同一个键，取消事件也拦不住。
-  · 输入法组字时没有 onClientKey。
-  · 粘贴时先改文字（触发 onClientGUIChanged）再移动光标，所以在事件里只做个记号，之后再读。
-  · guiGetText 取 memo 的文字，末尾会多一个换行。
-  · 按住不放时系统重发的按键没有 onClientKey，但 guiMemo 照样处理：打字、退格、删除、粘贴会连续，
-    方向键这些会让它自己的光标走偏。见下面的 held。
+Several things found in the MTA source determine the approach below:
+  · onClientKey fires first, then guiMemo will always handle the same key too; cancelling the event cannot stop it.
+  · during IME composition there is no onClientKey.
+  · on paste the text changes first (triggering onClientGUIChanged), then the caret moves, so only mark it in the event and read later.
+  · guiGetText returns the memo's text with an extra newline at the end.
+  · key repeats while held have no onClientKey, but guiMemo handles them anyway: typing, backspace, delete, paste repeat,
+    and arrow keys make its own caret drift. See held below.
 
-输入框有过滤规则（不许换行、限制长度、textFilter）时，guiMemo 里的文字会和输入框不一样。
-这时不能马上改回去：可能正在组字，改了以后系统接下来的退格会删错。要等到下一次真的按键。
+When an input field has filter rules (no newline, length limit, textFilter), guiMemo's text differs from the input field's.
+It cannot be changed back immediately: composition may be in progress, and after the change the system's following backspaces would delete the wrong thing. Wait for the next real key press.
 
-输入框要提供：
-  getInputText()                 当前全部文字
-  getInputCaret()                光标，选区开头，选区长度（按字数）
+The input field must provide:
+  getInputText()                 all current text
+  getInputCaret()                caret, selection start, selection length (in characters)
   applyInput(from, to, text, old)
-                                 把 old（不给就是现在的文字）第 from 到 to 个字节之间换成 text；
-                                 不给 from 就放到光标处。原样放进去了返回 true，被过滤过返回 false
+                                  replace bytes from through to of old (current text if omitted) with text;
+                                  if from is omitted put it at the caret. Returns true if inserted as is, false if filtered
 ================================================================================
 ]]
 
@@ -36,18 +36,18 @@ local sub, byte = string.sub, string.byte
 local min, floor = math.min, math.floor
 
 local holder, memo
-local owner                 -- 正在输入的元素
-local raw, base = "", ""    -- guiMemo 里现在的文字；上一次和输入框一致时的文字
-local changed = false       -- guiMemo 的文字变了，还没搬过来
-local stale = false         -- 光标、选区或文字被输入框改了，还没告诉 guiMemo
-local differs = false       -- 过滤以后两边不一样
-local keyed = false         -- 按过一次真的键
+local owner                 -- Element currently being typed into
+local raw, base = "", ""    -- Current text in guiMemo; text at the last time it matched the input field
+local changed = false       -- guiMemo text changed and has not been moved over yet
+local stale = false         -- Caret, selection or text was modified by the input field and not yet told to guiMemo
+local differs = false       -- The two sides differ after filtering
+local keyed = false         -- A real key has been pressed once
 local entering = false
 --[[
-held：正按着的、guiMemo 会自己重复处理的键 { 按键, 做什么 }，松开以后要把光标和选区重新告诉 guiMemo。
-  "move"   移动光标。真正的光标由输入框自己移动
-  "copy"   guiMemo 不能自己复制（密码、图片），松开前它的选区一直空着
-  "word"   Ctrl+退格、Ctrl+删除：一直替 guiMemo 选好下一个词，它每次重复就删掉一个
+held: keys currently down that guiMemo repeats by itself { key, what to do }; on release tell guiMemo the caret and selection again.
+  "move"   move the caret. The real caret is moved by the input field itself
+  "copy"   guiMemo cannot copy by itself (passwords, images), so its selection stays empty until release
+  "word"   Ctrl+Backspace, Ctrl+Delete: keep selecting the next word for guiMemo so each repeat deletes one
 ]]
 local held
 
@@ -62,7 +62,7 @@ local function create()
     addEventHandler("onClientElementDestroy", memo, function() memo = nil end, false)
 end
 
--- 从第 i 个字节往前退到一个字的开头
+-- Move back from byte i to the start of a character
 local function charStart(text, i)
     while i > 0 do
         local b = byte(text, i + 1)
@@ -73,15 +73,15 @@ local function charStart(text, i)
 end
 
 --[[
-找出 old 变成 new 换掉了哪一段：返回 换掉的开头、结尾（old 里的字节），新的内容。
-光标总在新内容的后面，用它能分清 "aaa" 里删的是哪个 a。
+Find which part old → new replaced: returns the replaced start and end (bytes in old), and the new content.
+The caret is always after the new content; this distinguishes which "a" was deleted in "aaa".
 ]]
 local function difference(old, new, caret)
     local oldSize, newSize = #old, #new
-    local tail = newSize - caret                -- 光标后面没变的部分
+    local tail = newSize - caret                -- The part after the caret that did not change
     if tail > oldSize or sub(old, oldSize - tail + 1) ~= sub(new, caret + 1) then
         local low, high = 0, min(oldSize, newSize)
-        while low < high do                     -- 光标说不准时，找共同的结尾
+        while low < high do                     -- When the caret is uncertain, find the common suffix
             local mid = floor((low + high + 1) / 2)
             if sub(old, oldSize - mid + 1, oldSize - low) == sub(new, newSize - mid + 1, newSize - low) then low = mid else high = mid - 1 end
         end
@@ -94,7 +94,7 @@ local function difference(old, new, caret)
         if sub(old, low + 1, mid) == sub(new, low + 1, mid) then low = mid else high = mid - 1 end
     end
     local from = min(charStart(old, low), charStart(new, low))
-    while tail > 0 do                           -- 结尾也要从一个字的开头算起
+    while tail > 0 do                           -- The end must also start at a character boundary
         local b = byte(old, oldSize - tail + 1)
         if b < 128 or b >= 192 then break end
         tail = tail - 1
@@ -103,7 +103,7 @@ local function difference(old, new, caret)
 end
 dgsTextDifference = difference
 
--- 把 guiMemo 里新打的字搬到输入框
+-- Move newly typed characters from guiMemo into the input field
 local function pull()
     changed = false
     if not owner or not memo then return end
@@ -113,7 +113,7 @@ local function pull()
     raw = text
     local caret = #utf8.sub(text, 1, guiMemoGetCaretIndex(memo))
     local from, to, inserted = difference(base, text, caret)
-    -- 输入框自己的文字在这期间被脚本改过（比如按回车时清空），就只把新打的字放到它的光标处
+    -- If the input field's own text was modified by a script meanwhile (e.g. cleared on enter), only insert the newly typed characters at its caret
     if stale then
         owner:applyInput(nil, nil, inserted)
         return
@@ -121,7 +121,7 @@ local function pull()
     if owner:applyInput(from, to, inserted, differs and base) then base, differs = text, false else differs = true end
 end
 
--- 把输入框的文字、光标、选区告诉 guiMemo
+-- Tell guiMemo the input field's text, caret and selection
 local function push()
     stale, differs = false, false
     if not owner or not memo then return end
@@ -137,7 +137,7 @@ local function push()
     guiSetProperty(memo, "SelectionLength", tostring(count))
 end
 
--- ==================== 给输入框用 ====================
+-- ==================== For input fields ====================
 
 function dgsTakeTextInput(element)
     if owner == element then return end
@@ -162,12 +162,12 @@ end
 
 function dgsIsTextInputOwner(element) return owner == element end
 
--- 脚本要读或改文字之前，先把刚打的字搬过来
+-- Before a script reads or modifies text, move newly typed characters over first
 function dgsSyncTextInput(element)
     if changed and owner == element then pull() end
 end
 
--- 输入框自己改了文字、光标、选区以后调用
+-- Called after the input field itself changed text, caret or selection
 function dgsTextInputStale(element)
     if owner == element then stale = true end
 end
@@ -176,7 +176,7 @@ function dgsTextInputReadOnly(element, readOnly)
     if owner == element and memo then guiMemoSetReadOnly(memo, readOnly and true or false) end
 end
 
--- 按键时最先调用：guiMemo 马上要处理这个键，它的光标和选区必须是对的
+-- Called first on a key press: guiMemo is about to handle this key, so its caret and selection must be correct
 function dgsTextInputKey(element)
     if owner ~= element then return end
     if changed then pull() end
@@ -189,12 +189,12 @@ function dgsTextInputHeld(element, button, kind)
     if owner == element then held = { button, kind } end
 end
 
--- 按键处理中脚本改了文字（回车时清空），guiMemo 接着还要处理这个键，先让它看到新的文字
+-- A script changed text during key handling (cleared on enter); guiMemo will still handle the key, so let it see the new text first
 function dgsTextInputFlush(element)
     if owner == element and stale then push(); stale = true end
 end
 
--- 让 guiMemo 处理完这个键：先选中 from 到 from+count 个字（用于 Ctrl+退格一次删一个词）
+-- Let guiMemo handle the key: first select from through from+count characters (used by Ctrl+Backspace to delete a word at a time)
 function dgsTextInputSelect(element, from, count)
     if owner ~= element or not memo then return end
     guiSetProperty(memo, "SelectionStart", tostring(from))
@@ -203,7 +203,7 @@ end
 
 gBeforeRender[#gBeforeRender + 1] = function()
     if not owner then return end
-    if not isElement(memo) then         -- 被别的脚本删掉了
+    if not isElement(memo) then         -- Deleted by another script
         local element = owner
         owner, memo = nil, nil
         dgsTakeTextInput(element)

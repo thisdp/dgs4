@@ -1,7 +1,7 @@
-float4 color = float4(1, 1, 1, 1); // 白色
-float2 rectSize = float2(0.3, 0.2); // 矩形宽高
-float4 cornerRadius = float4(0.1, 0.1, 0.1, 0.1); // 圆角半径
-float borderSoft = 0.02; // 边框柔化
+float4 color = float4(1, 1, 1, 1); // white
+float2 rectSize = float2(0.3, 0.2); // rectangle width/height
+float4 cornerRadius = float4(0.1, 0.1, 0.1, 0.1); // corner radius
+float borderSoft = 0.02; // border softening
 
 float sdRoundedBox(float2 p, float2 b, float4 r) {
     float horzCenter = (r.x+(1-r.y));
@@ -13,15 +13,15 @@ float sdRoundedBox(float2 p, float2 b, float4 r) {
 
 float4 RoundedBoxShader(float2 tex : TEXCOORD0) : COLOR0 {
     float4 result = color;
-    float2 center = float2(0.5, 0.5); // 中心点
+    float2 center = float2(0.5, 0.5); // center point
     float2 p = tex - center;
 
-    // 计算圆角矩形的距离场
+    // compute the rounded-rectangle distance field
     float d = sdRoundedBox(p, rectSize, cornerRadius);
 
-    // 使用 smoothstep 来创建平滑的过渡
+    // use smoothstep for a smooth transition
     float alpha = 1.0 - smoothstep(-borderSoft, borderSoft, d);
-    // 设置颜色
+    // set the color
     result.a *= alpha;
 
     return result;

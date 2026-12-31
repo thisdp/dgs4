@@ -1,16 +1,16 @@
 --[[
 ================================================================================
-DGS4 可以编辑的文字：单行输入框（dgsEdit）和多行文本框（dgsMemo）共同的部分
+DGS4 editable text: the shared part of single-line edit boxes (dgsEdit) and multi-line memo boxes (dgsMemo)
 ================================================================================
 
-文字按段（换行符隔开）存放，每段一张表，见 core/functions/textLayout.lua。改一个字只重排它那一段。
+Text is stored as paragraphs (separated by newlines), one table each; see core/functions/textLayout.lua. Changing one character only relayouts that paragraph.
 
-位置用（第几段，第几个字后面）表示。光标是 dt.cl、dt.cc，选区的另一头是 dt.al、dt.ac；
-两头一样就是没有选区。
+Positions are (paragraph, after character N). The caret is dt.cl, dt.cc; the other end of the selection is dt.al, dt.ac;
+when the two ends are equal there is no selection.
 
-图片和动图在文字里占一个字（U+FFFC），所以光标、选择、退格、撤销都不用特别照顾它们。
+Images and animated images occupy one character in the text (U+FFFC), so the caret, selection, backspace and undo need no special handling for them.
 
-打字、输入法、粘贴见 core/functions/textInput.lua。
+See core/functions/textInput.lua for typing, IME and paste.
 ]]
 
 local floor, max, min = math.floor, math.max, math.min
@@ -22,7 +22,7 @@ local MOVES = { arrow_l = true, arrow_r = true, arrow_u = true, arrow_d = true, 
 local parseRich, utf8Length = dgsParseRichText, dgsUtf8Length
 
 class "dgsTextField" { extends = { dgsElement2D },
-    -- 子类的构造函数里调用
+    -- Called in the subclass constructor
     initTextField = function(self, typeName, section, multiline)
         dgsElement2D.dgsElement2D(self, typeName)
         local style = self:useStyle(section)
@@ -57,11 +57,11 @@ class "dgsTextField" { extends = { dgsElement2D },
         return dgsElement2D.destroy(self)
     end,
 
-    -- ==================== 位置 ====================
+    -- ==================== Positions ====================
 
     paragraph = function(self, l) return self.dt.paragraphs[l] end,
 
-    -- 画出来的那一段：密码框画的是星号
+    -- The paragraph as drawn: password fields draw asterisks
     shown = function(self, l)
         local p = self.dt.paragraphs[l]
         if not self.dt.masked then return p end
@@ -75,7 +75,7 @@ class "dgsTextField" { extends = { dgsElement2D },
         return l, max(0, min(lengthOf(ps[l]), floor(tonumber(c) or 0)))
     end,
 
-    -- 从 (l, c) 往后数 count 个字（换行算一个），可以是负数
+    -- Count count characters from (l, c) forward (newline counts as one); can be negative
     seek = function(self, l, c, count)
         local ps = self.dt.paragraphs
         c = c + count
@@ -90,14 +90,14 @@ class "dgsTextField" { extends = { dgsElement2D },
         return self:clampPosition(l, c)
     end,
 
-    -- 从开头数起是第几个字
+    -- Which character counting from the start
     indexOf = function(self, l, c)
         local ps = self.dt.paragraphs
         for i = 1, l - 1 do c = c + lengthOf(ps[i]) + 1 end
         return c
     end,
 
-    -- 全文第 offset 个字节在哪
+    -- Where the offset-th byte of the text is
     positionAtByte = function(self, offset)
         local ps = self.dt.paragraphs
         local l = 1
@@ -113,16 +113,16 @@ class "dgsTextField" { extends = { dgsElement2D },
         return dt.cl ~= dt.al or dt.cc ~= dt.ac
     end,
 
-    -- 选区按先后顺序
+    -- Selection in order
     orderedSelection = function(self)
         local dt = self.dt
         if dt.cl < dt.al or dt.cl == dt.al and dt.cc < dt.ac then return dt.cl, dt.cc, dt.al, dt.ac end
         return dt.al, dt.ac, dt.cl, dt.cc
     end,
 
-    -- ==================== 取文字 ====================
+    -- ==================== Get text ====================
 
-    -- 图片用 U+FFFC 占位的全文。打字时每一下都要，所以留着
+    -- Full text with U+FFFC placeholders for images. Needed on every keystroke, so it is kept
     getInputText = function(self)
         local dt = self.dt
         if not dt.wholeText then
@@ -146,7 +146,7 @@ class "dgsTextField" { extends = { dgsElement2D },
         return caret, min(caret, other), math.abs(caret - other)
     end,
 
-    -- 两个位置之间的文字。图片换成它的 alt。第二个返回值是样式段，从 1 数起
+    -- Text between two positions. Images are replaced by their alt. Second return value is the style runs, counted from 1
     getRange = function(self, l1, c1, l2, c2, keepObjects)
         local ps = self.dt.paragraphs
         local out, spans, at = {}, nil, 0
@@ -188,7 +188,7 @@ class "dgsTextField" { extends = { dgsElement2D },
         return self:getInputText()
     end,
 
-    -- 带样式和图片的内容，格式和 setText 收的一样
+    -- Content with styles and images, same format as setText accepts
     getRichText = function(self)
         dgsSyncTextInput(self)
         local out = {}
@@ -221,9 +221,9 @@ class "dgsTextField" { extends = { dgsElement2D },
         return self:indexOf(#ps, lengthOf(ps[#ps]))
     end,
 
-    -- ==================== 改文字 ====================
+    -- ==================== Modify text ====================
 
-    -- 把两个位置之间换成 text，返回新内容的结尾
+    -- Replace between two positions with text, returning the end of the new content
     replaceRange = function(self, l1, c1, l2, c2, text, spans)
         local dt = self.dt
         local ps = dt.paragraphs
@@ -247,7 +247,7 @@ class "dgsTextField" { extends = { dgsElement2D },
             local piece = pieces[i]
             local n = utf8Length(piece)
             local own
-            if spans then               -- 新内容里属于这一段的样式
+            if spans then               -- Styles belonging to this paragraph in the new content
                 for j = k, #spans do
                     local s = spans[j]
                     if s[1] > at + n then break end
@@ -288,7 +288,7 @@ class "dgsTextField" { extends = { dgsElement2D },
     end,
 
     --[[
-    改文字并记进撤销记录。kind 是 "type" 时，连着打的字（包括输入法组字的过程）合成一步。
+    Change text and record it in the undo history. When kind is "type", consecutive typed characters (including IME composition) merge into one step.
     ]]
     editRange = function(self, l1, c1, l2, c2, text, spans, kind, keepCaret)
         local dt = self.dt
@@ -298,7 +298,7 @@ class "dgsTextField" { extends = { dgsElement2D },
             local from = self:indexOf(l1, c1)
             local removed, removedSpans = self:getRange(l1, c1, l2, c2, true)
             local history = dt.undoHistory
-            local last = not dt.breakHistory and history[#history] or nil       -- 动过光标以后另起一步
+            local last = not dt.breakHistory and history[#history] or nil       -- Moving the caret starts a new step
             dt.breakHistory = nil
             local now = getTickCount()
             local offset = last and from - last.from
@@ -308,7 +308,7 @@ class "dgsTextField" { extends = { dgsElement2D },
                 last.tick = now
             elseif kind == "type" and last and last.kind == "type" and now - last.tick < 1000 and text == "" and last.inserted == ""
                 and not spans and not removedSpans and not last.removedSpans and (offset == 0 or offset == -utf8Length(removed)) then
-                -- 连着按退格或删除
+                -- Consecutive backspace or delete
                 last.removed = offset == 0 and last.removed .. removed or removed .. last.removed
                 last.from, last.tick = from, now
             else
@@ -319,7 +319,7 @@ class "dgsTextField" { extends = { dgsElement2D },
             dt.redoHistory = {}
         end
         local el, ec = self:replaceRange(l1, c1, l2, c2, text, spans)
-        if keepCaret then       -- 光标跟着后面的文字走
+        if keepCaret then       -- The caret follows the text after it
             local function follow(l, c)
                 if l < l1 or l == l1 and c <= c1 then return l, c end
                 if l < l2 or l == l2 and c <= c2 then return el, ec end
@@ -345,7 +345,7 @@ class "dgsTextField" { extends = { dgsElement2D },
         dgsTriggerEvent("onDgsTextChange", self, old)
     end,
 
-    -- 去掉这个框不能放的字，并且不超过最大长度
+    -- Remove characters this box cannot contain, and cap at the maximum length
     cleanInput = function(self, text, room)
         local dt = self.dt
         text = gsub(text, "[%z\1-\8\11-\31\127]", "")
@@ -362,12 +362,12 @@ class "dgsTextField" { extends = { dgsElement2D },
         return (utf8.gsub(text, filter, ""))
     end,
 
-    -- 见 textInput.lua
+    -- See textInput.lua
     applyInput = function(self, from, to, inserted, old)
         local dt = self.dt
         if dt.readOnly then return false end
         local current = self:getInputText()
-        if not from then            -- 放到光标处
+        if not from then            -- Put at the caret
             local l1, c1, l2, c2 = self:orderedSelection()
             local text = self:applyTextFilter(self:cleanInput(inserted, dt.maxLength - self:getLength()))
             if text ~= "" then self:typed(l1, c1, l2, c2, text) end
@@ -402,7 +402,7 @@ class "dgsTextField" { extends = { dgsElement2D },
         end
     end,
 
-    -- 换掉全部文字：普通字符串，或富文本 { { text = "A", color = 红 }, { image = 贴图, width = 20, height = 20, alt = ":)" } }
+    -- Replace all text: a plain string, or rich text { { text = "A", color = red }, { image = tex, width = 20, height = 20, alt = ":)" } }
     setText = function(self, value)
         dgsSyncTextInput(self)
         local dt = self.dt
@@ -416,19 +416,22 @@ class "dgsTextField" { extends = { dgsElement2D },
             if utf8Length(text) > dt.maxLength then text = utf8.sub(text, 1, dt.maxLength) end
         end
         local old = not dt.multiline and self:getInputText() or nil
-        -- 单行框里文字没变：光标不动，也不发事件
+        -- Single-line box with unchanged text: caret does not move and no event fires
         if text == old and not spans and not dt.paragraphs[1].spans then return true end
+        local oldL, oldC = dt.cl, dt.cc
         dt.paragraphs = { dgsParagraph("") }
         local l, c = self:replaceRange(1, 0, 1, 0, text, spans)
-        if dt.caretAtStart then l, c = 1, 0 end
+        -- Multi-line box: caret stays at its position; if the new text is shorter it stops at the end
+        if dt.multiline then l, c = self:clampPosition(oldL, oldC) end
         dt.cl, dt.cc, dt.al, dt.ac = l, c, l, c
         dt.goalX, dt.caretEnd = nil, nil
         dt.undoHistory, dt.redoHistory = {}, {}
         self:textChanged(old)
+        if dt.multiline and l == oldL and c == oldC then dt.followCaret = false end     -- Caret did not move and the view does not move either
         return true
     end,
 
-    -- 在 (l, c) 处插入；不给位置就换掉选区。text 可以是富文本
+    -- Insert at (l, c); without a position replace the selection. text can be rich text
     insertText = function(self, value, l, c, keepCaret)
         dgsSyncTextInput(self)
         local dt = self.dt
@@ -448,7 +451,7 @@ class "dgsTextField" { extends = { dgsElement2D },
         return true
     end,
 
-    -- 在光标处放一张图（表情）。alt 是取纯文本时代替它的文字，比如 ":smile:"
+    -- Place an image (emoji) at the caret. alt is the text replacing it when extracting plain text, e.g. ":smile:"
     insertImage = function(self, image, width, height, alt, l, c)
         return self:insertText({ { image = image, width = width, height = height, alt = alt } }, l, c)
     end,
@@ -464,7 +467,7 @@ class "dgsTextField" { extends = { dgsElement2D },
 
     clearText = function(self) return self:setText("") end,
 
-    -- ==================== 撤销 ====================
+    -- ==================== Undo ====================
 
     stepHistory = function(self, from, to, undo)
         dgsSyncTextInput(self)
@@ -473,7 +476,7 @@ class "dgsTextField" { extends = { dgsElement2D },
         local record = table.remove(dt[from])
         if not record then return false end
         dt[to][#dt[to] + 1] = record
-        record.kind = nil               -- 以后再打的字不要并进来
+        record.kind = nil               -- Do not merge later typed characters into this
         local out, outSpans = record.inserted, nil
         local back, backSpans = record.removed, record.removedSpans
         if not undo then out, back, backSpans = record.removed, record.inserted, record.insertedSpans end
@@ -485,9 +488,9 @@ class "dgsTextField" { extends = { dgsElement2D },
     undo = function(self) return self:stepHistory("undoHistory", "redoHistory", true) end,
     redo = function(self) return self:stepHistory("redoHistory", "undoHistory", false) end,
 
-    -- ==================== 光标和选区 ====================
+    -- ==================== Caret and selection ====================
 
-    -- 移动光标。select 为真时选区的另一头不动
+    -- Move the caret. When select is true the other end of the selection does not move
     moveCaretTo = function(self, l, c, select, keepGoal)
         local dt = self.dt
         l, c = self:clampPosition(l, c)
@@ -530,7 +533,7 @@ class "dgsTextField" { extends = { dgsElement2D },
         dt.caretEnd = nil
         local p = self:shown(dt.cl)
         local target, step = dgsLineStep(p, dt.cc, left)
-        if not target then      -- 到了这一段的头或尾，去旁边那一段
+        if not target then      -- At the start or end of this paragraph, go to the adjacent paragraph
             local l = dt.cl + step
             if not dt.paragraphs[l] then return self:moveCaretTo(dt.cl, dt.cc, select) end
             return self:moveCaretTo(l, step > 0 and 0 or lengthOf(dt.paragraphs[l]), select)
@@ -539,7 +542,7 @@ class "dgsTextField" { extends = { dgsElement2D },
         return self:moveCaretTo(dt.cl, target, select)
     end,
 
-    -- ==================== 剪贴板 ====================
+    -- ==================== Clipboard ====================
 
     copySelection = function(self, cut)
         local dt = self.dt
@@ -550,15 +553,15 @@ class "dgsTextField" { extends = { dgsElement2D },
         return true
     end,
 
-    -- ==================== 键盘 ====================
+    -- ==================== Keyboard ====================
 
-    -- 长按时要一直重复的键。打字、退格、删除、粘贴由 guiMemo 自己重复，见 textInput.lua
+    -- Keys that repeat while held. Typing, backspace, delete and paste are repeated by guiMemo itself, see textInput.lua
     repeatsKey = function(self, button)
         if MOVES[button] then return true end
         return (button == "z" or button == "y") and (getKeyState("lctrl") or getKeyState("rctrl"))
     end,
 
-    -- 让 guiMemo 选中光标前面或后面的一个词，它处理退格、删除时会一起删掉
+    -- Let guiMemo select one word before or after the caret, so backspace/delete removes it together
     selectWord = function(self, button)
         if self:hasSelection() then return end
         self:ensureText()
@@ -590,7 +593,7 @@ class "dgsTextField" { extends = { dgsElement2D },
             if ctrl then
                 self:selectWord(button)
                 dgsTextInputHeld(self, button, "word")
-            elseif shift and button == "delete" then        -- Shift+Delete 是剪切，选中的由 guiMemo 删掉
+            elseif shift and button == "delete" then        -- Shift+Delete is cut; the selection is deleted by guiMemo
                 self:copySelection()
             end
             return false
@@ -598,7 +601,7 @@ class "dgsTextField" { extends = { dgsElement2D },
             self:copySelection()
         elseif ctrl and (button == "c" or button == "x") then
             dgsTextInputHeld(self, button, "copy")
-            -- 不让 guiMemo 自己复制：密码不能复制，图片要换成文字
+            -- Do not let guiMemo copy by itself: passwords must not be copied, and images must become text
             local caret = self:getInputCaret()
             self:copySelection(button == "x")
             dgsTextInputFlush(self)
@@ -628,7 +631,7 @@ class "dgsTextField" { extends = { dgsElement2D },
         if dt.acceptFiles then dgsUsePasteHandler(self, focused) end
     end,
 
-    -- ==================== 鼠标 ====================
+    -- ==================== Mouse ====================
 
     onMouseDown = function(self, button, x, y)
         if not dgsIsButtonAllowed(self, button) then return end
@@ -654,7 +657,7 @@ class "dgsTextField" { extends = { dgsElement2D },
             self:moveCaretTo(1, lengthOf(dt.paragraphs[1]))
             self:moveCaretTo(1, 0, true)
         end
-        -- 双击、三击后接着拖，一次多选一个词、一段
+        -- After double/triple click, dragging selects one more word/paragraph at a time
         dt.selecting = times
         local l1, c1, l2, c2 = self:orderedSelection()
         dt.selectedWord = { l1, c1, l2, c2 }
@@ -688,7 +691,7 @@ class "dgsTextField" { extends = { dgsElement2D },
         dgsRequestFrame(self)
     end,
 
-    -- 拖到框外面不动，也要接着滚
+    -- Keep scrolling even when dragged outside the box without moving
     onFrame = function(self, now)
         local dt = self.dt
         if not dt.selecting or not dt.dragX then return end
@@ -703,9 +706,9 @@ class "dgsTextField" { extends = { dgsElement2D },
         end
     end,
 
-    -- ==================== 排版和绘制 ====================
+    -- ==================== Layout and drawing ====================
 
-    -- 排好所有改过的段。width 为 nil 时不折行
+    -- Lay out all changed paragraphs. No wrapping when width is nil
     layoutText = function(self, width, wrap)
         local dt = self.dt
         local font = dgsGetElementFont(self)
@@ -731,7 +734,7 @@ class "dgsTextField" { extends = { dgsElement2D },
         return base
     end,
 
-    -- 光标在它那一段的哪一行
+    -- Which line of its paragraph the caret is on
     caretLine = function(self, l, c, atEnd)
         local lines = self:shown(l).lines
         for i = 1, #lines do
@@ -775,7 +778,7 @@ class "dgsTextField" { extends = { dgsElement2D },
         return not dt.readOnly or dt.readOnlyCaretShow
     end,
 
-    -- 光标每半秒闪一下。画的时候才看时间，不用为它重新记录指令
+    -- The caret blinks every half second. Time is checked only when drawing; commands are not re-recorded for it
     drawCaret = function(self, x, y, w, h)
         local dt = self.dt
         dgsDrawCall(dgsDrawBlinkingCaret, dt, { x, y, w, h, applyColorAlpha(dt.caretColor, dt.cache.alpha), dt.postGUI and true or false })
@@ -866,7 +869,7 @@ dgsTextMethods(dgsTextField)
 dgsPlainMethods(dgsTextField, "paint", "placeHolder", "placeHolderColor", "placeHolderFont", "placeHolderOffset", "placeHolderTextSize", "caretColor",
     "caretThick", "caretHeight", "caretOffset", "maskText", "textFilter", "allowCopy", "typingSoundVolume", "maxLength", "typingSound", "caretStyle")
 
--- Edit 和 Memo 都有的属性。how 是改了以后要重排（"layout"）还是只重画（"paint"）
+-- Properties shared by Edit and Memo. how is whether to relayout ("layout") or repaint only ("paint") after a change
 function dgsTextFieldProperties(how)
     return dgsMergeProperties(
         dgsTextProperties(),
@@ -875,7 +878,7 @@ function dgsTextFieldProperties(how)
             "caretHeight", "caretWidth", "selectColor", "selectColorBlur", "selectVisible", "placeHolder", "placeHolderColor",
             "placeHolderColorCoded", "placeHolderOffset", "placeHolderTextSize", "placeHolderFont", "placeHolderVisibleWhenFocus",
             "placeHolderIgnoreRenderTarget", "readOnlyCaretShow"),
-        { acceptFiles = { plain = true, dirty = false, changed = function(self, value)     -- 能粘贴图片和文件，见 plugin/dgsPasteHandler.lua
+        { acceptFiles = { plain = true, dirty = false, changed = function(self, value)     -- Can paste images and files, see plugin/dgsPasteHandler.lua
             if gElementState.focused == self then dgsUsePasteHandler(self, value) end
         end } },
         dgsPlainProperties("none", "allowCopy", "typingSound", "typingSoundVolume", "textFilter", "enableRedoUndoRecord",

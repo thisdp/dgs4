@@ -1,7 +1,7 @@
--- 零散导出：dgsGetSide/dgsSetSide、dgsListPropertyTypes
--- 旧版快照（3.523）的 meta.xml 仍导出 dgsGetSide/dgsSetSide，但实现已经删了。
--- 这里给 DGS 3 补上 DGS 3.519 最后一份实现（转给 dgsSetPositionAlignment /
--- dgsGetPositionAlignment），这样才能和 DGS 4 的兼容版对照。
+-- Miscellaneous exports: dgsGetSide/dgsSetSide, dgsListPropertyTypes
+-- The old snapshot's (3.523) meta.xml still exports dgsGetSide/dgsSetSide, but the implementation was removed.
+-- Here DGS 3 is given the last DGS 3.519 implementation (forwarded to dgsSetPositionAlignment /
+-- dgsGetPositionAlignment), so it can be compared with DGS 4's compatibility version.
 if version == "dgs3" and type(Sim.resources.dgs.env.dgsSetSide) ~= "function" then
     local setAlignment, getAlignment = dgsSetPositionAlignment, dgsGetPositionAlignment
     function dgsSetSide(handle, which, where)

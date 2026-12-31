@@ -3,13 +3,13 @@
 DGS4 headless test harness
 ================================================================================
 
-用仓库自带的 Lua 5.1（tools/lua51/lua5.1.exe）在无 MTA 客户端的情况下跑
-文本子系统的纯逻辑测试：
-  · 宏预处理器照常展开（和 bootloader 的加载路径一致）
-  · dxDrawText / dxGetTextWidth / dxGetTextSize / createElement 全部打桩
-  · 每次 dxDrawText 调用都被记录，用来断言"纯文本只画一次"
+Runs pure-logic tests of the text subsystem without an MTA client, using the repository's bundled Lua 5.1
+(tools/lua51/lua5.1.exe):
+  · the macro preprocessor expands as usual (same load path as bootloader)
+  · dxDrawText / dxGetTextWidth / dxGetTextSize / createElement are all stubbed
+  · every dxDrawText call is recorded, used to assert "plain text is drawn only once"
 
-用法（在资源根目录）：
+Usage (from the resource root):
   E:\MTA-Server-DGS\tools\lua51\lua5.1.exe tests/test.lua
 ================================================================================
 ]]
@@ -17,14 +17,14 @@ DGS4 headless test harness
 local H = {}
 
 --------------------------------------------------------------------------------
--- 1. 记录器
+-- 1. Recorder
 --------------------------------------------------------------------------------
 
-H.drawCalls = {}          -- dxDrawText 调用记录
+H.drawCalls = {}          -- dxDrawText call records
 H.drawImages = {}
 H.rects = {}
 H.circles = {}
-H.elementCount = 0        -- createElement 次数
+H.elementCount = 0        -- createElement count
 H.debugOutput = {}
 
 local function reset()
@@ -38,7 +38,7 @@ end
 H.reset = reset
 
 --------------------------------------------------------------------------------
--- 2. UTF-8 / 字宽度量（确定性，便于断言）
+-- 2. UTF-8 / text width measurement (deterministic, convenient for assertions)
 --------------------------------------------------------------------------------
 
 local function decode(text)
@@ -66,7 +66,7 @@ local function decode(text)
 end
 H.decode = decode
 
--- 模拟 GDI 的字宽：阿拉伯 8px、拉丁 6px、数字 5px、空格 4px、ZWJ 0
+-- Simulated GDI character width: Arabic 8px, Latin 6px, digits 5px, space 4px, ZWJ 0
 local function charWidth(cp)
     if cp == 0x200D or cp == 0x200C then return 0 end
     if cp == 0x20 then return 4 end
@@ -87,7 +87,7 @@ end
 H.textWidth = textWidth
 
 --------------------------------------------------------------------------------
--- 3. MTA / dx 桩
+-- 3. MTA / dx stubs
 --------------------------------------------------------------------------------
 
 function tocolor(r, g, b, a)
@@ -181,7 +181,7 @@ function dxGetTextSize(text, maxWidth, scaleX, scaleY, font, wordBreak, colorCod
         if wordBreak and maxWidth and maxWidth > 0 and textWidth(line, scaleX) > maxWidth then
             local cur = ""
             for word in (line .. " "):gmatch("(.-) ") do
-                -- 简化：按空格断行
+                -- Simplified: break lines at spaces
                 local test = (#cur > 0) and (cur .. " " .. word) or word
                 if textWidth(test, scaleX) <= maxWidth then
                     cur = test
@@ -240,8 +240,16 @@ function dxDrawImage(x, y, w, h, texture, rot, rotCX, rotCY, color, postGUI)
     return true
 end
 
+function dxDrawImageSection(x, y, w, h, u, v, usize, vsize, texture, rot, rotCX, rotCY, color, postGUI)
+    H.drawImages[#H.drawImages + 1] = {
+        x = x, y = y, w = w, h = h, texture = texture, color = color,
+        postGUI = postGUI, target = H.currentTarget,
+    }
+    return true
+end
+
 function isTimer() return false end
--- MTA 文件 API 的最小实现（headless 用 io 读真实文件）
+-- Minimal implementation of the MTA file API (headless uses io to read real files)
 function fileExists(path)
     local f = io.open(path, "rb")
     if f then f:close() return true end
@@ -267,7 +275,7 @@ function fileClose(handle)
 end
 
 --------------------------------------------------------------------------------
--- 3b. utf8 桩（MTA 自带 utf8 库；Lua 5.1 没有，测试里用字符下标语义实现）
+-- 3b. utf8 stub (MTA ships a utf8 library; Lua 5.1 does not; tests implement character-index semantics)
 --------------------------------------------------------------------------------
 
 utf8 = {}
@@ -336,7 +344,7 @@ function utf8.find(text, pattern, init)
 end
 
 --------------------------------------------------------------------------------
--- 4. 组件加载器（与 bootloader 同样的 macroReplace 路径）
+-- 4. Component loader (same macroReplace path as bootloader)
 --------------------------------------------------------------------------------
 
 local ROOT = "."
@@ -363,7 +371,7 @@ local function loadComponent(path)
 end
 H.loadComponent = loadComponent
 
--- 与 dgsComponents.xml 同序的最小集合
+-- Minimal set in the same order as dgsComponents.xml
 H.COMPONENTS = {
     "preprocessor/preprocessor.lua",
     "utils/utils.lua",
@@ -385,6 +393,7 @@ H.COMPONENTS = {
     "core/functions/translation.lua",
     "core/functions/style.lua",
     "core/functions/common.lua",
+    "core/functions/boxStyle.lua",
     "core/functions/plugin.lua",
     "core/functions/shadowSpec.lua",
     "core/functions/blur.lua",
@@ -401,11 +410,11 @@ H.COMPONENTS = {
     "core/elements/dgsLayout.lua",
 }
 
--- 测试里全部直接加载，没有"用到才加载"
+-- Tests load everything directly; nothing is loaded on first use
 function dgsNeed(name) return _G[name] end
 
 function H.boot()
-    -- 与 meta.xml 的引导层一致：preprocessor 本身不经过宏展开
+    -- Matches the bootstrap layer in meta.xml: preprocessor itself is not macro-expanded
     local pf = assert(fileOpen(ROOT .. "/preprocessor/preprocessor.lua"))
     local psrc = fileGetContents(pf)
     fileClose(pf)
@@ -418,7 +427,7 @@ function H.boot()
 end
 
 --------------------------------------------------------------------------------
--- 5. 断言 / 用例框架
+-- 5. Assertions / test case framework
 --------------------------------------------------------------------------------
 
 H.passed, H.failed = 0, {}

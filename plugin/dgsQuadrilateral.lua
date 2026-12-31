@@ -14,7 +14,7 @@ Inheritance chain: dgsElement -> dgsElement2D -> dgsQuadrilateral
 
 local dxDrawPrimitive = dxDrawPrimitive
 
--- @dgsLazy 首次调用 dgsQuadrilateral 才加载
+-- @dgsLazy loads only on the first call of dgsQuadrilateral
 class "dgsQuadrilateral" { extends = {dgsElement2D},
 --[[
 ================================================================================
@@ -231,7 +231,7 @@ Render
         local v3x, v3y = absV[3][1], absV[3][2]
         local v4x, v4y = absV[4][1], absV[4][2]
 
-        -- 顶点每个是一张表：{x, y, 颜色[, u, v]}；四个点按 左上、右上、右下、左下 画成扇形
+        -- Each vertex is a table: {x, y, color[, u, v]}; the four points are drawn as a fan in top-left, top-right, bottom-right, bottom-left order
         if self.dt.texture and isElement(self.dt.texture) then
             dxDrawMaterialPrimitive("trianglefan", self.dt.texture, postGUI,
                 {v1x, v1y, color, 0, 0}, {v2x, v2y, color, 1, 0}, {v3x, v3y, color, 1, 1}, {v4x, v4y, color, 0, 1})
@@ -260,6 +260,6 @@ Render
 }
 
 
--- 类型标记：声明本组件为插件（位于 plugin/ 目录），区别于 core/ 的核心元素。
--- 运行时用 dgsIsPluginType(name) 或 instance:isPlugin() 查询。
+-- Type marker: declares this component as a plugin (in the plugin/ directory), as opposed to core elements in core/.
+-- Query at runtime with dgsIsPluginType(name) or instance:isPlugin().
 dgsRegisterType("dgs-quadrilateral", { plugin = true })

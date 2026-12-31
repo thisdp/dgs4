@@ -1,16 +1,16 @@
 --[[
 ================================================================================
-DGS4 点击区域
+DGS4 click area
 ================================================================================
 
-看不见、只接收鼠标的一块，形状自己定：
-  local area = dgsDetectArea(父元素, x, y, 宽, 高)
-  area:setFunction("circle")                                    现成的："default" 整个矩形，"circle" 圆
-  area:setFunction("return mxRlt + myRlt < 1")                  一段 Lua，能用 mxRlt, myRlt（0~1）, mx, my, x, y, w, h
-  area:setFunction(贴图)                                         亮的地方（灰度 128 以上）能点
+An invisible area that only receives the mouse, with a custom shape:
+  local area = dgsDetectArea(parent, x, y, width, height)
+  area:setFunction("circle")                                    built-in: "default" the whole rectangle, "circle" a circle
+  area:setFunction("return mxRlt + myRlt < 1")                  a piece of Lua, with mxRlt, myRlt (0~1), mx, my, x, y, w, h
+  area:setFunction(tex)                                         bright places (grey level above 128) are clickable
 
-也可以给别的元素当形状：dgsSetProperty(按钮, "dgsCollider", area)。只当形状用时不写位置：dgsDetectArea()。
-setDebugModeEnabled(true) 把能点的地方画出来，鼠标指着时变红。
+It can also be a shape for other elements: dgsSetProperty(button, "dgsCollider", area). Omit the position when used only as a shape: dgsDetectArea().
+setDebugModeEnabled(true) draws the clickable area, turning red when the mouse points at it.
 ]]
 
 local floor, max, min = math.floor, math.max, math.min
@@ -20,7 +20,7 @@ local BUILT_IN = {
     circle = "return (mxRlt - 0.5) ^ 2 + (myRlt - 0.5) ^ 2 < 0.25",
 }
 local HEAD = "local mxRlt, myRlt, mx, my, x, y, w, h = ...\n"
-local PREVIEW = 128             -- 画出来看的那张图最多多大
+local PREVIEW = 128             -- Maximum size of the image drawn for inspection
 
 class "dgsDetectArea" { extends = { dgsElement2D },
     dgsDetectArea = function(self, parent, x, y, w, h)
@@ -55,11 +55,11 @@ class "dgsDetectArea" { extends = { dgsElement2D },
         if kind == "userdata" then dt.checkW, dt.checkH = dxGetPixelsSize(check) end
         self:dropPreview()
         self:markPaint()
-        gHoverStale = true          -- 鼠标没动，形状变了也要重新看指着谁
+        gHoverStale = true          -- The mouse did not move but the shape changed: re-check what is pointed at
         return true
     end,
 
-    -- (x, y) 在不在这个形状里，形状铺满 (left, top) 起 w×h 的一块
+    -- Whether (x, y) is inside the shape; the shape fills a w×h block starting at (left, top)
     contains = function(self, x, y, left, top, w, h)
         local rx, ry = (x - left) / w, (y - top) / h
         if not (rx > 0 and ry > 0 and rx <= 1 and ry <= 1) then return false end
@@ -75,7 +75,7 @@ class "dgsDetectArea" { extends = { dgsElement2D },
         return self:contains(x, y, cache.position.x, cache.position.y, cache.size.w, cache.size.h)
     end,
 
-    -- ---------- 画出来看 ----------
+    -- ---------- Draw for inspection ----------
 
     setDebugModeEnabled = function(self, enabled, alpha)
         local dt = self.dt
@@ -93,7 +93,7 @@ class "dgsDetectArea" { extends = { dgsElement2D },
         if isElement(self.dt.debugTexture) then destroyElement(self.dt.debugTexture) end
         self.dt.debugTexture = nil
     end,
-    -- 逐点问一遍太慢，图最多 128 像素宽，画的时候拉大
+    -- Asking point by point is too slow; the image is at most 128 pixels wide and stretched when drawn
     getPreview = function(self, w, h)
         local dt = self.dt
         local k = min(1, PREVIEW / max(w, h, 1))
@@ -113,7 +113,7 @@ class "dgsDetectArea" { extends = { dgsElement2D },
         dt.debugTexture, dt.previewW, dt.previewH = texture, tw, th
         return texture
     end,
-    -- 在用这个形状的元素上面画出来
+    -- Draw it above the element using this shape
     drawPreview = function(self, element)
         local cache = element.dt.cache
         local x, y, w, h = cache.position.x, cache.position.y, cache.size.w, cache.size.h

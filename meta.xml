@@ -4,55 +4,55 @@
 	<file src="shader/G2RoundedRectangle.fx" />
 	<file src="shader/RoundedRectangle.fx" />
 
-	<!-- 插件引用的网页资源（纯下载，非脚本）：
-	     Media/PasteHandler 用 CEF 浏览器加载 .html。缺失时 fileExists 静默失败、功能打折。 -->
+	<!-- web resources referenced by plugins (download only, not scripts):
+     Media/PasteHandler loads .html with the CEF browser. When missing, fileExists fails silently and the feature is degraded. -->
 	<file src="html/media.html" />
 	<file src="pasteHandler/pasteHandler.html" />
 
 	<!-- ══════════════════════════════════════════════════════════════════════
-	     引导层 (BOOTSTRAP)
-	     ══════════════════════════════════════════════════════════════════════
+     Bootstrap layer (BOOTSTRAP)
+     ══════════════════════════════════════════════════════════════════════
 
-	     只有这一层用 <script> 直接执行。它们会立即运行，因此【不能使用任何宏】，
-	     因为此时宏预处理器要么还没加载，要么还没轮到它们。
+     Only this layer uses <script> and runs directly. They run immediately, so [no macros can be used],
+     because the macro preprocessor has either not loaded yet or has not had its turn.
 
-	     其余所有文件一律在 dgsComponents.xml 里声明，由 bootloader.lua
-	     统一经 macroReplace + loadstring 加载。
+     All other files are declared in dgsComponents.xml and loaded uniformly by bootloader.lua
+     through macroReplace + loadstring.
 
-	     加载顺序：
-	       preprocessor → utils(定义颜色宏) → classlib(定义 class) → bootloader
-	         └→ bootloader 读 dgsComponents.xml，按序加载全部其余文件
+     Load order:
+       preprocessor → utils (defines color macros) → classlib (defines class) → bootloader
+         └→ bootloader reads dgsComponents.xml and loads all other files in order
 
-	     新增文件请改 dgsComponents.xml（执行顺序），并同步下面的下载清单。
-	     ══════════════════════════════════════════════════════════════════════ -->
+     To add a file, update dgsComponents.xml (execution order) and also the download manifest below.
+     ══════════════════════════════════════════════════════════════════════ -->
 	<script src="preprocessor/preprocessor.lua" type="client" />   <!-- define / macroReplace -->
-	<script src="utils/utils.lua" type="client" />                 <!-- 全局状态表 + ID生成器 + 颜色宏定义 -->
-	<script src="utils/table.lua" type="client" />                 <!-- table.find 等扩展 -->
+	<script src="utils/utils.lua" type="client" />                 <!-- global state table + ID generator + color macro definitions -->
+	<script src="utils/table.lua" type="client" />                 <!-- extensions such as table.find -->
 	<script src="utils/string.lua" type="client" />
-	<script src="utils/math.lua" type="client" />                  <!-- math.clamp 等 -->
+	<script src="utils/math.lua" type="client" />                  <!-- math.clamp and similar -->
 	<script src="utils/color.lua" type="client" />
 <script src="utils/cssUtils.lua" type="client" />
 	<script src="core/functions/classlib.lua" type="client" />      <!-- class "X" { extends = {...} } -->
 
 	<!-- ══════════════════════════════════════════════════════════════════════
-	     下载清单 (DOWNLOAD MANIFEST)
-	     ══════════════════════════════════════════════════════════════════════
+     Download manifest (DOWNLOAD MANIFEST)
+     ══════════════════════════════════════════════════════════════════════
 
-	     MTA 只会把 meta.xml 里列出的文件下载到客户端。bootloader 用 fileOpen
-	     读取这些文件，所以【每一个文件都必须在这里出现一次】。
+     MTA only downloads files listed in meta.xml to the client. bootloader uses fileOpen
+     to read those files, so [every file must appear here once].
 
-	     这里只负责"能不能下载到"，"按什么顺序执行"由 dgsComponents.xml 决定。
-	     两份清单必须保持一致 —— 新增文件时两边都要加。
+     This manifest only covers "can it be downloaded"; "in what order it runs" is decided by dgsComponents.xml.
+     The two manifests must stay in sync — when adding a file, add it to both.
 
-	     写错的后果：
-	       · 只写进 dgsComponents.xml → bootloader 的 assert(fileExists) 直接报错
-	       · 只写进 meta.xml          → 文件下载了但永不执行（静默失效）
-	     ══════════════════════════════════════════════════════════════════════ -->
+     Consequences of a mistake:
+       · only in dgsComponents.xml → bootloader's assert(fileExists) fails immediately
+       · only in meta.xml          → the file is downloaded but never runs (silently does nothing)
+     ══════════════════════════════════════════════════════════════════════ -->
 	<!--DGS Component Start-->
-	<!-- L0 宏定义 -->
+	<!-- L0 macro definitions -->
 	<file src="core/functions/macroDefs.lua" fileType="script" />
 
-	<!-- L1 通用底层 -->
+	<!-- L1 shared low-level layer -->
 	<file src="core/functions/function.lua" fileType="script" />
 	<file src="core/functions/drawable.lua" fileType="script" />
 	<file src="core/functions/dragDrop.lua" fileType="script" />
@@ -64,6 +64,8 @@
 	<file src="core/functions/animation.lua" fileType="script" />
 	<file src="core/functions/style.lua" fileType="script" />
 	<file src="core/functions/common.lua" fileType="script" />
+	<file src="core/functions/boxStyle.lua" fileType="script" />
+	<file src="core/functions/styleSheet.lua" fileType="script" />
 	<file src="core/functions/textLayout.lua" fileType="script" />
 	<file src="core/functions/richText.lua" fileType="script" />
 	<file src="core/functions/textInput.lua" fileType="script" />
@@ -86,6 +88,9 @@
 	<file src="styleManager/Default/Images/radiobutton/rbUnchecked.png" />
 	<file src="styleManager/Default/Images/radiobutton/rbUnchecked_s.png" />
 	<file src="styleManager/Default/Images/scrollbar/scrollbar_arrow.png" />
+	<!-- Files of your own styles go between the next two lines, updates keep them -->
+	<!--$Add Your Styles Here-->
+	<!--&Add Your Styles Here-->
 	<file src="core/functions/shadowSpec.lua" fileType="script" />
 	<file src="core/functions/blur.lua" fileType="script" />
 	<file src="core/functions/elementShadow.lua" fileType="script" />
@@ -100,7 +105,7 @@
 	<file src="core/functions/translation.lua" fileType="script" />
 	<file src="core/functions/plugin.lua" fileType="script" />
 
-	<!-- L2 工具 -->
+	<!-- L2 utilities -->
 	<file src="utils/dxutils.lua" fileType="script" />
 	<file src="utils/utility.lua" fileType="script" />
 	<file src="utils/dgsHTMLLoader.lua" fileType="script" />
@@ -109,18 +114,18 @@
 	<file src="utils/qrcodegen.lua" fileType="script" />
 	<file src="core/functions/customCursor.lua" fileType="script" />
 
-	<!-- L3 元素基类 -->
+	<!-- L3 element base classes -->
 	<file src="core/elements/dgsElement.lua" fileType="script" />
 	<file src="core/elements/dgsElement2D.lua" fileType="script" />
 
-	<!-- L4 基础显示组件 -->
+	<!-- L4 basic display components -->
 	<file src="core/elements/dgsWindow.lua" fileType="script" />
 	<file src="core/elements/dgsButton.lua" fileType="script" />
 	<file src="core/elements/dgsLabel.lua" fileType="script" />
 	<file src="core/elements/dgsImage.lua" fileType="script" />
 	<file src="core/elements/dgsLine.lua" fileType="script" />
 
-	<!-- L4 表单控件 -->
+	<!-- L4 form controls -->
 	<file src="core/elements/dgsCheckBox.lua" fileType="script" />
 	<file src="core/elements/dgsRadioButton.lua" fileType="script" />
 	<file src="core/elements/dgsSwitchButton.lua" fileType="script" />
@@ -132,7 +137,7 @@
 	<file src="core/elements/dgsComboBox.lua" fileType="script" />
 	<file src="core/elements/dgsSelector.lua" fileType="script" />
 
-	<!-- L4 导航组件 -->
+	<!-- L4 navigation components -->
 	<file src="core/elements/dgsScrollBar.lua" fileType="script" />
 	<file src="core/elements/dgsScrollPane.lua" fileType="script" />
 	<file src="core/elements/dgsScalePane.lua" fileType="script" />
@@ -140,25 +145,25 @@
 	<file src="core/elements/dgsTabPanel.lua" fileType="script" />
 	<file src="core/elements/dgsMenu.lua" fileType="script" />
 
-	<!-- L4 数据展示 -->
+	<!-- L4 data display -->
 	<file src="core/elements/dgsTable.lua" fileType="script" />
 	<file src="core/elements/dgsGridView.lua" fileType="script" />
 	<file src="core/elements/dgsDetectArea.lua" fileType="script" />
 	<file src="core/elements/dgsLayout.lua" fileType="script" />
 	<file src="core/elements/dgsBrowser.lua" fileType="script" />
 
-	<!-- L4 特效与渲染（核心） -->
+	<!-- L4 effects and rendering (core) -->
 	<file src="core/elements/dgsEffectView.lua" fileType="script" />
 	<file src="core/elements/dgsCustomRenderer.lua" fileType="script" />
 
-	<!-- L4 3D 组件 -->
+	<!-- L4 3D components -->
 	<file src="core/elements/dgsElement3D.lua" fileType="script" />
 	<file src="core/elements/dgs3DInterface.lua" fileType="script" />
 	<file src="core/elements/dgs3DText.lua" fileType="script" />
 	<file src="core/elements/dgs3DImage.lua" fileType="script" />
 	<file src="core/elements/dgs3DLine.lua" fileType="script" />
 
-	<!-- L4 插件（老版 plugin/ 清单，与 core/ 分离） -->
+	<!-- L4 plugins (the old plugin/ list, separate from core/) -->
 	<file src="plugin/dgsCircle.lua" fileType="script" />
 	<file src="plugin/dgsRoundedRect.lua" fileType="script" />
 	<file src="plugin/dgsQuadrilateral.lua" fileType="script" />
@@ -178,10 +183,10 @@
 	<file src="plugin/dgsPasteHandler.lua" fileType="script" />
 	<file src="compat/plugin/media.lua" fileType="script" />
 
-	<!-- L5 主程序（必须最后） -->
+	<!-- L5 main program (must be last) -->
 	<file src="main.lua" fileType="script" />
 
-	<!-- 兼容 DGS 3 -->
+	<!-- DGS 3 compatibility -->
 	<file src="compat/core.lua" fileType="script" />
 	<file src="compat/functions.lua" fileType="script" />
 	<file src="compat/text.lua" fileType="script" />
@@ -202,7 +207,7 @@
 	<file src="compat/plugin/effect3D.lua" fileType="script" />
 	<file src="compat/plugin/labelBlurEffect.lua" fileType="script" />
 	<file src="compat/import.lua" fileType="script" />
-	<!-- dgsImportOOPClass / dgsG2DLoadHooker 从客户端文件读的源码 -->
+	<!-- source read from client files by dgsImportOOPClass / dgsG2DLoadHooker -->
 	<file src="compat/import/classlib.lua" type="client" />
 	<file src="compat/import/gui2dgs.lua" type="client" />
 	<file src="compat/plugin/shaders/ALPComponent.fx" />
@@ -226,15 +231,18 @@
 	<file src="compat/plugin/shaders/maskTexture.fx" />
 	<file src="compat/plugin/shaders/roundedRectangle.fx" />
 
-	<!-- L6 测试（开发期） -->
+	<!-- L6 tests (development only) -->
 	<file src="tests/example_richtext.lua" fileType="script" />
 	<file src="utils/dgs4_test.lua" fileType="script" />
 
-	<!-- 执行清单本身也必须下载 -->
+	<!-- the execution manifest itself must be downloaded too -->
 	<file src="dgsComponents.xml" />
 	<!--DGS Component End-->
 
 	<script src="bootloader.lua" type="client" />
+
+	<!-- Server side: looks for new versions, /updatedgs installs them -->
+	<script src="update.lua" type="server" />
 
 	<min_mta_version client="1.6.0-9.21938" server="1.6.0-9.21938" />
 	<aclrequest>
@@ -244,7 +252,7 @@
 	</aclrequest>
 	<export function="dgs4TestSnapshot" type="client" />
 
-	<!-- DGS 3 的导出函数，名字和用法不变 -->
+	<!-- DGS 3 exported functions, unchanged names and usage -->
 	<export function="dgs3DGetDimension" type="client" />
 	<export function="dgs3DGetInterior" type="client" />
 	<export function="dgs3DGetPosition" type="client" />
@@ -313,6 +321,15 @@
 	<export function="dgsAddStyle" type="client" />
 	<export function="dgsAddToBackEndRenderList" type="client" />
 	<export function="dgsAlphaTo" type="client" />
+	<export function="dgsAddClass" type="client" />
+	<export function="dgsAddStyleSheet" type="client" />
+	<export function="dgsGetClass" type="client" />
+	<export function="dgsGetComputedStyle" type="client" />
+	<export function="dgsHasClass" type="client" />
+	<export function="dgsRemoveClass" type="client" />
+	<export function="dgsRemoveStyleSheet" type="client" />
+	<export function="dgsSetCSS" type="client" />
+	<export function="dgsToggleClass" type="client" />
 	<export function="dgsAnimTo" type="client" />
 	<export function="dgsApplyDetectArea" type="client" />
 	<export function="dgsAttachElements" type="client" />
@@ -373,7 +390,6 @@
 	<export function="dgsCircleSetColorOverwritten" type="client" />
 	<export function="dgsCircleSetDirection" type="client" />
 	<export function="dgsCircleSetRadius" type="client" />
-	<export function="dgsCircleSetRotation" type="client" />
 	<export function="dgsCircleSetRotation" type="client" />
 	<export function="dgsCircleSetTexture" type="client" />
 	<export function="dgsCircleSetTextureRotation" type="client" />
@@ -624,11 +640,9 @@
 	<export function="dgsGetVisible" type="client" />
 	<export function="dgsGradientGetColor" type="client" />
 	<export function="dgsGradientGetColorOverwritten" type="client" />
-	<export function="dgsGradientGetColorOverwritten" type="client" />
 	<export function="dgsGradientGetRotation" type="client" />
 	<export function="dgsGradientGetTexture" type="client" />
 	<export function="dgsGradientSetColor" type="client" />
-	<export function="dgsGradientSetColorOverwritten" type="client" />
 	<export function="dgsGradientSetColorOverwritten" type="client" />
 	<export function="dgsGradientSetRotation" type="client" />
 	<export function="dgsGradientSetTexture" type="client" />
@@ -813,7 +827,6 @@
 	<export function="dgsMemoGetCaretStyle" type="client" />
 	<export function="dgsMemoGetHorizontalScrollPosition" type="client" />
 	<export function="dgsMemoGetLineCount" type="client" />
-	<export function="dgsMemoGetLineCount" type="client" />
 	<export function="dgsMemoGetLineLength" type="client" />
 	<export function="dgsMemoGetMaxLength" type="client" />
 	<export function="dgsMemoGetPartOfText" type="client" />
@@ -875,16 +888,12 @@
 	<export function="dgsPasteHandlerIsFocused" type="client" />
 	<export function="dgsPasteHandlerSetEnabled" type="client" />
 	<export function="dgsPasteHandlerSetFocused" type="client" />
-	<export function="dgsProgressBarGetHorizontalSide" type="client" />
 	<export function="dgsProgressBarGetMode" type="client" />
 	<export function="dgsProgressBarGetProgress" type="client" />
 	<export function="dgsProgressBarGetStyle" type="client" />
-	<export function="dgsProgressBarGetVerticalSide" type="client" />
-	<export function="dgsProgressBarSetHorizontalSide" type="client" />
 	<export function="dgsProgressBarSetMode" type="client" />
 	<export function="dgsProgressBarSetProgress" type="client" />
 	<export function="dgsProgressBarSetStyle" type="client" />
-	<export function="dgsProgressBarSetVerticalSide" type="client" />
 	<export function="dgsQuadGetColor" type="client" />
 	<export function="dgsQuadGetColorOverwritten" type="client" />
 	<export function="dgsQuadGetTexture" type="client" />
@@ -892,7 +901,6 @@
 	<export function="dgsQuadGetVertices" type="client" />
 	<export function="dgsQuadSetColor" type="client" />
 	<export function="dgsQuadSetColorOverwritten" type="client" />
-	<export function="dgsQuadSetRotation" type="client" />
 	<export function="dgsQuadSetRotation" type="client" />
 	<export function="dgsQuadSetTexture" type="client" />
 	<export function="dgsQuadSetTextureRotation" type="client" />
@@ -1074,7 +1082,16 @@
 	<export function="dgsWindowSetMovable" type="client" />
 	<export function="dgsWindowSetSizable" type="client" />
 	<export function="dgsWindowSetVerticalAlign" type="client" />
-	<!-- CMD 控制台配套导出（非 dgs 前缀） -->
+	<!-- CMD console companion exports (no dgs prefix) -->
 	<export function="outputCmdMessage" type="client" />
+
+	<settings>
+		<setting name="*updater" value="true" friendlyname="Enable Update System" group="Updater" accept="boolean" desc="Enable or disable the DGS update system." />
+		<setting name="*updateCheck" value="true" friendlyname="Enable Update Check" group="Updater" accept="boolean" desc="Look for a new version regularly. Only prints a message, never installs." />
+		<setting name="*updateCheckInterval" value="120" friendlyname="Update Check Interval" group="Updater" accept="number" desc="Minutes between update checks (at least 10)." />
+		<setting name="*updateCommand" value="updatedgs" friendlyname="Update Command" group="Updater" accept="string" desc="Command that installs the new version." />
+		<setting name="*updateBranch" value="main" friendlyname="Update Branch" group="Updater" accept="string" desc="GitHub branch to update from." />
+	</settings>
+
 	<download_priority_group>999</download_priority_group>
 </meta>

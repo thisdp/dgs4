@@ -1,4 +1,4 @@
--- 选项切换：箭头三态、滚轮、循环、竖着放、图片、颜色码
+-- Selector switching: arrow tristate, wheel, looping, vertical layout, images, color codes
 showCursor(true)
 addEventHandler("onDgsSelectorSelect", root, function(...) note("select", ...) end)
 local a = dgsCreateSelector(60, 60, 200, 30, false) note("empty", dgsSelectorGetSelectedItem(a)) Sim.step(1) shot("empty")

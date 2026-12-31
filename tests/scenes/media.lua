@@ -1,5 +1,5 @@
--- 媒体：浏览器元素创建、就绪前的命令排队、加载图片、播放控制。
--- 模拟器不播放 CEF 视频/音频，这里只比较传给浏览器的 JS 调用和参数。
+-- Media: browser element creation, queuing commands before ready, loading images, playback control.
+-- The simulator does not play CEF video/audio; here only the JS calls and arguments passed to the browser are compared.
 local f = fileCreate("dgs-media-test.png")
 if f then fileWrite(f, "x") fileClose(f) end
 
@@ -8,7 +8,7 @@ note("plugin", dgsGetPluginType(media))
 note("element", getElementType(media), isElement(media))
 note("initial size", Sim.info[media].width, Sim.info[media].height)
 
--- 浏览器文档就绪前调用：旧版会排队，就绪后按顺序重放
+-- Called before the browser document is ready: the old version queues them and replays in order when ready
 note("queue", dgsMediaSetFilled(media, false), dgsMediaSetLooped(media, true), dgsMediaPlay(media))
 Sim.step(6)
 note("url", getBrowserURL(media))
@@ -30,12 +30,12 @@ end
 
 noteScripts("ready", media)
 
--- 图片走 IMAGE 分支：清空旧媒体后创建 img 元素，并应用当前的显示设置
+-- Images take the IMAGE branch: clear old media, create an img element, and apply the current display settings
 note("load image", dgsMediaLoadMedia(media, "dgs-media-test.png", "IMAGE"))
 note("after load", dgsMediaGetFilled(media), dgsMediaGetFullScreen(media))
 noteScripts("loaded", media)
 
--- 播放/显示控制
+-- Playback/display control
 dgsMediaSetSpeed(media, 1.5)
 dgsMediaSetCurrentPosition(media, 2.5)
 dgsMediaSetSize(media, 640, 360)

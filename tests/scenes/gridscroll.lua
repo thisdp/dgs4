@@ -1,4 +1,4 @@
--- 表格滚动到各种半行、半列的位置：快速画法和逐格画法的结果要一样
+-- Grid scrolled to various half-row, half-column positions: the fast drawing and per-cell drawing must produce the same result
 showCursor(true)
 local grid = dgsCreateGridList(60, 60, 420, 330, false)
 dgsGridListAddColumn(grid, "left", 0.4) dgsGridListAddColumn(grid, "center", 0.3, "center") dgsGridListAddColumn(grid, "right", 0.6, "right")

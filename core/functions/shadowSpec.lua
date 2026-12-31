@@ -1,46 +1,46 @@
 --[[
 ================================================================================
-dgsTextShadow — CSS 阴影值解析（text-shadow / box-shadow 共用）
+dgsTextShadow — CSS shadow value parsing (shared by text-shadow / box-shadow)
 ================================================================================
 
-目标：DGS4 的阴影行为与 CSS 对齐。
+Goal: align DGS4 shadow behavior with CSS.
 
   text-shadow: offset-x offset-y blur color
   box-shadow:  [inset] offset-x offset-y blur [spread] color
 
-支持两种输入：
+Two input forms are supported:
 
-  1. CSS 字符串（和浏览器写法一致，逗号分隔多条）：
+  1. CSS string (same as browser syntax, comma-separated for multiple):
        "2px 2px 4px #000"
        "0 4px 12px 2px rgba(0,0,0,0.4), inset 0 0 0 1px #fff"
 
-  2. table：
-       {x=, y=, blur=, spread=, color=, inset=}       单条
-       {{x=,…}, {x=,…}}                                多条
-       {{x, y, blur, color}}    text-shadow 的 CSS 顺序
-       {{x, y, blur, spread, color}} box-shadow 的 CSS 顺序
+  2. table:
+       {x=, y=, blur=, spread=, color=, inset=}       single
+       {{x=,…}, {x=,…}}                                multiple
+       {{x, y, blur, color}}    CSS order for text-shadow
+       {{x, y, blur, spread, color}} CSS order for box-shadow
 
-颜色支持：#RGB / #RRGGBB / #RRGGBBAA / rgb() / rgba() / 少量命名色。
-长度支持：数字或 px（其它单位按数字处理；百分比不支持）。
+Colors: #RGB / #RRGGBB / #RRGGBBAA / rgb() / rgba() / a few named colors.
+Lengths: number or px (other units treated as numbers; percentages not supported).
 
-返回统一的 spec：
+Returns a unified spec:
   { x, y, blur, spread, color, inset }
 ================================================================================
 ]]
 
 dgsTextShadow = {}
 
--- 标准颜色函数在 utils/color.lua；这里直接别名，避免多一层函数调用
+-- The standard color function is in utils/color.lua; alias it directly here to avoid an extra function call
 dgsTextShadow.colorFromARGB = dgsColorFromARGB
 dgsTextShadow.parseColor = dgsCSSParseColor
 
--- 通用 CSS 语法在 utils/cssUtils.lua（upvalue，避免每轮全局查找）
+-- Generic CSS syntax is in utils/cssUtils.lua (upvalue, avoiding a global lookup each round)
 local splitTopLevel = dgsCSSSplitTopLevel
 local parseLength = dgsCSSParseLength
 
 --[[
-解析一条 CSS 阴影。
-forBox = true 时允许 spread 与 inset；text-shadow 只有 3 个长度 + 颜色。
+Parse one CSS shadow.
+forBox = true allows spread and inset; text-shadow has only 3 lengths + color.
 ]]
 function dgsTextShadow.parseOne(str, forBox)
     if not str or str == "" then return nil end
@@ -87,7 +87,7 @@ function dgsTextShadow.parseCSS(str, forBox)
 end
 
 --------------------------------------------------------------------------------
--- table 归一化
+-- Normalize table
 --------------------------------------------------------------------------------
 
 local function normalizeSpec(s, forBox)
@@ -122,10 +122,10 @@ local function normalizeSpec(s, forBox)
 end
 
 --[[
-统一入口。
-  forBox = true  → box-shadow 语义（spread / inset）
-  forBox = false → text-shadow 语义（无 spread / inset）
-返回 spec 数组或 nil。
+Unified entry.
+  forBox = true  → box-shadow semantics (spread / inset)
+  forBox = false → text-shadow semantics (no spread / inset)
+Returns a spec array or nil.
 ]]
 function dgsTextShadow.parse(value, forBox)
     if value == nil then return nil end
@@ -136,7 +136,7 @@ function dgsTextShadow.parse(value, forBox)
 
     if type(value) ~= "table" then return nil end
 
-    -- 多条：{ {…}, {…} }
+    -- Multiple: { {…}, {…} }
     if type(value[1]) == "table" then
         local result = {}
         for i = 1, #value do
@@ -146,7 +146,7 @@ function dgsTextShadow.parse(value, forBox)
         return #result > 0 and result or nil
     end
 
-    -- 单条（数组或具名）
+    -- Single (array or named)
     local spec = normalizeSpec(value, forBox)
     if not spec then return nil end
     return { spec }
@@ -160,7 +160,7 @@ function dgsTextShadow.parseBox(value)
     return dgsTextShadow.parse(value, true)
 end
 
--- 缓存键（box-shadow 用；颜色/透明度在贴图时乘，不参与键）
+-- Cache key (for box-shadow; color/alpha are multiplied when blitting and do not participate in the key)
 function dgsTextShadow.cacheKey(spec, w, h, radius)
     return string.format("%d|%d|%d|%.2f|%.2f|%s",
         math.floor(w + 0.5), math.floor(h + 0.5), math.floor(radius + 0.5),

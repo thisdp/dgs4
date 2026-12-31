@@ -1,11 +1,11 @@
 --[[
 ================================================================================
-DGS4 3D 线条：一组首尾相连或各自独立的线段，可以整体移动、旋转、跟着元素走
+DGS4 3D lines: a set of connected or independent line segments, movable, rotatable, and able to follow an element
 ================================================================================
 
-每一段是 { 起点X, Y, Z, 终点X, Y, Z, 粗细, 颜色, 是不是相对坐标 }：
-  没写起点就从上一段的终点接着画（第一段从中心开始）；相对坐标会跟着线条元素移动和旋转。
-lineType：plane 是始终朝向镜头的平面线，cylinder 是有体积的圆柱。
+Each segment is { start X, Y, Z, end X, Y, Z, thickness, color, whether coordinates are relative }:
+  omitting the start continues from the previous end (the first starts at the center); relative coordinates move and rotate with the line element.
+lineType: plane is a flat line always facing the camera, cylinder is a volumetric cylinder.
 ]]
 dgsNeed("dgsElement3D")
 
@@ -33,7 +33,7 @@ class "dgs3DLine" { extends = { dgsElement3D },
         return self
     end,
 
-    DEFAULT_OFFSETS = { 0, 0, 0, 0, 0, 0 },     -- 位置，再加旋转
+    DEFAULT_OFFSETS = { 0, 0, 0, 0, 0, 0 },     -- Position, plus rotation
     onFollow = function(self, offsets)
         local rx, ry, rz = getElementRotation(offsets[1])
         if not rx then return end
@@ -56,7 +56,7 @@ class "dgs3DLine" { extends = { dgsElement3D },
     end,
     getLineType = function(self) return self.dt.lineType end,
 
-    -- ==================== 线段 ====================
+    -- ==================== Line segments ====================
 
     addItem = function(self, sx, sy, sz, ex, ey, ez, width, color, relative)
         local list = self.dt.lineData

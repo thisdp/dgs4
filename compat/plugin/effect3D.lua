@@ -1,10 +1,10 @@
 --[[
 ================================================================================
-兼容 DGS 3：Effect3D（把滚动面板的内容做成随鼠标倾斜的着色器）
+DGS 3 compatibility: Effect3D (turns the scroll pane's contents into a shader that tilts with the mouse)
 ================================================================================
 
-旧版用滚动面板的 filter 表和 onDgsElementRender 事件来算倾斜量。DGS 4 的滚动
-面板已经有 filter 和 renderEventCall，这里只把事件注册换成 dgsAddEventHandler。
+The old version used the scroll pane's filter table and the onDgsElementRender event to compute the tilt. DGS 4's scroll
+pane already has filter and renderEventCall; here only the event registration is changed to dgsAddEventHandler.
 ]]
 dgsRegisterPluginType("dgs-dxeffect3d")
 

@@ -1,23 +1,23 @@
 --[[
 ================================================================================
-DGS4 3D 元素的共用部分
+Shared part of DGS4 3D elements
 ================================================================================
 
-  世界坐标、超过 maxDistance 不画、从 fadeDistance 开始变淡、维度和室内（-1 表示都显示）、
-  跟着游戏里的元素走（attachToElement）。
+  World coordinates, not drawn beyond maxDistance, fading from fadeDistance, dimension and interior (-1 shows in all),
+  following a game element (attachToElement).
 
-子类写其中一种或两种方法，都只在"这一帧该画"的时候调用：
-  drawWorld(距离, 不透明度)     画在世界里（面板、线条），在 onClientPreRender 里执行
-  drawScreen(距离, 不透明度)    画在屏幕上对应的位置（文字、图片），画在所有 2D 界面下面
+Subclasses implement one or both methods, called only when "this frame should draw":
+  drawWorld(distance, alpha)     draw in the world (panels, lines), executed in onClientPreRender
+  drawScreen(distance, alpha)    draw at the corresponding screen position (text, images), below all 2D UI
 
-一个 3D 元素都没有的时候不占用 onClientPreRender。
+When there are no 3D elements, onClientPreRender is not occupied.
 ]]
 
 local getElementMatrix, isElement, isElementStreamedIn = getElementMatrix, isElement, isElementStreamedIn
 local dxDrawLine = dxDrawLine
 
-local elements = {}                     -- 按创建顺序，先创建的先画
-gCamera = { x = 0, y = 0, z = 0, fx = 0, fy = 1, fz = 0 }       -- 位置和正前方
+local elements = {}                     -- In creation order; earlier ones draw first
+gCamera = { x = 0, y = 0, z = 0, fx = 0, fy = 1, fz = 0 }       -- Position and front direction
 local dimension, interior = 0, 0
 
 local function readCamera()
@@ -47,7 +47,7 @@ local function drawWorld()
     draw("drawWorld")
 end
 
--- main.lua 在画 2D 界面之前调用
+-- Called by main.lua before drawing the 2D UI
 function dgsDraw3D()
     if not elements[1] then return end
     readCamera()
@@ -58,7 +58,7 @@ class "dgsElement3D" { extends = { dgsElement2D },
     dgsElement3D = function(self, typeName, x, y, z, maxDistance)
         dgsElement2D.dgsElement2D(self, typeName)
         local dt = self.dt
-        dt.detached = true              -- 不在 2D 的元素树里
+        dt.detached = true              -- Not in the 2D element tree
         dt.worldPosition = { x or 0, y or 0, z or 0 }
         dt.maxDistance, dt.fadeDistance = maxDistance or 80, maxDistance or 80
         dt.dimension, dt.interior = -1, -1
@@ -77,7 +77,7 @@ class "dgsElement3D" { extends = { dgsElement2D },
         return dgsElement2D.destroy(self)
     end,
 
-    -- 不能放进别的元素里
+    -- Cannot be put inside another element
     setParent = function() return false end,
     update = function(self) self.dt.isDirty = false end,
     markPaint = function() end,
@@ -93,9 +93,9 @@ class "dgsElement3D" { extends = { dgsElement2D },
         return p[1], p[2], p[3]
     end,
 
-    -- ==================== 跟着游戏里的元素 ====================
+    -- ==================== Follow a game element ====================
 
-    -- 子类可以多传几个参数（朝向、旋转），DEFAULT_OFFSETS 是没给时的值
+    -- Subclasses may pass extra arguments (orientation, rotation); DEFAULT_OFFSETS are used when not given
     DEFAULT_OFFSETS = { 0, 0, 0 },
     attachToElement = function(self, element, ...)
         if not isElement(element) then error(dgsGenAsrt(element, "dgs3DAttachToElement", 2, "element"), 3) end
@@ -118,7 +118,7 @@ class "dgsElement3D" { extends = { dgsElement2D },
         return unpack(offsets, 2, #self.DEFAULT_OFFSETS + 1)
     end,
 
-    -- 按元素的位置和方向更新自己。元素没有流式加载进来就先不画
+    -- Update itself from the element's position and orientation. Do not draw until the element has streamed in
     follow = function(self)
         local offsets = self.dt.attachTo
         local element = offsets[1]
@@ -139,7 +139,7 @@ class "dgsElement3D" { extends = { dgsElement2D },
         return true
     end,
 
-    -- 这一帧该不该画：返回离镜头多远和不透明度，不画就什么都不返回
+    -- Whether to draw this frame: returns distance from the camera and alpha, or nothing to skip
     appear = function(self)
         local dt = self.dt
         if not dt.visible or dt.transparent <= 0 then return end
@@ -155,7 +155,7 @@ class "dgsElement3D" { extends = { dgsElement2D },
         return distance, alpha
     end,
 
-    -- 被墙、车、人挡住没有。canBeBlocked 是 true（默认的几种），或 { checkBuildings = , checkVehicles = , … }
+    -- Whether blocked by walls, vehicles or people. canBeBlocked is true (the default set) or { checkBuildings = , checkVehicles = , … }
     isHidden = function(self)
         local dt = self.dt
         local what, hidden = dt.canBeBlocked, false
@@ -173,7 +173,7 @@ class "dgsElement3D" { extends = { dgsElement2D },
         return hidden
     end,
 
-    -- 在屏幕上的位置（取整）；看不见就返回 nil。文字和图片用
+    -- Screen position (rounded); nil when not visible. For text and images
     screenPlace = function(self)
         local dt, p = self.dt, self.dt.worldPosition
         dt.isOnScreen = false

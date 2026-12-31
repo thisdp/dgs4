@@ -1,14 +1,14 @@
 --[[
 ================================================================================
-DGS4 CustomRenderer — 自定义渲染器元素
+DGS4 CustomRenderer — custom renderer element
 ================================================================================
 
-功能：允许用户完全控制元素的渲染管线。提供三个渲染阶段
-      (preRender / render / postRender)，每个阶段可设置自定义回调函数。
-      适合用于插件的自定义渲染需求。
+Purpose: lets users fully control the element's render pipeline. Provides three render stages
+      (preRender / render / postRender), each of which can have a custom callback.
+      Suitable for custom rendering needs of plugins.
 
-继承链：dgsElement → dgsElement2D → dgsCustomRenderer
-类型名："dgs-customrenderer"
+Inheritance chain: dgsElement → dgsElement2D → dgsCustomRenderer
+Type name: "dgs-customrenderer"
 ================================================================================
 ]]
 
@@ -16,14 +16,14 @@ local loadstring = loadstring
 local dxDrawRectangle = dxDrawRectangle
 local dxSetRenderTarget = dxSetRenderTarget
 
--- @dgsLazy 首次调用才加载本文件（tools/scan_lazy.py 扫描生成 wake）
+-- @dgsLazy this file is loaded only on first call (tools/scan_lazy.py scans to generate wake)
 class "dgsCustomRenderer" { extends = {dgsElement2D},
     dgsCustomRenderer = function(self, x, y, w, h, parent)
         dgsElement2D.dgsElement2D(self, "dgs-customrenderer")
 
-        -- 声明插件名：这样 dgsDrawImage(image=本实例) 时会走注册表里的绘制函数，
-        -- 而不是把实例当纹理交给 dxDrawImage（那必然失败）。
-        -- 名字必须与文件末尾 dgsRegisterCustomTexture 的注册名一致。
+        -- Declare the plugin name: so dgsDrawImage(image=this instance) goes through the draw function in the registry,
+        -- instead of passing the instance as a texture to dxDrawImage (which would surely fail).
+        -- The name must match the registration name in dgsRegisterCustomTexture at the end of the file.
         self.dt.asPlugin = "dgs-customrenderer"
 
         -- 2D position and size
@@ -49,15 +49,15 @@ class "dgsCustomRenderer" { extends = {dgsElement2D},
 
     --[[
     ============================================================================
-    渲染阶段函数管理
+    Render stage function management
     ============================================================================
     ]]
 
-    -- 设置预渲染回调（在主渲染之前调用）
-    -- callback: function(x, y, w, h, element) 或 nil 清除
+    -- Set the pre-render callback (called before the main render)
+    -- callback: function(x, y, w, h, element) or nil to clear
     setPreRenderFunction = function(self, callback)
         if callback and type(callback) ~= "function" then
-            -- 支持字符串代码
+            -- Also accepts a string of code
             if type(callback) == "string" then
                 local codeStr = [[x, y, w, h, self = ...
                 ]] .. callback
@@ -77,8 +77,8 @@ class "dgsCustomRenderer" { extends = {dgsElement2D},
         return self.dt.preRenderFunc
     end,
 
-    -- 设置主渲染回调
-    -- callback: function(x, y, w, h, element) 或 nil 使用默认渲染
+    -- Set the main render callback
+    -- callback: function(x, y, w, h, element) or nil for the default render
     setRenderFunction = function(self, callback)
         if callback and type(callback) ~= "function" then
             if type(callback) == "string" then
@@ -100,8 +100,8 @@ class "dgsCustomRenderer" { extends = {dgsElement2D},
         return self.dt.renderFunc
     end,
 
-    -- 设置后渲染回调（在主渲染之后调用）
-    -- callback: function(x, y, w, h, element) 或 nil 清除
+    -- Set the post-render callback (called after the main render)
+    -- callback: function(x, y, w, h, element) or nil to clear
     setPostRenderFunction = function(self, callback)
         if callback and type(callback) ~= "function" then
             if type(callback) == "string" then
@@ -123,8 +123,8 @@ class "dgsCustomRenderer" { extends = {dgsElement2D},
         return self.dt.postRenderFunc
     end,
 
-    -- 设置后端渲染回调（在每帧主渲染之后调用）
-    -- callback: function(element) 或 nil 清除
+    -- Set the back-end render callback (called after each frame's main render)
+    -- callback: function(element) or nil to clear
     setBackEndFunction = function(self, callback)
         if callback and type(callback) ~= "function" then
             if type(callback) == "string" then
@@ -147,11 +147,11 @@ class "dgsCustomRenderer" { extends = {dgsElement2D},
 
     --[[
     ============================================================================
-    RenderTarget 支持（可选）
+    RenderTarget support (optional)
     ============================================================================
     ]]
 
-    -- 启用/设置 RenderTarget
+    -- Enable/set RenderTarget
     setUseRenderTarget = function(self, enabled, width, height)
         self.dt.useRenderTarget = enabled and true or false
         if enabled and width and height and width > 0 and height > 0 then
@@ -206,14 +206,14 @@ class "dgsCustomRenderer" { extends = {dgsElement2D},
         end
     end,
 
-    -- 获取渲染目标（供外部使用）
+    -- Get the render target (for external use)
     getRenderTarget = function(self)
         return self.dt.renderTarget
     end,
 
     --[[
     ============================================================================
-    更新逻辑
+    Update logic
     ============================================================================
     ]]
 
@@ -223,7 +223,7 @@ class "dgsCustomRenderer" { extends = {dgsElement2D},
 
     --[[
     ============================================================================
-    渲染逻辑 — 三阶段渲染
+    Render logic — three-stage rendering
     ============================================================================
     ]]
 
@@ -237,7 +237,7 @@ class "dgsCustomRenderer" { extends = {dgsElement2D},
 
         local rt = self.dt.renderTarget
 
-        -- 若有 RT，先绑定
+        -- If there is an RT, bind it first
         if self.dt.useRenderTarget and rt and isElement(rt) then
             dxSetRenderTarget(rt, true)
         end
@@ -257,7 +257,7 @@ class "dgsCustomRenderer" { extends = {dgsElement2D},
                 outputDebugString("DGS4 CustomRenderer render error: " .. tostring(err), 2)
             end
         else
-            -- 默认渲染：简单矩形
+            -- Default render: a simple rectangle
             local color = self.dt.color
             dxDrawRectangle(x, y, w, h, color, self.dt.postGUI)
         end
@@ -270,7 +270,7 @@ class "dgsCustomRenderer" { extends = {dgsElement2D},
             end
         end
 
-        -- 还原 RenderTarget
+        -- Restore the RenderTarget
         if self.dt.useRenderTarget and rt and isElement(rt) then
             dxSetRenderTarget()
         end
@@ -278,10 +278,10 @@ class "dgsCustomRenderer" { extends = {dgsElement2D},
         -- Phase 4: BackEnd (deferred — called externally by framework)
         -- backEndFunc is called separately by the framework after all elements are rendered
 
-        -- 更新统计
+        -- Update stats
     end,
 
-    -- 后端渲染入口（由框架在每帧主渲染后调用）
+    -- Back-end render entry (called by the framework after each frame's main render)
     renderBackEnd = function(self)
         if self.dt.backEndFunc then
             local ok, err = pcall(self.dt.backEndFunc, self)
@@ -293,15 +293,15 @@ class "dgsCustomRenderer" { extends = {dgsElement2D},
 
     --[[
     ============================================================================
-    清理
+    Cleanup
     ============================================================================
     ]]
 
     destroy = function(self)
-        -- 释放 RenderTarget
+        -- Release the RenderTarget
         self:destroyRenderTarget()
 
-        -- 清除回调引用
+        -- Clear callback references
         self.dt.preRenderFunc = nil
         self.dt.renderFunc = nil
         self.dt.postRenderFunc = nil
@@ -313,24 +313,24 @@ class "dgsCustomRenderer" { extends = {dgsElement2D},
 
 --[[
 ================================================================================
-注册为可绘制插件
+Register as a drawable plugin
 ================================================================================
 
-效果：任何地方调用 dgsDrawImage(..., image = 某个 dgsCustomRenderer 实例, ...) 时，
-会走这里而不是把实例当纹理交给 dxDrawImage（后者必然画不出来）。
+Effect: anywhere dgsDrawImage(..., image = some dgsCustomRenderer instance, ...) is called,
+it goes here instead of passing the instance as a texture to dxDrawImage (the latter would surely fail to draw).
 
-签名与 gDGSCustomTexture 的约定一致（见 core/functions/drawable.lua）：
+The signature matches the gDGSCustomTexture convention (see core/functions/drawable.lua):
   (posX, posY, width, height, _, _, _, _, drawable, rotation, rotationX, rotationY,
    color, postGUI, isInRndTgt)
 
-即：把插件当作"能在指定矩形内画出自己的东西"，这样它就能被当作图像源
-塞进 dgsImage / dgsNineSlice / 任何接受 image 参数的控件。
+That is: treat the plugin as "something that can draw itself inside a given rectangle", so it can be used as an image source
+inside dgsImage / dgsNineSlice / any control accepting an image argument.
 ]]
 dgsRegisterCustomTexture("dgs-customrenderer", function(posX,posY,width,height,_,_,_,_,drawable,rotation,rotationX,rotationY,color,postGUI,isInRndTgt)
 	local instance = dgsResolveDrawableInstance(drawable)
 	if not instance then return end
 
-	-- 用户回调失败时不能连累整帧渲染，与 render() 的 pcall 策略一致
+	-- User callback failures must not take down the whole frame render; consistent with render()'s pcall policy
 	local fn = instance.dt.renderFunc
 	if fn then
 		local ok, err = pcall(fn, posX, posY, width, height, instance)
@@ -338,7 +338,7 @@ dgsRegisterCustomTexture("dgs-customrenderer", function(posX,posY,width,height,_
 			outputDebugString("DGS4 CustomRenderer plugin draw error: " .. tostring(err), 2)
 		end
 	else
-		-- 未设置回调时退化为纯色矩形，与 render() 的默认行为一致
+		-- Without a callback it degrades to a solid rectangle, consistent with render()'s default behavior
 		dxDrawRectangle(posX, posY, width, height, color or instance.dt.color, postGUI)
 	end
 end)

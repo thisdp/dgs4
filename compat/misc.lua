@@ -1,12 +1,12 @@
 --[[
 ================================================================================
-兼容 DGS 3：零散的导出函数
+DGS 3 compatibility: miscellaneous exported functions
 ================================================================================
 
-dgsGetSide / dgsSetSide 在旧版快照（3.523）里已经删掉实现，但 meta.xml 仍导出。
-这里按 DGS 3.519 最后一份实现：dgsSetSide(element, "lor"/"tob", where) 写
-positionAlignment，dgsGetSide(element, "lor"/"tob") 读对应轴；同时也认更早的
-dgsSetSide(element, side, topleft) / dgsGetSide(element, topleft)。
+dgsGetSide / dgsSetSide had their implementation removed in the old snapshot (3.523), but meta.xml still exports them.
+Here is the last implementation from DGS 3.519: dgsSetSide(element, "lor"/"tob", where) writes
+positionAlignment, and dgsGetSide(element, "lor"/"tob") reads the corresponding axis; it also accepts the older
+dgsSetSide(element, side, topleft) / dgsGetSide(element, topleft).
 ]]
 
 local function need(handle, name)
@@ -21,7 +21,7 @@ function dgsGetSide(handle, which)
     elseif which == "tob" then
         return vertical
     end
-    -- 更早的写法：第二个参数是 topleft，真为上下轴，否则左右轴
+    -- The older form: the second argument is topleft; true means the vertical axis, otherwise the horizontal axis
     return which and vertical or horizontal
 end
 
@@ -32,7 +32,7 @@ function dgsSetSide(handle, side, where)
     elseif side == "tob" then
         dgsSetPositionAlignment(handle, nil, where)
     elseif where then
-        -- 更早的 dgsSetSide(element, side, topleft)
+        -- The older dgsSetSide(element, side, topleft)
         dgsSetPositionAlignment(handle, nil, side)
     else
         dgsSetPositionAlignment(handle, side)
@@ -40,9 +40,9 @@ function dgsSetSide(handle, side, where)
     return true
 end
 
--- 旧版 propertyTemplate 是位掩码：1 Nil、2 Number、4 Bool、8 String、16 Table、
--- 32 Font、64 Material、128 Color、256 Text。DGS 4 的属性校验不再用位掩码，
--- 但这个导出保留旧算法给还在按模板判断类型的脚本用。
+-- The old propertyTemplate is a bitmask: 1 Nil, 2 Number, 4 Bool, 8 String, 16 Table,
+-- 32 Font, 64 Material, 128 Color, 256 Text. DGS 4 property validation no longer uses bitmasks,
+-- but this export keeps the old algorithm for scripts that still inspect types by template.
 local PROPERTY_TYPES = { "Nil", "Number", "Bool", "String", "Table", "Font", "Material", "Color", "Text" }
 
 function dgsListPropertyTypes(propertyTemplateValue)

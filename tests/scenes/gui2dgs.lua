@@ -1,6 +1,6 @@
--- 旧版 GUI 转 DGS：dgsG2DLoadHooker() 返回一段源码，执行后 gui* 全局变成 DGS 版，
--- 原生 gui 函数留在 _gui*，事件名和元素类型也按旧脚本习惯映射。
--- 只测 DGS4（旧版 DGS3 自带 dgsG2DLoadHooker 实现）。
+-- Old GUI to DGS: dgsG2DLoadHooker() returns source code; after executing it, gui* globals become DGS versions,
+-- native gui functions stay in _gui*, and event names and element types also map according to old script habits.
+-- Only tests DGS4 (old DGS3 ships its own dgsG2DLoadHooker implementation).
 if version ~= "dgs4" then return end
 local bad = 0
 local function eq(name, got, want)
@@ -33,7 +33,7 @@ eq("loadedG2D", loadedG2D, true)
 eq("orig guiCreateButton kept", type(_guiCreateButton), "function")
 eq("guiCreateButton replaced", guiCreateButton ~= _guiCreateButton, true)
 eq("guiGetScreenSize replaced", guiGetScreenSize == dgsGetScreenSize, true)
--- 映射写错函数名时 gui* 会变成 nil，脚本一调用就报错
+-- If the mapping has a wrong function name, gui* becomes nil and scripts error on the first call
 local lost = {}
 for line in code:gmatch("[^\n]+") do
     local gui, dgs = line:match("^%s*(gui%w+) = (dgs%w+)%s*$")
@@ -41,7 +41,7 @@ for line in code:gmatch("[^\n]+") do
 end
 eq("every gui function mapped", table.concat(lost, " "), "")
 
--- guiCreateButton 现在创建 DGS 元素；getElementType 对外报旧的 gui-* 类型
+-- guiCreateButton now creates a DGS element; getElementType reports the old gui-* type externally
 local b = guiCreateButton(10, 20, 100, 30, "G2D")
 eq("button element", isElement(b), true)
 eq("button raw type", _getElementType(b), "dgs-dxbutton")
@@ -56,30 +56,30 @@ eq("button sized", num(guiGetSize(b)), "120,36")
 guiSetText(b, "changed")
 eq("button text after set", guiGetText(b), "changed")
 
--- 旧 guiSetFont 的老字体名要换成 DGS 认的名字
+-- Old font names passed to guiSetFont must be converted to names DGS recognizes
 guiSetFont(b, "default-small")
 eq("font mapping", guiGetFont(b), "arial")
 
--- 旧 GUI 事件名映射到 DGS 事件
+-- Old GUI event names map to DGS events
 local fired = 0
 addEventHandler("onClientGUIChanged", b, function() fired = fired + 1 end, false)
 guiSetText(b, "event")
 eq("changed event", fired, 1)
 
--- 旧脚本常用的属性写法
+-- Property syntax commonly used by old scripts
 guiSetProperty(b, "Disabled", "True")
 eq("Disabled=True", guiGetEnabled(b), false)
 guiSetProperty(b, "Disabled", "False")
 eq("Disabled=False", guiGetEnabled(b), true)
 
--- guiCreateWindow 关掉标题栏和关闭按钮
+-- guiCreateWindow turns off the title bar and close button
 local w = guiCreateWindow(300, 100, 200, 150, "W", false)
 eq("window gui type", getElementType(w), "gui-window")
 eq("window ignore title", dgsGetProperty(w, "ignoreTitle"), true)
 eq("window close disabled", dgsWindowGetCloseButtonEnabled(w), false)
 eq("window movable", guiWindowIsMovable(w), true)
 
--- 组合框高度按旧版规则缩到 22，弹出的列表另算
+-- ComboBox height shrinks to 22 by old rules; the popup list is computed separately
 local combo = guiCreateComboBox(10, 220, 150, 30, "Combo", false)
 local _, comboHeight = guiGetSize(combo)
 eq("combo gui type", getElementType(combo), "gui-combobox")
@@ -88,7 +88,7 @@ guiComboBoxAddItem(combo, "one")
 eq("combo count", guiComboBoxGetItemCount(combo), 1)
 eq("combo item", guiComboBoxGetItemText(combo, 0), "one")
 
--- 表格：GUI 的行从 0 开始，DGS 的行从 1 开始（列两边都从 1 开始）
+-- Grid: GUI rows start at 0, DGS rows start at 1 (columns start at 1 on both sides)
 local gl = guiCreateGridList(10, 300, 200, 80, false)
 guiGridListAddColumn(gl, "A", 0.5)
 guiGridListAddColumn(gl, "B", 0.5)

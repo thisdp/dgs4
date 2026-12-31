@@ -32,6 +32,7 @@ local function familyArgs(t, suffix)
             return {1}
         end
     end
+    if t == "Menu" and suffix:match("^Item") and suffix~="ItemCount" then return {1} end
     if (t=="ComboBox" or t=="Selector") and suffix:match("^Item") and suffix~="ItemCount" then return {1} end
     return {}
 end
@@ -51,6 +52,7 @@ function G.make(exports)
     return globalList, function(t)
         if families[t] then return families[t] end
         local list = {}; for i,v in ipairs(shared) do list[i]=v end
+        if t=="TabPanel" and exports.dgsGetSelectedTab then list[#list+1]={"dgsGetSelectedTab",{}} end
         local prefix = "dgs"..t.."Get"
         for _,name in ipairs(all) do
             if name:sub(1,#prefix)==prefix then list[#list+1]={name,familyArgs(t,name:sub(#prefix+1))} end

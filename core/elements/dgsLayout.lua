@@ -1,21 +1,21 @@
 --[[
-布局容器：自己不画任何东西，只负责把里面的元素排好。
+Layout container: draws nothing itself, only lays out the elements inside.
 
-用法有三层，都可以混着用：
-  · DGS3：dgsCreateLayout(x, y, w, h, "horizontal" / "vertical")，间距 spacing，按 priority 从大到小排，容器大小跟着内容变
-  · CSS flex：direction、wrap、justify-content、align-items、align-content、gap、padding，
-    每个元素可以写 flex（flexGrow / flexShrink / flexBasis）、alignSelf、order、margin
-  · CSS grid：columns / rows 写成 3、"100px 1fr 2fr"、"repeat(3, 1fr)"、"repeat(auto-fill, 80px)"，
-    每个元素可以写 gridColumn / gridRow（2、"2 / 4"、"span 2"）、justifySelf、alignSelf
-  也可以自己写排法：layout:setArranger(function(items, w, h, layout) … end)
+Three usage layers, which can be mixed:
+  · DGS3: dgsCreateLayout(x, y, w, h, "horizontal" / "vertical"), spacing spacing, sorted by priority high to low, container size follows content
+  · CSS flex: direction, wrap, justify-content, align-items, align-content, gap, padding,
+    each element can set flex (flexGrow / flexShrink / flexBasis), alignSelf, order, margin
+  · CSS grid: columns / rows as 3, "100px 1fr 2fr", "repeat(3, 1fr)", "repeat(auto-fill, 80px)",
+    each element can set gridColumn / gridRow (2, "2 / 4", "span 2"), justifySelf, alignSelf
+  You can also write your own layout: layout:setArranger(function(items, w, h, layout) … end)
 
-排好的结果放在每个元素的 dt.place = { x, y, 宽, 高 }，元素自己的 position / size 不改，拿出来以后还是原来的大小。
-只有位置或大小真的变了的元素才会更新，所以改一个按钮的文字不会让整排重画。
+The result is placed in each element's dt.place = { x, y, width, height }; the element's own position / size is not changed, so it keeps its original size when taken out.
+Only elements whose position or size really changed are updated, so changing a button's text does not repaint the whole row.
 
-和 CSS 不同的地方（都是为了不改变 DGS 里已有的习惯）：
-  · 放不下时默认不缩小，要写 flexShrink
-  · row-reverse / column-reverse / wrap-reverse 只反转先后，仍然从左边、上边开始排
-  · align-items: stretch 会拉满写了固定高度的元素
+Where it differs from CSS (all to avoid changing existing DGS habits):
+  · By default items do not shrink when out of space; set flexShrink
+  · row-reverse / column-reverse / wrap-reverse only reverse the order; layout still starts from the left/top
+  · align-items: stretch fills elements that have a fixed height
 ]]
 
 local max, min, floor = math.max, math.min, math.floor
@@ -27,14 +27,14 @@ local function lookup(list)
     map.start, map["end"], map.left, map.right, map.top, map.bottom = "flex-start", "flex-end", "flex-start", "flex-end", "flex-start", "flex-end"
     return map
 end
-local ITEM = lookup({ "flex-start", "center", "flex-end", "stretch" })                                        -- 元素在格子里怎么放
-local SPACE = lookup({ "flex-start", "center", "flex-end", "space-between", "space-around", "space-evenly", "stretch" })     -- 多出来的空间怎么分
+local ITEM = lookup({ "flex-start", "center", "flex-end", "stretch" })                                        -- How elements are placed inside the cell
+local SPACE = lookup({ "flex-start", "center", "flex-end", "space-between", "space-around", "space-evenly", "stretch" })     -- How extra space is distributed
 local DIRECTION = { row = "row", ["row-reverse"] = "row-reverse", column = "column", ["column-reverse"] = "column-reverse",
     horizontal = "row", vertical = "column" }
 local WRAP = { nowrap = "nowrap", wrap = "wrap", ["wrap-reverse"] = "wrap-reverse", [true] = "wrap", [false] = "nowrap" }
 local SHORT = { ["flex-start"] = "start", ["flex-end"] = "end" }
 
--- 多出来 free 这么多，分给 count 个：返回开头空多少、每两个之间多空多少
+-- There is free space to distribute among count items: return leading space and extra space between each pair
 local function distribute(how, free, count)
     if how == "center" then return free / 2, 0 end
     if how == "flex-end" then return free, 0 end
@@ -60,7 +60,7 @@ end
 
 local function alignOne(how, free) return how == "center" and free / 2 or how == "flex-end" and free or 0 end
 
--- 四个边：10、{ 左, 上, 右, 下 }，或者 CSS 的写法 "10 20"（上下 左右）、"上 右 下 左"
+-- Four sides: 10, { left, top, right, bottom }, or CSS syntax "10 20" (top/bottom, left/right), "top right bottom left"
 local function parseSides(value)
     if type(value) == "number" then return { value, value, value, value } end
     if type(value) == "table" then return { value[1] or 0, value[2] or 0, value[3] or 0, value[4] or 0 } end
@@ -72,7 +72,7 @@ local function parseSides(value)
     return { n[4] or right, top, right, n[3] or top }
 end
 
--- 网格线：2、"2 / 4"、"span 2"、"2 / span 3"、{ 从第几格, 占几格 }  →  从第几格（没写是 nil）, 占几格
+-- Grid line: 2, "2 / 4", "span 2", "2 / span 3", { start cell, span }  →  start cell (nil if not written), span
 local function parseSpan(value)
     if type(value) == "number" then return { value, 1 } end
     if type(value) == "table" then return { value[1], value[2] or 1 } end
@@ -87,7 +87,7 @@ local function parseSpan(value)
     return { start, span or 1 }
 end
 
--- 一排格子的宽度："100px 1fr auto"、"repeat(3, 1fr)"、3、{ 100, "1fr" }  →  { 每格的写法…, fill = 自动算个数 }
+-- Widths of one row of cells: "100px 1fr auto", "repeat(3, 1fr)", 3, { 100, "1fr" }  →  { each cell spec…, fill = auto count }
 local function parseTracks(value)
     if value == nil or value == false or value == "auto" then return nil end
     local out = {}
@@ -131,8 +131,8 @@ local function byPriority(a, b)
 end
 
 --[[
-主轴上按比例分 free（可以是负数）。超出自己最小、最大尺寸的先定下来，剩下的再分一遍，和 CSS 的算法一样。
-info.main 从 info.base 出发改成分完以后的大小
+Distribute free space on the main axis proportionally (can be negative). Items exceeding their own min/max are fixed first, then the rest is distributed again, like CSS's algorithm.
+info.main starts from info.base and is changed to the distributed size
 ]]
 local function resolveLine(items, first, last, free, side)
     local growing = free > 0
@@ -147,7 +147,7 @@ local function resolveLine(items, first, last, free, side)
             end
         end
         if total <= 0 then return end
-        local share = growing and grow < 1 and free * grow or free         -- 加起来不到 1 就只分那么多
+        local share = growing and grow < 1 and free * grow or free         -- If the sum is under 1, only distribute that much
         local over = 0
         for i = first, last do
             local dt = items[i].dt
@@ -176,17 +176,17 @@ class "dgsLayout" { extends = { dgsElement2D },
     dgsLayout = function(self, parent, x, y, w, h, layoutType)
         dgsElement2D.dgsElement2D(self, "dgs-layout")
         local dt = self.dt
-        dt.items = {}                       -- 按加入的先后（设了 priority 就按它排），和 children 的上下层顺序无关
-        dt.flowList, dt.lines, dt.taken = {}, {}, {}        -- 排版时反复使用的表
-        dt.gap = { 5, 5 }                   -- { 行之间, 列之间 }，和 CSS 的 gap 一样先行后列
-        dt.padding = { 0, 0, 0, 0 }         -- { 左, 上, 右, 下 }
+        dt.items = {}                       -- In the order they were added (or by priority if set), unrelated to the children's layer order
+        dt.flowList, dt.lines, dt.taken = {}, {}, {}        -- Tables reused during layout
+        dt.gap = { 5, 5 }                   -- { between rows, between columns }, like CSS gap: row first, then column
+        dt.padding = { 0, 0, 0, 0 }         -- { left, top, right, bottom }
         dt.sizeMode = "fixed"
-        dt.alignment = { horizontal = "flex-start", vertical = "flex-start" }     -- horizontal / vertical / grid 用
+        dt.alignment = { horizontal = "flex-start", vertical = "flex-start" }     -- Used by horizontal / vertical / grid
         dt.flex = { direction = "row", wrap = "nowrap", justify = nil, align = "stretch", content = "stretch" }
         dt.columns, dt.columnTracks, dt.rowTracks = 3, parseTracks(3), nil
         dt.hideInvisible, dt.autoUpdate, dt.childOutsideHit = false, true, true
         w, h = w or 300, h or 200
-        dt.given = { type(w) == "number" and w or 300, type(h) == "number" and h or 200 }      -- 大小跟着内容变时，百分比按创建时的大小算
+        dt.given = { type(w) == "number" and w or 300, type(h) == "number" and h or 200 }      -- When size follows content, percentages are computed from the size at creation
         self:setPosition(x or 0, y or 0)
         self:setSize(w, h)
         dt.layoutType = "vertical"
@@ -195,7 +195,7 @@ class "dgsLayout" { extends = { dgsElement2D },
         return self
     end,
 
-    -- ==================== 里面有谁 ====================
+    -- ==================== Who is inside ====================
 
     onChildAdded = function(self, child)
         if child.dt.internalPart then return end
@@ -226,7 +226,7 @@ class "dgsLayout" { extends = { dgsElement2D },
         return true
     end,
 
-    -- priority 大的在前面，一样的保持原来的先后
+    -- Larger priority comes first; equal priorities keep their original order
     sortItems = function(self)
         local items, needed = self.dt.items, false
         for i = 1, #items do
@@ -238,7 +238,7 @@ class "dgsLayout" { extends = { dgsElement2D },
         if needed then table.sort(items, byPriority) end
     end,
 
-    -- 这次要排的元素：跳过 ignoreLayout 的，按 order 排好
+    -- Elements to lay out this time: skip those with ignoreLayout, sorted by order
     collect = function(self)
         local dt = self.dt
         local items, list, n, sorted, last = dt.items, dt.flowList, 0, true, nil
@@ -261,7 +261,7 @@ class "dgsLayout" { extends = { dgsElement2D },
         return list, n
     end,
 
-    -- ==================== 排版 ====================
+    -- ==================== Layout ====================
 
     markDirty = function(self)
         self.dt.natural = nil
@@ -280,7 +280,7 @@ class "dgsLayout" { extends = { dgsElement2D },
         self:updateChildren(changed)
     end,
 
-    -- 按现在的大小重新排一遍（autoUpdate 关掉以后要自己调用 refresh）
+    -- Relayout at the current size (after autoUpdate is off, call refresh yourself)
     placeItems = function(self)
         local cache = self.dt.cache
         self.dt.arranged = true
@@ -292,7 +292,7 @@ class "dgsLayout" { extends = { dgsElement2D },
         return true
     end,
 
-    -- 内容有多大。w 已经定下来时按它换行
+    -- How big the content is. When w is fixed, wrap by it
     getNaturalSize = function(self, w, h)
         local dt = self.dt
         if w or h then return self:compute(w, h) end
@@ -310,7 +310,7 @@ class "dgsLayout" { extends = { dgsElement2D },
         return self:clampSize(w or contentW, h or contentH)
     end,
 
-    -- 宽度定下来以后有多高。高度写死了就返回 nil
+    -- How tall after the width is fixed. If the height is hardcoded, return nil
     measureHeight = function(self, w)
         local h = self.dt.size.h
         if type(h) ~= "table" or h.u ~= 1 then return nil end
@@ -318,7 +318,7 @@ class "dgsLayout" { extends = { dgsElement2D },
         return contentH
     end,
 
-    -- w、h 没给就由内容决定。返回整个容器的大小；commit 时把位置写给每个元素
+    -- If w, h are not given, content decides. Returns the size of the whole container; commit writes positions to each element
     compute = function(self, w, h, commit)
         local dt = self.dt
         local pad = dt.padding
@@ -366,7 +366,7 @@ class "dgsLayout" { extends = { dgsElement2D },
         local axis, side = isRow and "w" or "h", isRow and 1 or 2
         local oneLine = wrap == "nowrap" or not innerMain
 
-        -- 1. 每个元素自己想要多大
+        -- 1. How big each element wants to be
         for i = 1, n do
             local child = items[i]
             local cd = child.dt
@@ -387,7 +387,7 @@ class "dgsLayout" { extends = { dgsElement2D },
             local main, cross = isRow and w or h, isRow and h or w
             info.grow, info.shrink = cd.flexGrow or 0, cd.flexShrink or 0
             local own, basis = cd.size[axis], cd.flexBasis
-            if type(own) == "table" and own.u == 4 and not basis then            -- 尺寸写成 "2fr"：等于 flex: 2 1 0
+            if type(own) == "table" and own.u == 4 and not basis then            -- Size specified as "2fr": equivalent to flex: 2 1 0
                 info.grow, info.shrink, main = own.v, 1, 0
             elseif basis and not (type(basis) == "table" and basis.u == 1) then
                 main = child:resolveValue(basis, isRow and wholeW or wholeH, axis)
@@ -397,7 +397,7 @@ class "dgsLayout" { extends = { dgsElement2D },
             info.base, info.main, info.cross, info.wanted = main, main, cross, isRow and w or h
         end
 
-        -- 2. 分行，每行里把多出来的（或不够的）空间分掉
+        -- 2. Break into lines; distribute extra (or missing) space within each line
         local lines, count = dt.lines, 0
         local first, used = 1, 0
         for i = 1, n + 1 do
@@ -436,7 +436,7 @@ class "dgsLayout" { extends = { dgsElement2D },
         end
         if not commit then return isRow and contentMain or contentCross, isRow and contentCross or contentMain end
 
-        -- 3. 行怎么摆
+        -- 3. How to arrange the lines
         local crossAt, crossExtra = 0, 0
         if oneLine then
             lines[1].cross = innerCross or lines[1].cross
@@ -449,7 +449,7 @@ class "dgsLayout" { extends = { dgsElement2D },
             end
         end
 
-        -- 4. 写位置
+        -- 4. Write positions
         local pad = dt.padding
         local backwards = direction == "row-reverse" or direction == "column-reverse"
         local step, from, to = 1, 1, count
@@ -476,11 +476,11 @@ class "dgsLayout" { extends = { dgsElement2D },
         return isRow and contentMain or contentCross, isRow and contentCross or contentMain
     end,
 
-    -- ---------- 网格 ----------
+    -- ---------- Grid ----------
 
     --[[
-    一排格子各有多大，写进 out[1..count]。
-    axis：1 横向 2 纵向；room：总共有多大（nil = 由内容决定）；need(info) 每个元素在这个方向要多大
+    How big each cell in a row/line is, written into out[1..count].
+    axis: 1 horizontal, 2 vertical; room: total size (nil = decided by content); need(info) how big each element needs in this direction
     ]]
     sizeTracks = function(self, out, specs, count, items, n, axis, room, gap, justify)
         local fractions, autos, fixed = 0, 0, gap * (count - 1)
@@ -497,7 +497,7 @@ class "dgsLayout" { extends = { dgsElement2D },
             local unit = type(spec) == "table" and spec.u
             return unit == 1 or unit == 4 and not room
         end
-        for pass = 1, 2 do                                  -- 先看只占一格的，再看跨格的还差多少
+        for pass = 1, 2 do                                  -- First look at cells spanning one, then how much spanning cells still lack
             for i = 1, n do
                 local info = items[i].dt.flow
                 local at, span, need = info[axis == 1 and "column" or "row"], info[axis == 1 and "columnSpan" or "rowSpan"], info.need
@@ -517,7 +517,7 @@ class "dgsLayout" { extends = { dgsElement2D },
             local unit = 0
             if room then
                 unit = max(0, room - fixed) / fractions
-            else                                            -- 没有总宽度：按最挤的那一格定比例
+            else                                            -- No total width: set the ratio by the most crowded cell
                 for t = 1, count do
                     local spec = specs[t]
                     if type(spec) == "table" and spec.u == 4 then unit, fixed = max(unit, out[t] / spec.v), fixed - out[t] end
@@ -534,7 +534,7 @@ class "dgsLayout" { extends = { dgsElement2D },
             end
             fixed = room
         end
-        -- 每格从哪里开始
+        -- Where each cell starts
         local at, extra = distribute(justify, room and room - fixed or 0, count)
         for t = 1, count do
             out[-t] = at
@@ -547,7 +547,7 @@ class "dgsLayout" { extends = { dgsElement2D },
         local dt = self.dt
         local gapY, gapX = dt.gap[1], dt.gap[2]
         local columns, rows = dt.columnTracks, dt.rowTracks
-        if columns.fill then                                -- repeat(auto-fill, …)：放得下几格就几格
+        if columns.fill then                                -- repeat(auto-fill, …): as many cells as fit
             local size = self:resolveValue(columns[1], innerW or dt.given[1], "w")
             local fit = max(1, floor(((innerW or dt.given[1]) + gapX) / max(1, size + gapX)))
             local list = dt.filled or {}
@@ -558,7 +558,7 @@ class "dgsLayout" { extends = { dgsElement2D },
         end
         local count = #columns
 
-        -- 1. 谁在哪一格：写了行号的先占，其余的一行一行往后找空位
+        -- 1. Who goes in which cell: those with explicit row/column take it first; the rest find a free cell line by line
         local taken = dt.taken
         for key in pairs(taken) do taken[key] = nil end
         local rowCount = rows and #rows or 0
@@ -598,7 +598,7 @@ class "dgsLayout" { extends = { dgsElement2D },
             end
         end
 
-        -- 2. 列宽、行高
+        -- 2. Column widths, row heights
         for i = 1, n do
             local margin = items[i].dt.margin
             items[i].dt.flow.need = items[i]:wantedSize(nil, nil) + (margin and margin[1] + margin[3] or 0)
@@ -627,7 +627,7 @@ class "dgsLayout" { extends = { dgsElement2D },
         end
         local usedH = self:sizeTracks(heights, rows, rowCount, items, n, 2, innerH, gapY, dt.flex.rowSpace)
 
-        -- 3. 写位置
+        -- 3. Write positions
         if commit then
             local pad = dt.padding
             for i = 1, n do
@@ -648,9 +648,9 @@ class "dgsLayout" { extends = { dgsElement2D },
     end,
 
     --[[
-    自己写的排法：arranger(items, w, h, layout)
-    items[i] = { element = 元素, width, height, x, y }，改 x、y（和 width、height）就行；w、h 由内容决定时是 nil。
-    可以返回内容的宽和高，不返回就按最右边、最下边的元素算
+    Custom layout: arranger(items, w, h, layout)
+    items[i] = { element = element, width, height, x, y }; just change x, y (and width, height); w, h are nil when decided by content.
+    May return the content width and height; otherwise compute from the rightmost/bottommost element
     ]]
     computeCustom = function(self, items, n, innerW, innerH, commit)
         local dt = self.dt
@@ -669,7 +669,7 @@ class "dgsLayout" { extends = { dgsElement2D },
         return tonumber(contentW) or right, tonumber(contentH) or bottom
     end,
 
-    -- ==================== 设置 ====================
+    -- ==================== Settings ====================
 
     setLayoutType = function(self, layoutType)
         local dt = self.dt
@@ -692,7 +692,7 @@ class "dgsLayout" { extends = { dgsElement2D },
         return true
     end,
 
-    -- 改 flex 的某一项。不是网格时顺便切到 flex
+    -- Change one flex item. Switches to flex if not in grid mode
     _setFlex = function(self, key, value)
         if not value then return false end
         local dt = self.dt
@@ -712,11 +712,11 @@ class "dgsLayout" { extends = { dgsElement2D },
     setFlexWrap = function(self, wrap) return self:_setFlex("wrap", WRAP[wrap]) end,
     getFlexWrap = function(self) return self.dt.flex.wrap end,
 
-    -- 主轴（网格是横向）多出来的空间怎么分
+    -- How extra main-axis space is distributed (horizontal for grid)
     setJustifyContent = function(self, justify) return self:_setFlex("justify", SPACE[justify]) end,
     getJustifyContent = function(self) return self.dt.flex.justify or "flex-start" end,
 
-    -- 交叉轴怎么对齐。网格里是每格内的上下对齐
+    -- Cross-axis alignment (in a grid: vertical alignment within each cell)
     setAlignItems = function(self, align)
         align = ITEM[align]
         if align and self.dt.layoutType == "grid" then return self:setVerticalAlignment(align) end
@@ -724,13 +724,13 @@ class "dgsLayout" { extends = { dgsElement2D },
     end,
     getAlignItems = function(self) return self.dt.layoutType == "grid" and self.dt.alignment.vertical or self.dt.flex.align end,
 
-    -- 换行以后，几行之间多出来的空间怎么分（网格是纵向）
+    -- After wrapping, how extra space is distributed between lines/rows (vertical for grid)
     setAlignContent = function(self, how)
         return self:_setFlex(self.dt.layoutType == "grid" and "rowSpace" or "content", SPACE[how])
     end,
     getAlignContent = function(self) return self.dt.flex[self.dt.layoutType == "grid" and "rowSpace" or "content"] or "stretch" end,
 
-    -- 间距。写两个数时和 CSS 一样，先是行之间，再是列之间
+    -- Spacing. With two numbers, like CSS: rows first, then columns
     setGap = function(self, rowGap, columnGap)
         if type(rowGap) == "table" then rowGap, columnGap = rowGap[1], rowGap[2] end
         rowGap = tonumber(rowGap) or type(rowGap) == "string" and dgsCSSParseLength(rowGap) or 5
@@ -751,7 +751,7 @@ class "dgsLayout" { extends = { dgsElement2D },
         return p[1], p[2], p[3], p[4]
     end,
 
-    -- fixed：大小就是 setSize 给的。auto：跟着内容变。fill：和父元素一样大
+    -- fixed: the size from setSize. auto: follows content. fill: same size as the parent
     setSizeMode = function(self, mode)
         local dt = self.dt
         if mode == "auto" then
@@ -801,7 +801,7 @@ class "dgsLayout" { extends = { dgsElement2D },
     end,
     getRows = function(self) return self.dt.rows or false end,
 
-    -- 按比例分剩余空间，和自己写的大小无关（等于 CSS 的 flex: 比例 1 0）
+    -- Distribute remaining space proportionally, independent of the size written (equals CSS flex: ratio 1 0)
     setChildWeight = function(self, child, weight)
         if not child or not child:isValid() or self.dt.layoutType == "absolute" then return false end
         weight = tonumber(weight) or 0
@@ -817,7 +817,7 @@ class "dgsLayout" { extends = { dgsElement2D },
     end,
     getAutoUpdate = function(self) return self.dt.autoUpdate end,
 
-    isHit = function() return false end,            -- 点空的地方点到的是后面的东西
+    isHit = function() return false end,            -- Clicking an empty spot hits what is behind
     render = function() end,
 }
 
@@ -846,7 +846,7 @@ dgsRegisterProperties("dgs-layout", {
         onSet = function(instance, value, second) instance:setGap(value, second) end,
         onGet = function(instance) return { instance:getGap() } end,
     },
-    -- DGS3 的写法：{ 左右间距, 上下间距 }
+    -- DGS3 syntax: { horizontal spacing, vertical spacing }
     spacing = {
         dirty = false,
         onSet = function(instance, value) instance:setGap(type(value) == "table" and { value[2], value[1] } or value) end,
@@ -857,7 +857,7 @@ dgsRegisterProperties("dgs-layout", {
         onSet = function(instance, ...) instance:setPadding(...) end,
         onGet = function(instance) return { instance:getPadding() } end,
     },
-    hideInvisible = { plain = "layout" },           -- 看不见的元素不占位置
+    hideInvisible = { plain = "layout" },           -- Invisible elements take no space
     autoUpdate = { plain = "none" },
     layoutData = { readOnly = true, onGet = function(instance)
         local out = {}
@@ -866,7 +866,7 @@ dgsRegisterProperties("dgs-layout", {
     end },
 })
 
--- ==================== 放在布局里的元素用的属性（任何组件都可以写） ====================
+-- ==================== Properties for elements inside a layout (any component can set them) ====================
 
 local function item(name, parse)
     return {
@@ -910,5 +910,5 @@ dgsRegisterProperties("dgs-element2d", {
     margin = item("margin", parseSides),
     gridColumn = item("gridColumn", parseSpan),
     gridRow = item("gridRow", parseSpan),
-    ignoreLayout = { plain = "layout" },            -- 不参加排列，按自己的位置放（CSS 的 position: absolute）
+    ignoreLayout = { plain = "layout" },            -- Do not participate in layout; place at its own position (CSS position: absolute)
 })

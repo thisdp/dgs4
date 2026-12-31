@@ -1,4 +1,4 @@
--- 新版才有的：菜单栏、图标、快捷键、打勾、停用、自动宽度、贴边时翻到另一边
+-- New in this version: menu bar, icons, shortcuts, checkmarks, disabled, automatic width, flip to the other side at the screen edge
 if version ~= "dgs4" then return end
 showCursor(true)
 local dgs = Sim.resources.dgs.env

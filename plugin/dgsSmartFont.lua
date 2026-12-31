@@ -17,7 +17,7 @@ local BuiltInSegment = {
     ["log"] = function(x) return math.ceil(math.log(x) * 10 + 1) end,
 }
 
--- @dgsLazy 首次调用 dgsSmartFont 才加载
+-- @dgsLazy loads only on the first call of dgsSmartFont
 class "dgsSmartFont" { extends = {dgsElement2D},
 --[[
 ================================================================================
@@ -264,6 +264,6 @@ Render (no-op for manager type)
 }
 
 
--- 类型标记：声明本组件为插件（位于 plugin/ 目录），区别于 core/ 的核心元素。
--- 运行时用 dgsIsPluginType(name) 或 instance:isPlugin() 查询。
+-- Type marker: declares this component as a plugin (in the plugin/ directory), as opposed to core elements in core/.
+-- Query at runtime with dgsIsPluginType(name) or instance:isPlugin().
 dgsRegisterType("dgs-smartfont", { plugin = true })

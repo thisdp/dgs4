@@ -1,5 +1,5 @@
--- CSS 通用字体名：sans-serif / monospace / serif 要映射到 DGS/MTA 的内置字体，
--- 不能原样交给 dxDrawText（现在会警告并退回 default）。
+-- CSS generic font names: sans-serif / monospace / serif must map to DGS/MTA built-in fonts,
+-- and must not be passed as-is to dxDrawText (it would now warn and fall back to default).
 if version ~= "dgs4" then return end
 showCursor(true)
 local dgs = Sim.resources.dgs.env
@@ -11,7 +11,7 @@ local function eq(name, got, want)
     end
 end
 
--- 富文本样式里的字体名（CSS 写法）
+-- Font names in rich text styles (CSS syntax)
 local rich = {
     { text = "S", font = "sans-serif" },
     { text = "M", font = "monospace" },
@@ -24,18 +24,18 @@ eq("span monospace", spans[2][3].font, "unifont")
 eq("span serif", spans[3][3].font, "sans")
 eq("span default", spans[4][3].font, "default")
 
--- 元素自己的字体
+-- The element's own font
 local label = dgs.dgsLabel(nil, 10, 10, 400, 80)
 label:setFont("sans-serif")
 eq("base font", dgs.dgsGetElementFont(label), "sans")
 
--- HTML 的 <code> 应该用 monospace
+-- HTML <code> should use monospace
 local html = dgs.dgsHTMLLoader.parse("<code>M</code>")
 eq("code tag font", html[1] and html[1].font, "monospace")
 local _, codeSpans = dgs.dgsParseRichText(html)
 eq("code tag rich font", codeSpans[1][3].font, "unifont")
 
--- 真正画出来的字体名
+-- Font name actually drawn
 label:setText(rich)
 Sim.step(2)
 local fonts = {}
@@ -50,7 +50,7 @@ eq("render sans", fonts.sans, true)
 eq("render unifont", fonts.unifont, true)
 eq("render default", fonts.default, true)
 
--- 样式系统的系统字体也认 CSS 名字（默认样式是字符串，字体元素就不动）
+-- The style system's system fonts also recognize CSS names (the default style is a string; element fonts stay untouched)
 local oldFont = dgs.dgsGetSystemFont()
 if type(oldFont) == "string" then
     dgs.dgsSetSystemFont("serif", 12)

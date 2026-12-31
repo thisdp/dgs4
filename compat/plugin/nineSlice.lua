@@ -13,7 +13,7 @@ function dgsCreateNineSlice(texture,gridXLeft,gridXRight,gridYTop,gridYBottom,re
 	local imgType = dgsGetType(texture)
 	if not(imgType == "texture" or imgType == "svg") then error(dgsGenAsrt(texture,"dgsCreateNineSlice",1,"texture")) end
 	if not(type(gridXLeft) == "number") then error(dgsGenAsrt(gridXLeft,"dgsCreateNineSlice",2,"number")) end
-	if not(type(gridXLeft) == "number") then error(dgsGenAsrt(gridXLeft,"dgsCreateNineSlice",3,"number")) end
+	if not(type(gridXRight) == "number") then error(dgsGenAsrt(gridXRight,"dgsCreateNineSlice",3,"number")) end
 	if not(type(gridYTop) == "number") then error(dgsGenAsrt(gridYTop,"dgsCreateNineSlice",4,"number")) end
 	if not(type(gridYBottom) == "number") then error(dgsGenAsrt(gridYBottom,"dgsCreateNineSlice",5,"number")) end
 	local nineSlice = dgsCreateCustomRenderer()
@@ -47,7 +47,7 @@ function dgsNineSliceSetGrid(nineSlice,gridXLeft,gridXRight,gridYTop,gridYBottom
 	local oGridX = dgsElementData[nineSlice].gridX
 	local oGridY = dgsElementData[nineSlice].gridY
 	local matSize = dgsElementData[nineSlice].textureResolution
-	gridXLeft = gridXLeft and (relative and gridXleft or gridXLeft/matSize[1]) or oGridX[1]
+	gridXLeft = gridXLeft and (relative and gridXLeft or gridXLeft/matSize[1]) or oGridX[1]
 	gridXRight = gridXRight and (relative and gridXRight or gridXRight/matSize[1]) or oGridX[2]
 	gridYTop = gridYTop and (relative and gridYTop or gridYTop/matSize[2]) or oGridY[1]
 	gridYBottom = gridYBottom and (relative and gridYBottom or gridYBottom/matSize[2]) or oGridY[2]
@@ -72,11 +72,13 @@ function dgsNineSliceSetTexture(nineSlice,texture)
 	if not(dgsGetPluginType(nineSlice) == "dgs-dxnineslice") then error(dgsGenAsrt(nineSlice,"dgsNineSliceSetTexture",1,"dgs-dxnineslice")) end
 	local imgType = dgsGetType(texture)
 	if not(imgType == "texture" or imgType == "svg") then error(dgsGenAsrt(texture,"dgsNineSliceSetTexture",2,"texture")) end
+	local shader = dgsElementData[nineSlice].renderShader
 	dxSetShaderValue(shader,"sourceTexture",texture)
 	dgsSetData(nineSlice,"renderImage",texture)
 	local matX,matY = dxGetMaterialSize(texture)
 	dxSetShaderValue(shader,"tR",{matX,matY})
 	dgsSetData(nineSlice,"textureResolution",{matX,matY})
+	return true
 end
 
 function dgsNineSliceGetTexture(nineSlice)

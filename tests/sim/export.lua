@@ -1,5 +1,5 @@
--- 把记录下来的绘制写成 render.py 能读的目录。先去掉对最后画面没有影响的绘制
-local function prune(Sim, wanted, keepTargets)		-- 从后往前看：画布之后没人用到的绘制都不要
+-- Write the recorded drawing into a directory render.py can read. First drop drawing that has no effect on the final image
+local function prune(Sim, wanted, keepTargets)		-- From the end backwards: drawing not used by any canvas afterward is dropped
 	local ops, live, keep, exists = Sim.ops, {}, {}, {}
 	local frameEnd = false
 	for i = #ops, 1, -1 do

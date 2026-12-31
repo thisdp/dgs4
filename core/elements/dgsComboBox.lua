@@ -1,19 +1,19 @@
 --[[
 ================================================================================
-DGS4 下拉框
+DGS4 combo box
 ================================================================================
 
-  local combo = dgsComboBox(父元素, x, y, 宽, 高, "请选择")
-  combo:addItem("苹果")   combo:addItem({ { image = 贴图, w = 16, h = 16 }, { text = " 香蕉" } })
+  local combo = dgsComboBox(parent, x, y, width, height, "Please select")
+  combo:addItem("Apple")   combo:addItem({ { image = tex, w = 16, h = 16 }, { text = " Banana" } })
   combo:setSelectedItem(2)
-  combo:setEditEnabled(true)            左边变成输入框，可以自己打字
+  combo:setEditEnabled(true)            the left side becomes an input field you can type in
 
-由三块组成：右边的按钮（buttonLen 宽，带箭头）、左边的文字框、展开后的列表。
-列表是一个真正的子元素（dgsComboBoxList），不展开时不显示、不布局；滚动条和平滑滚动用滚动面板那一套，
-一条条的内容用 listItems.lua。失去焦点就收起来。
+Made of three parts: the button on the right (buttonLen wide, with an arrow), the text field on the left, and the expanded list.
+The list is a real child element (dgsComboBoxList); hidden and not laid out when collapsed; the scrollbar and smooth scrolling use the scroll pane setup,
+and individual rows use listItems.lua. Collapses on focus loss.
 
-事件：onDgsComboBoxStateChange(要不要展开)   可以取消
-      onDgsComboBoxSelect(选中的, 原来选中的)
+Events: onDgsComboBoxStateChange(expand or not)   cancellable
+      onDgsComboBoxSelect(selected, previously selected)
 ]]
 
 local floor, max, min = math.floor, math.max, math.min
@@ -21,7 +21,7 @@ local floor, max, min = math.floor, math.max, math.min
 local items = dgsNeed("dgsListItems")
 local EVERYWHERE = 1e6
 
--- ==================== 展开后的列表 ====================
+-- ==================== Expanded list ====================
 
 dgsNeed("dgsScrollPane")
 class "dgsComboBoxList" { extends = { dgsScrollPane },
@@ -78,9 +78,9 @@ class "dgsComboBoxList" { extends = { dgsScrollPane },
         dgsTriggerEvent("onDgsElementScroll", self.dt.combo, bar.dt.element, bar:getScrollPosition(), old)
     end,
 
-    -- ---------- 鼠标 ----------
+    -- ---------- Mouse ----------
 
-    -- 条目没有铺满时，下面空着的地方不算
+    -- When items do not fill the list, empty space below does not count
     isHit = function(self, x, y)
         local cache, c = self.dt.cache, self.dt.combo.dt
         local left, top = cache.position.x, cache.position.y
@@ -98,7 +98,7 @@ class "dgsComboBoxList" { extends = { dgsScrollPane },
         dt.hoverRow = row
         self:markPaint()
     end,
-    -- 鼠标没动，但下面的条目换了：下一帧重新看
+    -- The mouse did not move but the items under it changed: re-check next frame
     hoverChanged = function(self)
         if self.dt.hoverRow == -1 and gElementState.hovered ~= self then return end
         self.dt.hoverStale = true
@@ -119,7 +119,7 @@ class "dgsComboBoxList" { extends = { dgsScrollPane },
         self.dt.combo:pick(self.dt.hoverRow)
     end,
 
-    -- ---------- 绘制 ----------
+    -- ---------- Drawing ----------
 
     render = function(self)
         local dt, combo = self.dt, self.dt.combo
@@ -142,7 +142,7 @@ class "dgsComboBoxList" { extends = { dgsScrollPane },
     end,
 }
 
--- ==================== 下拉框 ====================
+-- ==================== Combo box ====================
 
 class "dgsComboBox" { extends = { dgsElement2D },
     dgsComboBox = function(self, parent, x, y, w, h, caption)
@@ -158,7 +158,7 @@ class "dgsComboBox" { extends = { dgsElement2D },
         dt.textBox, dt.buttonLen, dt.textBoundingBoxIncludeArrow = true, { 1, true }, false
         dt.alignment, dt.clip, dt.wordBreak, dt.colorCoded = { "left", "center" }, false, false, false
         dt.arrow = dgsCreateTextureFromStyle(nil, owner, style.arrow) or false
-        dt.ownArrow = dt.arrow                      -- 每个下拉框自己的一个，删除时一起删
+        dt.ownArrow = dt.arrow                      -- One per combo box, deleted together on removal
         dt.arrowSize, dt.arrowSettings = { 1, 1, true }, style.arrowSettings or { 0.3, 0.15, 0.04 }
         dt.arrowColor, dt.arrowOutSideColor = style.arrowColor, style.arrowOutSideColor
         dt.itemColor = { style.itemColor[1], style.itemColor[2], style.itemColor[3] }
@@ -167,7 +167,7 @@ class "dgsComboBox" { extends = { dgsElement2D },
         dt.itemTextPadding, dt.itemAlignment, dt.itemHeight = style.itemTextPadding, { "left", "center" }, style.itemHeight
         dt.scrollBarThick, dt.scrollBarAlignment, dt.scrollSize = style.scrollBarThick or 15, "right", 20
         dt.autoHideAfterSelected = style.autoHideAfterSelected ~= false
-        dt.listState, dt.listStateAnim = -1, -1     -- 1 展开，-1 收起；后一个是箭头转到哪里了
+        dt.listState, dt.listStateAnim = -1, -1     -- 1 expanded, -1 collapsed; the latter is where the arrow has rotated to
         dt.viewCount, dt.captionEdit, dt.autoSort = false, false, false
         dt.caption = ""
         dt.childOutsideHit = true
@@ -186,9 +186,9 @@ class "dgsComboBox" { extends = { dgsElement2D },
         return dgsElement2D.destroy(self)
     end,
 
-    -- ---------- 布局 ----------
+    -- ---------- Layout ----------
 
-    -- 右边的按钮多宽。没有文字框时整个都是按钮
+    -- How wide the right button is. Without a text field the whole thing is the button
     getButtonWidth = function(self, w, h)
         if not self.dt.textBox then return w end
         return dgsResolveLength(self.dt.buttonLen, h)
@@ -219,7 +219,7 @@ class "dgsComboBox" { extends = { dgsElement2D },
     end,
     getItemRoom = function(self) return self.dt.cache.exactW, self.dt.itemHeight end,
 
-    -- ---------- 展开和收起 ----------
+    -- ---------- Expand and collapse ----------
 
     setState = function(self, open)
         local dt = self.dt
@@ -249,7 +249,7 @@ class "dgsComboBox" { extends = { dgsElement2D },
         if dgsIsButtonAllowed(self, button) then self:setState(self.dt.listState ~= 1) end
     end,
 
-    -- 箭头 0.4 秒转完
+    -- The arrow finishes rotating in 0.4 seconds
     onFrame = function(self, now)
         local dt = self.dt
         local step = (now - (dt.arrowTick or now - 1000 / 60)) * 0.0048 * dt.listState
@@ -259,9 +259,9 @@ class "dgsComboBox" { extends = { dgsElement2D },
         self:markPaint()
     end,
 
-    -- ---------- 选择 ----------
+    -- ---------- Selection ----------
 
-    -- 在列表里点了第 i 条，-1 是点在空的地方
+    -- Item i clicked in the list; -1 means empty space
     pick = function(self, i)
         local dt = self.dt
         local old = dt.select
@@ -290,7 +290,7 @@ class "dgsComboBox" { extends = { dgsElement2D },
     end,
     getSelectedItem = function(self) return self.dt.select end,
 
-    -- ---------- 文字 ----------
+    -- ---------- Text ----------
 
     setCaptionText = function(self, text)
         local dt = self.dt
@@ -300,7 +300,7 @@ class "dgsComboBox" { extends = { dgsElement2D },
         return true
     end,
     getCaptionText = function(self) return self.dt.caption end,
-    -- 输入框里的文字 → 选中的那一条 → 说明文字
+    -- Text in the input field → the selected item → placeholder text
     getText = function(self)
         local dt = self.dt
         if dt.captionEdit then return dt.captionEdit:getText() end
@@ -332,9 +332,9 @@ class "dgsComboBox" { extends = { dgsElement2D },
         return true
     end,
 
-    -- ---------- 一条条的背景 ----------
+    -- ---------- Background of each item ----------
 
-    -- 平常、悬停、选中三个颜色，不写后两个就都一样
+    -- Normal, hover, selected colors; if the last two are omitted they are the same
     setItemBackGroundColor = function(self, i, normal, hover, selected)
         self:checkItem(i).bgColor = type(normal) == "table" and normal or normal and { normal, hover or normal, selected or normal } or nil
         self:markItems()
@@ -351,7 +351,7 @@ class "dgsComboBox" { extends = { dgsElement2D },
         return images[1], images[2], images[3]
     end,
 
-    -- ---------- 排序 ----------
+    -- ---------- Sorting ----------
 
     setSortFunction = function(self, method)
         items.setSortMethod(self, method, "dgsComboBoxSetSortFunction")
@@ -374,7 +374,7 @@ class "dgsComboBox" { extends = { dgsElement2D },
     end,
     sortGetAutoSortEnabled = function(self) return self.dt.autoSort end,
 
-    -- ---------- 列表的大小和滚动 ----------
+    -- ---------- List size and scrolling ----------
 
     setBoxHeight = function(self, height, relative)
         if type(height) ~= "number" then error(dgsGenAsrt(height, "dgsComboBoxSetBoxHeight", 2, "number"), 3) end
@@ -417,7 +417,7 @@ class "dgsComboBox" { extends = { dgsElement2D },
     end,
     getScrollBarState = function(self) return self.dt.scrollBarState end,
 
-    -- ---------- 绘制 ----------
+    -- ---------- Drawing ----------
 
     render = function(self)
         local dt = self.dt
@@ -452,7 +452,7 @@ class "dgsComboBox" { extends = { dgsElement2D },
         dt.parsed = o.parsed
     end,
 
-    -- 箭头是着色器时，展开的程度直接告诉它；是图片就转 180 度
+    -- When the arrow is a shader, the expand amount is passed to it directly; if it is an image, rotate it 180 degrees
     drawArrow = function(self, x, y, w, h, alpha, postGUI)
         local dt = self.dt
         local arrow, size = dt.arrow, dt.arrowSize
@@ -460,7 +460,7 @@ class "dgsComboBox" { extends = { dgsElement2D },
         local aw, ah = dgsResolvePair(size, w, h)
         local ax, ay = x + (w - aw) / 2, y + (h - ah) / 2
         if isElement(arrow) and getElementType(arrow) == "shader" then
-            local set = arrow == dt.ownArrow and dgsSetShaderValueNow or dxSetShaderValue      -- 几个下拉框共用的，每帧都要重新设
+            local set = arrow == dt.ownArrow and dgsSetShaderValueNow or dxSetShaderValue      -- Shared by several combo boxes; must be set again every frame
             local settings = dt.arrowSettings
             if settings then
                 set(arrow, "width", settings[1])
@@ -484,7 +484,7 @@ dgsOnTranslationUpdate["dgs-combobox"] = function(self)
     if self.dt._translation_text then self:setCaptionText(self.dt._translation_text) end
 end
 
--- 以前 dgs4 用的名字
+-- The name used by earlier dgs4
 local OLD_NAMES = {
     setSelectedIndex = "setSelectedItem", getSelectedIndex = "getSelectedItem", setExpanded = "setState", isExpanded = "getState",
     setEditable = "setEditEnabled", isEditable = "getEditEnabled", setDropDownHeight = "setBoxHeight", getDropDownHeight = "getBoxHeight",
@@ -492,7 +492,7 @@ local OLD_NAMES = {
 for old, name in pairs(OLD_NAMES) do dgsComboBox[old] = dgsComboBox[name] end
 
 dgsPlainMethods(dgsComboBox, "paint", "textColor", "arrowColor", "bgColor", "itemTextColor", "alignment", "itemAlignment", "colorCoded")
-dgsThreeStateMethods(dgsComboBox, "color", "image")          -- setItemColor、setItemImage 是单独一条的
+dgsThreeStateMethods(dgsComboBox, "color", "image")          -- setItemColor, setItemImage are for a single item
 
 local function repaint(self) self:markItems() end
 local function place(self) self:itemsChanged() end

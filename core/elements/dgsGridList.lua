@@ -1,26 +1,26 @@
 --[[
 ================================================================================
-DGS4 表格
+DGS4 grid list
 ================================================================================
 
-  local grid = dgsGridList(父元素, x, y, 宽, 高)
-  grid:addColumn("名字", 0.6)                 宽度默认是比例，setColumnRelative(false) 改成像素
-  grid:addRow(nil, "Claude", "12")            第几行可以省略，加在最后
+  local grid = dgsGridList(parent, x, y, width, height)
+  grid:addColumn("Name", 0.6)                 width is a ratio by default; setColumnRelative(false) switches to pixels
+  grid:addRow(nil, "Claude", "12")            the row number may be omitted; appended at the end
   grid:addRows(nil, { { "a", 1 }, { "b", 2 } })
   grid:setItemText(1, 2, "13")
-  grid:setItemText(1, 1, { { text = "你好" }, { image = 贴图, w = 16, h = 16 } })   格子里也能放富文本和表情
+  grid:setItemText(1, 1, { { text = "Hello" }, { image = tex, w = 16, h = 16 } })   cells can hold rich text and emoji too
 
-内部的数据：
+Internal data:
   dt.columns[c] = { text, width, align, color, coded, scaleX, scaleY, font, source, x, w }
-  dt.rows[r]    = { 第 1 列的文字, 第 2 列的文字, …, cells = { [c] = 单独设过的东西 }, id, bgColor, … }
-只改过文字的格子不另外建表，几千行也不占多少内存。颜色、字体没单独设过就跟着整个表格的设置走，
-之后再改表格的颜色，已有的行也会变。
+  dt.rows[r]    = { column 1 text, column 2 text, …, cells = { [c] = anything set individually }, id, bgColor, … }
+Cells that only changed text do not allocate another table, so thousands of rows use little memory. Colors and fonts that were not set individually follow the grid's settings;
+changing the grid's color later also changes existing rows.
 
-行号一直是"第几行数据"。有过滤条件时 dt.view 是看得见的行号列表，画图和找鼠标在哪一行时才用它。
-选中的行跟着数据走：排序、在前面插入或删除一行以后，选中的还是原来那一行。
+Row numbers always mean "which data row". With a filter, dt.view is the list of visible row numbers, used when drawing and finding which row the mouse is on.
+Selected rows follow the data: after sorting or inserting/deleting a row before it, the same row stays selected.
 
-滚动、滚动条、内容偏移和滚动面板共用（dgsScrollPane）。只画看得见的行，露出一半的行自己裁剪，
-不需要画布；只有贴在格子里的元素越出边界时才用共用画布裁剪。
+Scrolling, scrollbar, content offset are shared with scroll panes (dgsScrollPane). Only visible rows are drawn; half-visible rows are clipped by themselves,
+no canvas needed; only elements attached inside cells that overflow the bounds use the shared clip canvas.
 ]]
 
 local floor, ceil, max, min = math.floor, math.ceil, math.max, math.min
@@ -30,8 +30,8 @@ local insert, remove = table.insert, table.remove
 local items = dgsNeed("dgsListItems")
 local plainText, outOfRange, colorArguments, splitColors = items.plainText, items.outOfRange, items.colorArguments, items.splitColors
 
--- 常见表格只有纯文字、整行选中和纯色行背景。每次渲染只算一遍列坐标，
--- 行内只算高度和颜色；特殊单元格、半截文字继续走同一套裁剪/富文本逻辑。
+-- Common grids have only plain text, whole-row selection and solid row backgrounds. Column positions are computed once per render,
+-- Inside a row only height and color are computed; special cells and partial text still go through the same clipping/rich-text logic.
 local function drawPlainRows(self, o, font, originX, originY, step, first, last, topRow, bottomRow)
     local dt = self.dt
     local L, T, R, B = o.L, o.T, o.R, o.B
@@ -129,7 +129,7 @@ class "dgsGridList" { extends = { dgsScrollPane },
         return self
     end,
 
-    -- 行、列或文字变了：下一次排版时重新算
+    -- Rows, columns or text changed: recompute on the next layout
     refresh = function(self, structure)
         local dt = self.dt
         if structure then
@@ -140,7 +140,7 @@ class "dgsGridList" { extends = { dgsScrollPane },
         self:markDirty()
     end,
 
-    -- ==================== 参数检查 ====================
+    -- ==================== Argument checks ====================
 
     checkRow = function(self, r)
         local rows = self.dt.rows
@@ -158,7 +158,7 @@ class "dgsGridList" { extends = { dgsScrollPane },
         return columns[c], c
     end,
 
-    -- 这个格子单独设过的东西；create 时没有就建
+    -- Things set individually for this cell; create if absent
     cellOf = function(self, r, c, create)
         local row = self:checkRow(r)
         local _, column = self:checkColumn(c)
@@ -173,7 +173,7 @@ class "dgsGridList" { extends = { dgsScrollPane },
         return cell, row, column
     end,
 
-    -- 给一个格子、一整行（c 为 -1）、一整列（r 为 -1）或全部设同一个值
+    -- Set the same value for one cell, a whole row (c = -1), a whole column (r = -1), or all
     setCells = function(self, r, c, key, value)
         local dt = self.dt
         local rowCount, columnCount = #dt.rows, #dt.columns
@@ -205,7 +205,7 @@ class "dgsGridList" { extends = { dgsScrollPane },
 
     readText = items.readText,
 
-    -- ==================== 列 ====================
+    -- ==================== Columns ====================
 
     addColumn = function(self, name, width, c, align)
         if type(width) ~= "number" then error(dgsGenAsrt(width, "dgsGridListAddColumn", 3, "number"), 2) end
@@ -238,7 +238,7 @@ class "dgsGridList" { extends = { dgsScrollPane },
         return true
     end,
 
-    -- 在第 c 列插进或拿掉一格，后面的跟着挪
+    -- Insert or remove one cell at column c; later cells shift
     shiftCells = function(self, row, c, count, adding)
         if adding then insert(row, c, "") else remove(row, c) end
         local cells = row.cells
@@ -333,9 +333,9 @@ class "dgsGridList" { extends = { dgsScrollPane },
         return fromcolor(color)
     end,
 
-    -- ==================== 列宽 ====================
+    -- ==================== Column widths ====================
 
-    -- 列宽是比例时，1 等于多少像素（旧版一直按"留出滚动条"来换算）
+    -- When column width is a ratio, how many pixels 1 equals (the old version always converted by "leaving room for the scrollbar")
     columnUnit = function(self) return max(1, self:getPixelSize() - self.dt.scrollBarThick) end,
 
     setColumnWidth = function(self, c, width, relative)
@@ -359,8 +359,8 @@ class "dgsGridList" { extends = { dgsScrollPane },
         return relative and width / self:columnUnit() or width * self:columnUnit()
     end,
 
-    -- 第 1 列到第 c 列一共多宽
-    -- fastFind 是旧版走 widthSum 缓存的开关；DGS4 直接求和，接受该参数，结果相同
+    -- Total width of columns 1 through c
+    -- fastFind is the old switch to use the widthSum cache; DGS4 sums directly and accepts the argument with the same result
     getColumnAllWidth = function(self, c, relative, fastFind)
         local dt = self.dt
         if #dt.columns == 0 then return 0 end
@@ -372,7 +372,7 @@ class "dgsGridList" { extends = { dgsScrollPane },
         return relative and sum / self:columnUnit() or sum * self:columnUnit()
     end,
 
-    -- transform 为 true 时把已有的列宽换算过去，看起来不变
+    -- With transform true, convert existing column widths so they look unchanged
     setColumnRelative = function(self, relative, transform)
         local dt = self.dt
         relative = relative and true or false
@@ -389,7 +389,7 @@ class "dgsGridList" { extends = { dgsScrollPane },
         return true
     end,
 
-    -- 按标题（或者按每一行的内容）定列宽
+    -- Size columns by header (or by each row's content)
     autoSizeColumn = function(self, c, extra, relative, byItem)
         local dt = self.dt
         if #dt.columns == 0 then return false end
@@ -415,7 +415,7 @@ class "dgsGridList" { extends = { dgsScrollPane },
         return self:setColumnWidth(index, width + extra, false)
     end,
 
-    -- ==================== 行 ====================
+    -- ==================== Rows ====================
 
     makeRow = function(self, ...)
         local row = {}
@@ -430,7 +430,7 @@ class "dgsGridList" { extends = { dgsScrollPane },
         return row
     end,
 
-    -- 从第 r 行开始的行号要加上 by（插入、删除后，选中的行跟着走）
+    -- Row numbers from row r onward are shifted by by (so selected rows follow after insert/delete)
     shiftSelection = function(self, r, by)
         local dt = self.dt
         if dt.selectionMode == 2 or next(dt.rowSelect) == nil then return end
@@ -458,13 +458,13 @@ class "dgsGridList" { extends = { dgsScrollPane },
 
     insertRowAfter = function(self, r, ...) return self:addRow((tonumber(r) or #self.dt.rows) + 1, ...) end,
 
-    -- 加在第 r 行后面。raw 为 true 时每一行是旧版的行结构
+    -- Append after row r. When raw is true each row is in the old row structure
     addRows = function(self, r, list, raw)
         local dt = self.dt
         if #dt.columns == 0 then error("[DGS] dgsGridListAddRows: no columns in the grid list", 2) end
         local rows, count, added = dt.rows, #dt.rows, #list
         r = max(0, min(count, floor(tonumber(r) or count)))
-        for i = count, r + 1, -1 do rows[i + added] = rows[i] end       -- 一次挪到位，不要一行行插
+        for i = count, r + 1, -1 do rows[i + added] = rows[i] end       -- Move in one go; do not insert row by row
         local columns = #dt.columns
         for i = 1, added do rows[r + i] = raw and self:fromRaw(list[i]) or self:makeRow(unpack(list[i], 1, columns)) end
         if r < count then self:shiftSelection(r + 1, added) end
@@ -513,7 +513,7 @@ class "dgsGridList" { extends = { dgsScrollPane },
         if #self.dt.rows == 0 then return false end
         return self:checkRow(r).id
     end,
-    -- 编号相同的有好几行时，skip 表示跳过前面几个
+    -- When several rows share the same number/id, skip means skip that many earlier ones
     findRowByID = function(self, id, skip)
         local rows = self.dt.rows
         skip = skip or 0
@@ -567,7 +567,7 @@ class "dgsGridList" { extends = { dgsScrollPane },
         return splitColors(self:checkRow(r).bgImage or self.dt.rowImage or {}, true)
     end,
 
-    -- 小标题行：用 sectionFont，往左挪 sectionColumnOffset，默认不能选
+    -- Section header row: uses sectionFont, shifted left by sectionColumnOffset, not selectable by default
     setRowAsSection = function(self, r, enabled, canSelect)
         if #self.dt.rows == 0 then return false end
         local row = self:checkRow(r)
@@ -579,7 +579,7 @@ class "dgsGridList" { extends = { dgsScrollPane },
         return true
     end,
 
-    -- ==================== 格子 ====================
+    -- ==================== Cells ====================
 
     setItemText = function(self, r, c, text, isSection)
         local dt = self.dt
@@ -605,7 +605,7 @@ class "dgsGridList" { extends = { dgsScrollPane },
         return row[column]
     end,
 
-    -- setItemData(r, c, 数据) 或 setItemData(r, c, 键, 数据)
+    -- setItemData(r, c, data) or setItemData(r, c, key, data)
     setItemData = function(self, r, c, data, ...)
         if #self.dt.rows == 0 or #self.dt.columns == 0 then return false end
         local cell = self:cellOf(r, c, true)
@@ -682,7 +682,7 @@ class "dgsGridList" { extends = { dgsScrollPane },
         if not row then return false end
         return splitColors(images or row.bgImage or self.dt.rowImage or {}, true)
     end,
-    -- 按行列循环的底色：template[第几行][第几列] = { 平常, 悬停, 选中 }，用来做斑马纹
+    -- Alternating background colors by row/column: template[row][column] = { normal, hover, selected }, for zebra striping
     setItemBackGroundColorTemplate = function(self, template, applyToAll)
         self.dt.itemColorTemplate = template or nil
         if applyToAll then self:setCells(-1, -1, "bgColor", nil) end
@@ -725,9 +725,9 @@ class "dgsGridList" { extends = { dgsScrollPane },
         return true
     end,
 
-    -- ==================== 排序和过滤 ====================
+    -- ==================== Sorting and filtering ====================
 
-    -- 方法名（见 listItems.lua 的 SORTS）、函数，或一段 Lua 代码。函数收到 (行, 行)，行是旧版的结构：行[列][1] 是文字
+    -- A method name (see SORTS in listItems.lua), a function, or a piece of Lua code. The function receives (row, row); a row is in the old structure: row[column][1] is text
     setSortFunction = function(self, method)
         items.setSortMethod(self, method, "dgsGridListSetSortFunction")
         self:refresh(true)
@@ -736,7 +736,7 @@ class "dgsGridList" { extends = { dgsScrollPane },
     getSortFunction = function(self) return self.dt.sortName or self.dt.sortCustom end,
 
     setSortColumn = function(self, c)
-        -- 旧版允许在加列前先设排序列；真正排序时 sort() 会自己检查列是否存在
+        -- The old version allows setting the sort column before adding columns; sort() checks whether the column exists when actually sorting
         self.dt.sortColumn = c or nil
         self:refresh(true)
         return true
@@ -764,11 +764,11 @@ class "dgsGridList" { extends = { dgsScrollPane },
     end,
 
     --[[
-    只显示符合条件的行：
-      { [列] = "文字" }     某一列里有这段文字（utf8.find 的写法）；没写的列沿用前一列的条件，写 false 表示不看这一列
-      函数或一段 Lua 代码   收到（这一行每列的文字, 第几行），返回 true 就显示
-      nil                   全部显示
-    filterLogic 为 "or"（默认）时有一列符合就行，为 "and" 时每一列都要符合。
+    Show only rows matching the condition:
+      { [column] = "text" }     a column contains this text (utf8.find syntax); columns not written inherit the previous column's condition; false means ignore this column
+      function or Lua code      receives (text of this row's columns, row number); returns true to show
+      nil                       show all
+    When filterLogic is "or" (default), one matching column is enough; with "and", every column must match.
     ]]
     setFilter = function(self, filter)
         if type(filter) == "string" then
@@ -812,7 +812,7 @@ class "dgsGridList" { extends = { dgsScrollPane },
         dt.view = view
     end,
 
-    -- 看得见的第 i 行是第几行数据；第 r 行数据排在看得见的第几行
+    -- The visible i-th row is which data row; row r is which visible position
     rowAt = function(self, i)
         local view = self.dt.view
         if view then return view[i] end
@@ -823,19 +823,19 @@ class "dgsGridList" { extends = { dgsScrollPane },
         if not view then return r end
         for i = 1, #view do if view[i] == r then return i end end
     end,
-    -- 排序、过滤要是还没做，现在做
+    -- If sorting/filtering has not run yet, do it now
     ensureView = function(self)
         if self.dt.sortPending then self:sort() end
         if self.dt.viewStale then self:buildView() end
     end,
 
-    -- ==================== 选中 ====================
+    -- ==================== Selection ====================
 
     --[[
-    dt.rowSelect 的格式和旧版一样：
-      1 选整行   { [行] = { [1] = true } }
-      2 选整列   { [1] = { [列] = true } }
-      3 选格子   { [行] = { [列] = true } }
+    dt.rowSelect format is the same as the old version:
+      1 select whole rows   { [row] = { [1] = true } }
+      2 select whole columns   { [1] = { [column] = true } }
+      3 select cells   { [row] = { [column] = true } }
     ]]
     setSelectionMode = function(self, mode)
         if mode ~= 1 and mode ~= 2 and mode ~= 3 then return false end
@@ -867,7 +867,7 @@ class "dgsGridList" { extends = { dgsScrollPane },
         return picked and picked[c or 1] and true or false
     end,
 
-    -- 加选或取消一个
+    -- Add or remove one from the selection
     selectItem = function(self, r, c, state)
         local dt = self.dt
         if #dt.rows == 0 or #dt.columns == 0 then return false end
@@ -880,7 +880,7 @@ class "dgsGridList" { extends = { dgsScrollPane },
         return true
     end,
 
-    -- 只选这一个；r 为 -1 时取消选中
+    -- Select only this one; r = -1 deselects
     setSelectedItem = function(self, r, c, scrollTo)
         local dt = self.dt
         r, c = r or -1, c or -1
@@ -906,7 +906,7 @@ class "dgsGridList" { extends = { dgsScrollPane },
         return true
     end,
 
-    -- raw 为 true 时返回看得见的第几行，不换算成第几行数据
+    -- When raw is true, return the visible row number, not converted to a data row
     getSelectedItem = function(self, raw)
         local r, picked = next(self.dt.rowSelect)
         if not r then return -1, -1 end
@@ -920,7 +920,7 @@ class "dgsGridList" { extends = { dgsScrollPane },
         return true
     end,
 
-    -- { { row = , column = }, … }；raw 为 true 时返回 dt.rowSelect 那种格式
+    -- { { row = , column = }, … }; when raw is true, return the dt.rowSelect format
     getSelectedItems = function(self, raw)
         local dt = self.dt
         if raw then return dt.rowSelect end
@@ -968,13 +968,13 @@ class "dgsGridList" { extends = { dgsScrollPane },
         return count
     end,
 
-    -- 鼠标下面的行和列；没有就是 -1
+    -- Row and column under the mouse; -1 if none
     getPreselectedItem = function(self, raw)
         local r = self.dt.hoverRow
         if raw and r ~= -1 then r = self:placeOf(r) or -1 end
         return r, self.dt.hoverColumn
     end,
-    -- 鼠标停在哪一列的标题上
+    -- Which column's header the mouse is over
     getEnterColumn = function(self) return self.dt.selectedColumn end,
 
     canSelect = function(self, r, c)
@@ -984,9 +984,9 @@ class "dgsGridList" { extends = { dgsScrollPane },
         return not cell or cell.selectable ~= false
     end,
 
-    -- ==================== 布局 ====================
+    -- ==================== Layout ====================
 
-    -- 自己的子元素不跟着滚，也不裁剪；贴到格子里的才跟着
+    -- Its own child elements do not scroll or clip; only those attached to cells follow
     onChildAdded = function(self, child)
         child.dt.outsideClip, child.dt.ignoreContentOffset = true, true
     end,
@@ -997,12 +997,12 @@ class "dgsGridList" { extends = { dgsScrollPane },
         self:markDirty()
     end,
 
-    -- 把一个元素放进格子里：位置从格子左上角算起
+    -- Put an element into a cell: position starts at the cell's top-left
     attachElement = function(self, child, r, c)
         if #self.dt.rows == 0 or #self.dt.columns == 0 then return false end
         local row = self:checkRow(r)
         local column = self:checkColumn(c)
-        child:setParent(self)               -- 本来就在里面也重新放一次，旧的格子会清掉
+        child:setParent(self)               -- If it was already inside, place it again; the old cell is cleared
         child.dt.cell, child.dt.slot = { row, column }, { 0, 0 }
         child.dt.outsideClip, child.dt.ignoreContentOffset = nil, nil
         self.dt.attachedCount = (self.dt.attachedCount or 0) + 1
@@ -1016,7 +1016,7 @@ class "dgsGridList" { extends = { dgsScrollPane },
         return table.find(self.dt.rows, cell[1]) or false, table.find(self.dt.columns, cell[2]) or false
     end,
 
-    -- 每一列从哪里开始、多宽；贴着的元素该在哪里
+    -- Where each column starts and how wide it is; where attached elements should be
     arrange = function(self)
         local dt = self.dt
         local unit = dt.columnRelative and dt.viewW or 1
@@ -1082,7 +1082,7 @@ class "dgsGridList" { extends = { dgsScrollPane },
         self:fitBar(horizontal, viewW, columnsW, dt.maxX, dt.scrollBarLength[2], dt.scrollSize * 5)
     end,
 
-    -- 内容左上角（第一行第一列）相对表格左上角的偏移
+    -- Offset of the content's top-left (first row, first column) relative to the grid's top-left
     applyOffset = function(self)
         local dt = self.dt
         local c = dt.cache
@@ -1102,7 +1102,7 @@ class "dgsGridList" { extends = { dgsScrollPane },
         self:hoverChanged()
     end,
 
-    -- 鼠标没动，但下面的行换了：下一帧重新看它在哪一行
+    -- The mouse did not move but the row under it changed: re-check which row next frame
     hoverChanged = function(self)
         local dt = self.dt
         if dt.hoverRow == -1 and dt.hoverColumn == -1 and gElementState.hovered ~= self then return end
@@ -1142,7 +1142,7 @@ class "dgsGridList" { extends = { dgsScrollPane },
         gLayoutChanged = true
     end,
 
-    -- 行能画在哪一块：左、上、右、下
+    -- Where a row can be drawn: left, top, right, bottom
     rowArea = function(self)
         local dt = self.dt
         local c = dt.cache
@@ -1156,9 +1156,9 @@ class "dgsGridList" { extends = { dgsScrollPane },
         return x, y, x + floor(dt.viewW), bottom
     end,
 
-    -- ==================== 滚动 ====================
+    -- ==================== Scrolling ====================
 
-    -- 传 true 表示这个方向不用动
+    -- Pass true to mean do not move in this direction
     resetScrollBarPosition = function(self, keepVertical, keepHorizontal)
         local dt = self.dt
         if not keepVertical then
@@ -1172,7 +1172,7 @@ class "dgsGridList" { extends = { dgsScrollPane },
         return true
     end,
 
-    -- 滚到能看见这一行、这一列；已经看得见就不动
+    -- Scroll until this row.column is visible; do nothing if already visible
     scrollTo = function(self, r, c, smooth)
         local dt = self.dt
         if dt.isDirty or dt.placesStale or dt.sortPending then dgsUpdateDirtyElements() end
@@ -1202,9 +1202,9 @@ class "dgsGridList" { extends = { dgsScrollPane },
         return true
     end,
 
-    -- ==================== 鼠标和键盘 ====================
+    -- ==================== Mouse and keyboard ====================
 
-    -- 屏幕坐标在哪一行（第几行数据）、哪一列、是不是在标题上
+    -- Which row (data row), column and whether on the header the screen coordinates are at
     itemAt = function(self, mx, my)
         local dt = self.dt
         if not dt.viewH then return -1, -1, false end
@@ -1214,7 +1214,7 @@ class "dgsGridList" { extends = { dgsScrollPane },
         local column, x = -1, mx - c.position.x - c.contentX
         for i = 1, #dt.columns do
             local place = dt.columns[i]
-            if not place.x then return -1, -1, false end        -- 刚加的列还没排过版，排完会再看一次
+            if not place.x then return -1, -1, false end        -- A freshly added column has not been laid out; re-check after layout
             if x <= place.x + place.w then column = i break end
         end
         if my <= T then return -1, column, true end
@@ -1242,12 +1242,12 @@ class "dgsGridList" { extends = { dgsScrollPane },
         dgsTriggerEvent("onDgsGridListHover", self, r, c, oldRow, oldColumn)
     end,
 
-    onMouseEnter = function(self) self:updateHover() end,       -- 鼠标不动、表格自己出现在鼠标下
+    onMouseEnter = function(self) self:updateHover() end,       -- The mouse did not move; the grid itself appeared under the mouse
     onMouseMove = function(self) self:updateHover() end,
     onInnerMouseMove = function(self) self:updateHover() end,
     onMouseLeave = function(self) self:checkLeave() end,
     onInnerMouseLeave = function(self) self:checkLeave() end,
-    -- 进到格子里的按钮上不算离开
+    -- Entering a button inside a cell does not count as leaving
     checkLeave = function(self)
         local element = gElementState.hovered
         while element and element ~= self do element = element.parent end
@@ -1298,7 +1298,7 @@ class "dgsGridList" { extends = { dgsScrollPane },
         end
     end,
 
-    -- 连着点同一行（同一格）两次；按下和松开各报一次
+    -- Click the same row (same cell) twice in a row; report once on down and once on up
     checkDoubleClick = function(self, button, press)
         local dt = self.dt
         local r, c = dt.itemClick[1] or -1, dt.itemClick[2] or -1
@@ -1326,7 +1326,7 @@ class "dgsGridList" { extends = { dgsScrollPane },
         local place = self:placeOf(last[1]) or 0
         local page = max(1, floor((dt.viewH or 0) / (dt.rowHeight + dt.leading)) - 1)
         local step
-        if button == "arrow_u" then place, step = max(1, place - 1), place > 1 and -1 or 1      -- 还没选过时，上下键都从第一行开始
+        if button == "arrow_u" then place, step = max(1, place - 1), place > 1 and -1 or 1      -- When nothing has been selected yet, both up and down keys start from the first row
         elseif button == "arrow_d" then place, step = place + 1, 1
         elseif button == "pgup" then place, step = max(1, place - page), 1
         elseif button == "pgdn" then place, step = min(count, place + page), -1
@@ -1347,7 +1347,7 @@ class "dgsGridList" { extends = { dgsScrollPane },
         return false
     end,
 
-    -- ==================== 绘制 ====================
+    -- ==================== Drawing ====================
 
     itemFont = function(self, row, cell, font)
         local dt = self.dt
@@ -1449,7 +1449,7 @@ class "dgsGridList" { extends = { dgsScrollPane },
             return hoverColumn == c and (mode == 2 or hoverRow == r) and 2 or 1
         end
 
-        -- 底色：相邻的格子一样就连成一条画
+        -- Background color: merge adjacent cells with the same color into one draw
         local runColor, runX, runEnd, runImage
         local function flush()
             if not runColor then return end
@@ -1457,7 +1457,7 @@ class "dgsGridList" { extends = { dgsScrollPane },
             local color = applyColorAlpha(runColor, alpha)
             if not runImage or style == 1 then
                 dgsDrawClippedFill(runImage or nil, runX, top, runEnd - runX, height, L, T, R, B, color, postGUI)
-            else        -- 2 图片铺满所有列，3 图片铺满看得见的宽度：每一段画自己那一块
+            else        -- 2 image fills all columns, 3 image fills the visible width: draw each segment's own part
                 local wide, start = R - L, L
                 if style == 2 then
                     local lastColumn = columns[#columns]
@@ -1527,9 +1527,9 @@ class "dgsGridList" { extends = { dgsScrollPane },
         end
     end,
 
-    -- ==================== 旧版的行列结构 ====================
+    -- ==================== Old-version row/column structure ====================
 
-    -- 行[列] = { 文字, 颜色, … }，自定义排序函数和 dgsSetProperty(…, "rowData") 用
+    -- row[column] = { text, color, … }, used by custom sort functions and dgsSetProperty(…, "rowData")
     toRaw = function(self, row)
         local raw = { [0] = row.bgColor, [-1] = not row.fixed, [-2] = not row.dull, [-3] = row.bgImage, [-4] = row.id, [-5] = row.section }
         for c = 1, #self.dt.columns do
@@ -1579,7 +1579,7 @@ class "dgsGridList" { extends = { dgsScrollPane },
         self:refresh(true)
     end,
 
-    -- 换了语言：重新翻译标题、格子里的文字和字体
+    -- Language changed: retranslate headers, cell text and fonts
     retranslate = function(self)
         local dt = self.dt
         local function again(item)

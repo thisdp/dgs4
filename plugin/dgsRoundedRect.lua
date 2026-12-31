@@ -108,7 +108,7 @@ technique RoundedRect {
 }
 ]]
 
--- @dgsLazy 首次调用 dgsRoundedRect 才加载
+-- @dgsLazy loads only on the first call of dgsRoundedRect
 class "dgsRoundedRect" { extends = {dgsElement2D},
 --[[
 ================================================================================
@@ -269,7 +269,7 @@ If key unchanged → RT still valid → skip shader entirely.
         local cr = self.dt.cornerRadius
         local c = self.dt.color
         local bc = self.dt.borderColor
-        -- %s：圆角可以是 0.2 这样的比例，颜色会超过 32 位有符号整数，%d 都会丢掉
+        -- %s: corner radius can be a fraction like 0.2 and colors can exceed a 32-bit signed integer; %d would lose both
         return ("%s_%d_%s_%d_%s_%d_%s_%d_%s_%s_%s"):format(
             cr[1][1], cr[1][2] and 1 or 0,
             cr[2][1], cr[2][2] and 1 or 0,
@@ -434,6 +434,6 @@ Render — zero per-frame shader cost (just blits cached RT textures)
 }
 
 
--- 类型标记：声明本组件为插件（位于 plugin/ 目录），区别于 core/ 的核心元素。
--- 运行时用 dgsIsPluginType(name) 或 instance:isPlugin() 查询。
+-- Type marker: declares this component as a plugin (in the plugin/ directory), as opposed to core elements in core/.
+-- Query at runtime with dgsIsPluginType(name) or instance:isPlugin().
 dgsRegisterType("dgs-roundedrect", { plugin = true })

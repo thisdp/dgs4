@@ -1,5 +1,5 @@
 -- sim-viewport: 640 360
--- 颜色码：旧接口建的标签默认原样显示；几行文字在选择器、下拉框里一起竖着居中
+-- Color codes: labels created with the old interface display them literally by default; several lines of text are vertically centered together in selectors and combo boxes
 showCursor(true)
 local s = dgsCreateSelector(20, 20, 200, 40, false)
 dgsSelectorAddItem(s, "#FF8000color")

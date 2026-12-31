@@ -1,4 +1,4 @@
--- 拖放、粘贴、表单提交事件。
+-- Drag-drop, paste, form submit events.
 showCursor(true)
 local WATCH = { "onDgsDrag", "onDgsDrop", "onDgsPaste", "onDgsFormSubmit" }
 local SHORT = {}
@@ -75,11 +75,11 @@ local function drag(x1, y1, x2, y2)
 end
 reset()
 
--- 1) 有拖放数据：从 src 拖到 dst
+-- 1) With drag data: drag from src to dst
 drag(150, 130, 500, 180)
 report("drag with data")
 note("left board", tostring(dgsIsDragNDropData()))
--- 2) 在 onDgsDrag 里取消：数据还发不发、目标还收不收 onDgsDrop
+-- 2) Cancel in onDgsDrag: is the data still sent, does the target still receive onDgsDrop
 reset()
 local cancelDrag = function() cancelEvent() end
 addEventHandler("onDgsDrag", root, cancelDrag)
@@ -87,7 +87,7 @@ drag(150, 130, 500, 180)
 report("drag cancelled")
 note("cancelled board", tostring(dgsIsDragNDropData()))
 removeEventHandler("onDgsDrag", root, cancelDrag)
--- 3) 没有拖放处理器
+-- 3) No drag-drop handler
 dgsRemoveDragHandler(src)
 reset()
 drag(150, 130, 500, 180)
@@ -95,7 +95,7 @@ report("drag without handler")
 note("no handler board", tostring(dgsIsDragNDropData()))
 dgsAddDragHandler(src, { "apple", 1 })
 
--- 4) 粘贴：DGS3 的旧用法（手动开启并聚焦），DGSI_Paste 由隐藏浏览器触发
+-- 4) Paste: old DGS3 usage (manually enable and focus); DGSI_Paste is triggered by the hidden browser
 reset()
 Sim.step(5)
 note("paste enable", tostring(dgsPasteHandlerSetEnabled(true)))
@@ -117,7 +117,7 @@ Sim.step(1)
 report("paste file")
 reset()
 
--- 5) 表单提交：DGS3 的 dgsButtonMakeForm
+-- 5) Form submit: DGS3's dgsButtonMakeForm
 note("make form type", type(dgsButtonMakeForm), type(Sim.resources.dgs.env.dgsButtonMakeForm))
 local editA = named(dgsCreateEdit(100, 400, 160, 28, "", false), "formA")
 local editB = named(dgsCreateEdit(300, 400, 160, 28, "", false), "formB")

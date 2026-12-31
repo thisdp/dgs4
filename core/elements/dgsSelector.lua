@@ -1,32 +1,32 @@
 --[[
 ================================================================================
-DGS4 选项切换
+DGS4 selector
 ================================================================================
 
-  local quality = dgsSelector(父元素, x, y, 宽, 高)
-  quality:addItem("低")   quality:addItem("中")   quality:addItem("高")
-  quality:setSelectedItem(2)              显示成  <  中  >
+  local quality = dgsSelector(parent, x, y, width, height)
+  quality:addItem("Low")   quality:addItem("Medium")   quality:addItem("High")
+  quality:setSelectedItem(2)              shown as  <  Medium  >
 
-点两头的箭头或者滚滚轮换一条，按住箭头不放会越换越快。一条条的内容用 listItems.lua，和下拉框一样。
+Click the arrows on both ends or scroll the wheel to change items; holding an arrow accelerates. Items use listItems.lua, like combo boxes.
 
-  selectorText / selectorTextColor / selectorTextSize      箭头的文字、三态颜色、大小
-  selectorImageLeft / Right、selectorImageColorLeft / Right 箭头的图片。没有写颜色就不画
-  selectorSize        箭头占多大 { 宽, 高, 是否比例 }，空着的一边和另一边一样
-  isHorizontal        false 时箭头在上下两头
-  isReversed          两个箭头的作用对调
-  circularNavigation  到头以后从另一头继续
-  quickLeap           按住不放时加速多快，0 到 1
-  placeHolder         一条都没有时显示的文字
+  selectorText / selectorTextColor / selectorTextSize      arrow text, tristate colors, size
+  selectorImageLeft / Right, selectorImageColorLeft / Right arrow images. Without a color they are not drawn
+  selectorSize        arrow size { width, height, is ratio }; blank side matches the other side
+  isHorizontal        false puts the arrows at top and bottom
+  isReversed          swaps the roles of the two arrows
+  circularNavigation  continue from the other end after reaching the end
+  quickLeap           how fast holding accelerates, 0 to 1
+  placeHolder         text shown when there are no items
 
-事件：onDgsSelectorSelect(选中的, 原来选中的)
-（以前这个名字是取色器，取色器现在是 dgsColorPicker）
+Event: onDgsSelectorSelect(selected, previously selected)
+(This name used to be the color picker; the color picker is now dgsColorPicker)
 ]]
 
 local floor, max, min = math.floor, math.max, math.min
 
 local items = dgsNeed("dgsListItems")
-local PREVIOUS, MIDDLE, NEXT = 1, 2, 3          -- 鼠标在哪一块
-local LEAP_LIMIT = 0.1                          -- 按住不放时一次最多跳过全部条目的几成
+local PREVIOUS, MIDDLE, NEXT = 1, 2, 3          -- Which part the mouse is on
+local LEAP_LIMIT = 0.1                          -- When held, at most what fraction of all items can be skipped at once
 local EVERYWHERE = 1e6
 
 class "dgsSelector" { extends = { dgsElement2D },
@@ -66,7 +66,7 @@ class "dgsSelector" { extends = { dgsElement2D },
         return self.dt.cache.exactW, self.dt.cache.exactH
     end,
 
-    -- 删掉选中的那一条时，选中补上来的；删到空才是 -1
+    -- When the selected item is deleted, selection fills in; only deleting to empty gives -1
     removeItem = function(self, i)
         local dt, old = self.dt, self.dt.select
         items.METHODS.removeItem(self, i)
@@ -86,7 +86,7 @@ class "dgsSelector" { extends = { dgsElement2D },
         return align[1], align[2]
     end,
 
-    -- ---------- 选择 ----------
+    -- ---------- Selection ----------
 
     setSelectedItem = function(self, i)
         if type(i) ~= "number" then error(dgsGenAsrt(i, "dgsSelectorSetSelectedItem", 2, "number"), 3) end
@@ -99,7 +99,7 @@ class "dgsSelector" { extends = { dgsElement2D },
     end,
     getSelectedItem = function(self) return self.dt.select end,
 
-    -- 往后（amount 是负数时往前）换几条
+    -- Move amount items forward (backward when amount is negative)
     step = function(self, amount)
         local dt = self.dt
         local count = #dt.items
@@ -109,9 +109,9 @@ class "dgsSelector" { extends = { dgsElement2D },
         self:setSelectedItem(i)
     end,
 
-    -- ---------- 鼠标 ----------
+    -- ---------- Mouse ----------
 
-    -- 两个箭头各占多大，横着和竖着的中间在哪里
+    -- How much each of the two arrows takes, and where the middle is horizontally and vertically
     getArrowSize = function(self, w, h)
         local dt = self.dt
         local size = dt.selectorSize
@@ -157,7 +157,7 @@ class "dgsSelector" { extends = { dgsElement2D },
         if dt.heldPart ~= PREVIOUS and dt.heldPart ~= NEXT then return end
         dt.leap = repeated and dt.leap + (LEAP_LIMIT - dt.leap) * dt.quickLeap or 0
         local amount = repeated and dt.leap * #dt.items or 1
-        dt.rest = repeated and (dt.rest or 0) + amount or amount       -- 不够一条的攒着
+        dt.rest = repeated and (dt.rest or 0) + amount or amount       -- Accumulate until it reaches one item
         local whole = floor(dt.rest)
         if whole < 1 then return end
         dt.rest = dt.rest - whole
@@ -171,7 +171,7 @@ class "dgsSelector" { extends = { dgsElement2D },
         return true
     end,
 
-    -- ---------- 绘制 ----------
+    -- ---------- Drawing ----------
 
     render = function(self)
         local dt = self.dt
@@ -193,7 +193,7 @@ class "dgsSelector" { extends = { dgsElement2D },
         items.drawText(dt, item and item.text or dt.placeHolder, x + gap, y, x + w - gap, y + h, o)
 
         local font, size, align = dgsGetElementFont(self), dt.selectorTextSize, dt.itemAlignment
-        for place = 1, 2 do                             -- 先是左边（上面）的，再是右边（下面）的
+        for place = 1, 2 do                             -- The left (top) one first, then the right (bottom) one
             local role = (place == 1) ~= (dt.isReversed and true or false) and 1 or 2
             local state = states[role == 1 and PREVIOUS or NEXT]
             local ax, ay
@@ -223,7 +223,7 @@ dgsRegisterProperties("dgs-selector", dgsMergeProperties(
         "selectorTextColor", "selectorSize", "selectorImageLeft", "selectorImageRight", "selectorImageColorLeft", "selectorImageColorRight",
         "placeHolder", "isHorizontal", "isReversed"),
     dgsPlainProperties("none", "enableScroll", "circularNavigation", "quickLeap"), {
-        -- DGS3 的 selector 数据里 shadow 默认是空表（不画阴影）；DGS4 用 nil，读取时补回
+        -- DGS3's selector data defaults shadow to an empty table (no shadow); DGS4 uses nil and fills it back on read
         shadow = { plain = "paint", default = function() return {} end },
         alignment = { onSet = function(self, align) self.dt.itemAlignment = align end, onGet = function(self) return self.dt.itemAlignment end, dirty = false },
         select = { onSet = function(self, i) self.dt.select = i end, onGet = function(self) return self.dt.select end, dirty = false },

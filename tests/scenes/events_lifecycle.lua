@@ -1,4 +1,4 @@
--- 生命周期、几何、滚动、焦点、动画、窗口、翻译表事件：两版同一份场景。
+-- Lifecycle, geometry, scrolling, focus, animation, window, translation table events: the same scene for both versions.
 showCursor(true)
 local WATCH = {
     "onDgsCreate", "onDgsDestroy", "onDgsStart", "onDgsPluginCreate",
@@ -53,7 +53,7 @@ local function report(name)
         end
     end
     note(name, table.concat(parts, "; "))
-    -- 连续相同的事件合并成 名字×次数
+    -- Merge consecutive identical events into name×count
     local runs = {}
     for i = 1, #order do
         local r = runs[#runs]
@@ -64,7 +64,7 @@ local function report(name)
     note(name .. " order", table.concat(text, " "))
 end
 
--- 准备一些元素（这些创建事件不计入）
+-- Prepare some elements (these creation events are not counted)
 local lab = dgsCreateLabel(400, 300, 150, 30, "label", false)
 local pane = dgsCreateScrollPane(600, 20, 200, 120, false)
 for i = 1, 8 do dgsCreateButton(0, (i - 1) * 50, 180, 44, "row " .. i, false, pane) end
@@ -77,7 +77,7 @@ local win = dgsCreateWindow(100, 100, 300, 200, "W", false)
 Sim.step(5)
 reset()
 
--- 1) 创建：普通标签和带内部滚动条的滚动面板
+-- 1) Creation: a plain label and a scroll pane with an internal scrollbar
 local lab2 = dgsCreateLabel(400, 340, 150, 30, "label2", false)
 report("create label")
 reset()
@@ -88,14 +88,14 @@ local rim = dgsCreateRemoteImage()
 report("create plugin")
 reset()
 
--- 2) DGS 资源启动（再触发一次资源开始事件，DGS 自己会发 onDgsStart）
+-- 2) DGS resource start (trigger the resource-start event again; DGS itself fires onDgsStart)
 local dgsRes = getResourceFromName("dgs")
 local dgsRoot = getResourceRootElement(dgsRes)
 triggerEvent("onClientResourceStart", dgsRoot, dgsRes)
 report("dgs resource start")
 reset()
 
--- 3) 位置、大小、文字、属性
+-- 3) Position, size, text, properties
 dgsSetPosition(lab, 200, 150, false) Sim.step(2) report("position")
 reset()
 dgsSetSize(lab, 120, 40, false) Sim.step(2) report("size")
@@ -107,26 +107,26 @@ report("property")
 dgsRemovePropertyListener(lab, "text")
 reset()
 
--- 4) 元素渲染事件：打开 renderEventCall 后每帧触发
+-- 4) Element render event: fires every frame once renderEventCall is on
 reset()
 dgsSetProperty(lab, "renderEventCall", true) Sim.step(2) report("element render")
 dgsSetProperty(lab, "renderEventCall", false) Sim.step(1)
 reset()
 
--- 5) 每帧的 Render / PreRender
+-- 5) Per-frame Render / PreRender
 Sim.step(3) report("three frames")
 reset()
 
--- 6) 元素进入、离开：DGS3 要打开 enableFullEnterLeaveCheck
+-- 6) Element enter, leave: DGS3 needs enableFullEnterLeaveCheck on
 dgsSetProperty(enterEl, "enableFullEnterLeaveCheck", true)
 Sim.step(2) reset()
 Sim.move(150, 470) Sim.step(2) report("element enter")
 reset() Sim.move(50, 50) Sim.step(2) report("element leave")
--- 关掉，避免 DGS3 的全局命中标记让后面的其它元素多报 ElementEnter（DGS3 自己的问题）
+-- Turn it off to avoid DGS3's global hit marker causing other elements to report extra ElementEnter (a DGS3 bug)
 dgsSetProperty(enterEl, "enableFullEnterLeaveCheck", false)
 Sim.step(2) reset()
 
--- 7) 焦点：点击获得、点击别处失去，以及函数调用
+-- 7) Focus: gained by click, lost by clicking elsewhere, and function calls
 local a = dgsCreateButton(50, 50, 100, 40, "A", false)
 local b = dgsCreateButton(170, 50, 100, 40, "B", false)
 Sim.step(2) reset()
@@ -136,7 +136,7 @@ reset() Sim.click(500, 500) Sim.step(2) report("click empty")
 reset() dgsFocus(a) Sim.step(1) report("call focus")
 reset() dgsBlur(a) Sim.step(1) report("call blur")
 reset()
--- 子元素在窗口里：焦点链上的父窗口也会收到 Focus/Blur
+-- For a child element inside a window: the parent window on the focus chain also receives Focus/Blur
 local fwin = dgsCreateWindow(300, 220, 200, 120, "focusWin", false)
 local fbtn = dgsCreateButton(10, 40, 100, 30, "focusBtn", false, fwin)
 Sim.step(2) reset()
@@ -146,7 +146,7 @@ reset() dgsFocus(fbtn) Sim.step(1) report("call focus child")
 reset() dgsBlur(fbtn) Sim.step(1) report("call blur child")
 reset()
 
--- 8) 拖动窗口标题、拉窗口边
+-- 8) Drag the window title, resize the window edge
 Sim.move(150, 110) Sim.step(1) Sim.mouse("left", "down") Sim.step(1)
 Sim.move(160, 120) Sim.step(1) Sim.mouse("left", "up") Sim.step(1)
 report("window drag")
@@ -158,18 +158,18 @@ Sim.move(wx + ww + 29, wy + wh + 19) Sim.step(1) Sim.mouse("left", "up") Sim.ste
 report("window resize")
 reset()
 
--- 9) 滚动：滚动面板（滚轮和直接移动滚动条）、表格
+-- 9) Scrolling: scroll pane (wheel and moving the scrollbar directly), table
 Sim.move(700, 80) Sim.step(2) Sim.wheel(false, 2) Sim.step(3) report("scrollpane wheel")
 local bars = dgsScrollPaneGetScrollBar(pane)
 reset() dgsScrollBarSetScrollPosition(bars[2], 5, true) Sim.step(2) report("scrollbar set")
 reset() Sim.move(750, 270) Sim.step(2) Sim.wheel(false, 2) Sim.step(3) report("gridlist wheel")
 reset()
 
--- 10) 翻译表
+-- 10) Translation table
 dgsSetTranslationTable("event-test", { hello = "world" }) Sim.step(1) report("translation")
 reset()
 
--- 11) 动画：移动、改大小、透明度
+-- 11) Animation: move, resize, alpha
 local animID = dgsMoveTo(anim, 320, 440, false, "Linear", 50)
 Sim.step(6) report("move animation")
 reset()
@@ -180,7 +180,7 @@ local alphaID = dgsAlphaTo(anim, 0.5, "Linear", 50)
 Sim.step(6) report("alpha animation")
 reset()
 
--- 12) 窗口关闭：取消能不能拦住
+-- 12) Window close: whether cancel can stop it
 local win2 = dgsCreateWindow(450, 300, 200, 150, "close", false)
 Sim.step(2) reset()
 local keep = function() cancelEvent() end
@@ -195,7 +195,7 @@ note("window closed", tostring(isElement(win2)))
 report("window close")
 reset()
 
--- 13) 销毁
+-- 13) Destroy
 destroyElement(lab2) Sim.step(1) report("destroy")
 reset()
 note("errors", Sim.errors or 0, "animation ids", animID, sizeID, alphaID)

@@ -1,4 +1,4 @@
--- 销毁元素要触发 onDgsDestroy，一个元素一次；子元素、整个资源停掉时也一样。
+-- Destroying an element must fire onDgsDestroy once per element; same for child elements and when the whole resource stops.
 local seen, order = {}, {}
 addEventHandler("onDgsDestroy", root, function()
     seen[source] = (seen[source] or 0) + 1
@@ -19,7 +19,7 @@ note("顶层", tostring(seen[alone]))
 destroyElement(win)
 note("父子", tostring(seen[win]), tostring(seen[pane]), tostring(seen[inner]))
 Sim.step(3)
--- 提示框指着的元素没了，提示框要收起来
+-- The element a tooltip points at is gone; the tooltip must be hidden
 local tip = dgsCreateToolTip and dgsCreateToolTip()
 local button = dgsCreateButton(100, 100, 120, 40, "tip", false)
 if tip then
@@ -30,7 +30,7 @@ if tip then
     Sim.step(60)
     shot("gone")
 end
--- 标签页里 DGS 4 自己加的零件（长条、标签头）不发创建和销毁事件
+-- Internals DGS 4 adds itself inside tabs (bars, tab headers) do not fire create/destroy events
 local kinds = {}
 local function count() local t = dgsGetType(source) kinds[t] = (kinds[t] or 0) + 1 end
 addEventHandler("onDgsCreate", root, count)

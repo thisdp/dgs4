@@ -25,7 +25,7 @@ local dxCreateRenderTarget = dxCreateRenderTarget
 local dxSetRenderTarget = dxSetRenderTarget
 local isElement = isElement
 
--- @dgsLazy 首次调用 dgsGradient 才加载
+-- @dgsLazy loads only on the first call of dgsGradient
 class "dgsGradient" { extends = {dgsElement2D},
 --[[
 ================================================================================
@@ -383,6 +383,6 @@ Render
 }
 
 
--- 类型标记：声明本组件为插件（位于 plugin/ 目录），区别于 core/ 的核心元素。
--- 运行时用 dgsIsPluginType(name) 或 instance:isPlugin() 查询。
+-- Type marker: declares this component as a plugin (in the plugin/ directory), as opposed to core elements in core/.
+-- Query at runtime with dgsIsPluginType(name) or instance:isPlugin().
 dgsRegisterType("dgs-gradient", { plugin = true })

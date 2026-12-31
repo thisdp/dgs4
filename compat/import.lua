@@ -1,10 +1,10 @@
 --[[
 ================================================================================
-兼容 DGS 3：把导出函数引入到别的资源
+DGS 3 compatibility: import exported functions into another resource
 ================================================================================
 
-用法：loadstring(exports.dgs:dgsImportFunction())()
-之后就能直接写 dgsCreateButton(…)。DGS 重启时会自动重新接上。
+Usage: loadstring(exports.dgs:dgsImportFunction())()
+After that you can call dgsCreateButton(...) directly. DGS reconnects automatically when it restarts.
 ]]
 
 local dgsName = getResourceName(resource)
@@ -19,7 +19,7 @@ if not dgsImportHead then
 		outputDebugString("[DGS] DGS has stopped. " .. getResourceName(getThisResource()) .. " will reconnect when it starts again", 2)
 		dgsImportHead, dgsRoot = nil, nil
 		local function onDgsStart(name)
-			if name ~= "%s" then return end		-- 可能还装着另一套 DGS
+			if name ~= "%s" then return end		-- another DGS may be installed as well
 			removeEventHandler("onDgsStart", root, onDgsStart)
 			local code = exports[name]:dgsImportFunction()
 			if code then loadstring(code)() end
@@ -31,7 +31,7 @@ if not dgsImportHead then
 		if type(name) ~= "string" then name = tostring(name) end
 		local function forward(...)
 			if not dgsImportHead then return nil end
-			if dgsImportHead.tracing then	-- 调试时告诉 DGS 是哪一行调用的
+			if dgsImportHead.tracing then	-- tells DGS which line called it
 				local caller = debug.getinfo(2, "Sl")
 				triggerEvent("DGSI_onTrace", dgsRoot, caller.short_src .. ":" .. caller.currentline)
 			end
@@ -55,7 +55,7 @@ function dgsImportFunction()
     return tracing and code .. '\ntriggerEvent("DGSI_onDebugTracer", dgsRoot, true)' or code
 end
 
--- 记下以后每个元素是哪一行代码创建的，调试层里会写出来
+-- Record which line of code created each element from now on; the debug layer writes it out
 gTracedLine = nil
 addEventHandler("DGSI_onTrace", resourceRoot, function(line) gTracedLine = line end, false)
 function dgsSetDebugTracerEnabled(enabled)
@@ -67,13 +67,13 @@ addEventHandler("onClientResourceStart", resourceRoot, function()
     triggerEvent("onDgsStart", resourceRoot, dgsName)
 end)
 
--- DGS 3 的 classlib / G2D hooker 从资源根元素上的数据找 DGS，这里照旧写一份
+-- DGS 3's classlib / G2D hooker find DGS from data on the resource root; write the same entry here
 setElementData(root, "__DGSRes", resource, false)
 addEventHandler("onClientResourceStop", resourceRoot, function()
     if getElementData(root, "__DGSRes", false) == resource then setElementData(root, "__DGSRes", false, false) end
 end)
 
--- 用 DGS 的组件代替原生 gui 函数，以及面向对象的写法：代码在 compat/import/ 里
+-- Replace native gui functions with DGS components, and object-oriented syntax: the code is in compat/import/
 local function readFile(path)
     local file = fileOpen(path, true)
     if not file then

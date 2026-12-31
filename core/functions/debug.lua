@@ -1,27 +1,27 @@
 --[[
 ================================================================================
-调试层：/debugdgs [0|1|2|3]，样式沿用 DGS 3
+Debug layer: /debugdgs [0|1|2|3], style follows DGS 3
 ================================================================================
 
-  1  左边：版本、内存、每帧用时、鼠标和焦点、各类型和各资源有多少元素
-  2  再加上面中间：鼠标下元素的位置、大小、上级，并把它框出来
-     左键点一下就一直看这个元素，点空白处取消
-  3  停用的元素也能选中；写出以后创建的元素是哪个文件哪一行创建的
+  1  left: version, memory, per-frame time, mouse and focus, element counts per type and per resource
+  2  plus top center: the element under the mouse's position, size, parent, and a box around it
+     left-click once to keep inspecting this element; click empty space to cancel
+  3  disabled elements can be selected too; it writes which file and line created each element from then on
 
-和 DGS 3 不同的地方：文字每 0.1 秒才重新拼一次，用时是这段时间的平均值。
-同时装着旧的 dgs 时，/debugdgs 两边都会响应，这里的左边一栏往右让开；/debugdgs4 只管这一套。
-第一次用到时才加载这个文件。
+Differences from DGS 3: text is reassembled only every 0.1 seconds, and the time shown is the average over that interval.
+When the old dgs is also installed, /debugdgs responds in both, and this left panel shifts right; /debugdgs4 controls only this set.
+This file loads on first use.
 ]]
 
-local REFRESH = 100         -- 多少毫秒重新拼一次文字
+local REFRESH = 100         -- How many milliseconds between reassembling text
 local LINE = 15
 local GREEN, YELLOW, RED = "#00FF00", "#FFFF00", "#FF0000"
 local screenW, screenH = guiGetScreenSize()
 
 local mode, pinned = nil, nil
-local blocks = {}           -- {文字, 没有颜色代码的文字, x, y}
+local blocks = {}           -- { text, text without color codes, x, y }
 local nextRefresh = 0
-local frames, updateMs, drawMs, painted, since = 0, 0, 0, 0, 0      -- 上次刷新以来的累计
+local frames, updateMs, drawMs, painted, since = 0, 0, 0, 0, 0      -- Accumulated since the last refresh
 
 local function write(x, y, lines)
     local text = table.concat(lines, "\n")
@@ -32,7 +32,7 @@ local function typeName(element) return dgsGetPluginType(element.dt.element) or 
 local function short(value) return ("%.2f"):format(value or 0):gsub("%.?0+$", "") end
 local function show(element) return element and element.dt.valid and ("%s (#%s)"):format(typeName(element), element.dt.uid) or "None" end
 
--- 名字 -> {一共多少, 正在显示多少}，按数量从多到少
+-- name -> { total, currently shown }, sorted by count descending
 local function tally()
     local total, visible, types, resources = 0, 0, {}, {}
     local function add(list, key, shown)
@@ -146,7 +146,7 @@ local function outline(element, now)
     dxDrawRectangle(x2, y, size, y2 - y, color, true)
 end
 
--- 主程序每帧画完以后调用：更新、绘制各用了多少毫秒
+-- Called by main.lua after each frame is drawn: how many milliseconds update and draw took
 local function afterRender(updateTime, drawTime)
     local now = getTickCount()
     frames, updateMs, drawMs, painted = frames + 1, updateMs + updateTime, drawMs + drawTime, painted + gRenderStats.elementsPainted
@@ -171,7 +171,7 @@ local function onClick(button, state)
     pinned = find()
 end
 
--- 不传就切换。返回现在的模式，关着时是 nil
+-- Toggle if omitted. Returns the current mode, nil when off
 function dgsSetDebugMode(new)
     if new == nil then new = mode and "0" or "1" end
     if new ~= "2" and new ~= "3" then new = new ~= "0" and "1" or nil end

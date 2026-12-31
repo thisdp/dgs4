@@ -9,7 +9,7 @@ from PIL import Image, ImageDraw, ImageFont
 directory = os.path.abspath(sys.argv[1])
 here = os.path.dirname(os.path.abspath(__file__))
 root = os.path.dirname(os.path.dirname(here))
-mounts = dict(m.split("=", 1) for m in os.environ.get("SIM_MOUNTS", "").split(";") if m)		# 容器里的路径 → 本机路径
+mounts = dict(m.split("=", 1) for m in os.environ.get("SIM_MOUNTS", "").split(";") if m)		# container path → host path
 
 
 def local(path):
@@ -45,7 +45,7 @@ for ident, a in assets.items():
     if a["format"] == "blank" or not os.path.exists(path):
         image = Image.new("RGBA", size)
     elif a["format"] == "svg":
-        # 有 $SVG2RAW（用 MTA 客户端的 lunasvg 编出来的）就用它，和游戏里画得一样；没有才用 ImageMagick，它不支持描边和渐变
+        # use $SVG2RAW (built with the MTA client's lunasvg) when present so it draws like the game; only fall back to ImageMagick, which does not support strokes or gradients
         image = None
         if os.environ.get("SVG2RAW"):
             raw = path + ".raw"
@@ -80,7 +80,7 @@ for ident, a in shaders.items():
     open(f"{directory}/fx{ident}.fx", "w", encoding="utf-8").write(source)
     out.append(f"fx {ident} fx{ident}.fx")
 
-# 文字 ---------------------------------------------------------------------
+# text ---------------------------------------------------------------------
 fonts, texts, next_id = {}, {}, 1000000
 fallback = [local(settings["fonts"] + f) for f in settings["fallbacks"]]
 cmaps = {}
@@ -179,7 +179,7 @@ frame_ops, pending = [], None
 
 
 def play(batch):
-    for post in (False, True):		# postGUI 的画在最上面
+    for post in (False, True):		# postGUI drawings go on top
         for o in batch:
             if o["target"] == 0 and bool(o.get("post")) != post or o["target"] != 0 and post:
                 continue
@@ -193,7 +193,7 @@ def one(o):
         created.add(o["id"])
         out.append(f'rt {o["id"]} {o["w"]} {o["h"]}')
         state["target"] = None
-    elif kind == "copy" and o["id"] in created:       # 没用到的截屏贴图在 export.lua 里去掉了
+    elif kind == "copy" and o["id"] in created:       # unused screenshot textures are dropped in export.lua
         out.append(f'copy {o["id"]}')
     elif kind == "clear":
         use(o)
@@ -245,7 +245,7 @@ def one(o):
                 out.append(f"tex {next_id} {name}")
                 texts[key] = (next_id, image.size, natural)
             t, (iw, ih), natural = texts[key]
-            sx = r["w"] / natural if r["w"] > 0 else 1		# 宽度以模拟器量的为准
+            sx = r["w"] / natural if r["w"] > 0 else 1		# width uses what the simulator measured
             x, y, w, h, u, v, uw, vh = r["x"], r["y"], iw * sx, ih, 0, 0, 1, 1
             if o.get("clip"):
                 l, tp, rt, bt = o["clip"]

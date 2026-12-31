@@ -1,4 +1,4 @@
--- 线条和点击区域：折线、比例坐标、改颜色粗细；圆形和自己写的形状，给别的元素当形状
+-- Lines and hit areas: polylines, relative coordinates, changing color and thickness; circles and custom shapes, used as shapes for other elements
 showCursor(true)
 local line = dgsCreateLine(100, 100, 300, 200, false, nil, 2, tocolor(255, 200, 0))
 note("add", dgsLineAddItem(line, 0, 0, 0.5, 1, nil, nil, true), dgsLineAddItem(line, nil, nil, 1, 0, 6, tocolor(255, 0, 0), true), dgsLineAddItem(line, 10, 10, 200, 30))

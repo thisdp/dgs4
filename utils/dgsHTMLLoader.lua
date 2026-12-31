@@ -1,14 +1,14 @@
 --[[
 ================================================================================
-dgsHTMLLoader — HTML 字符串 → DGS 富文本 Table 转换器
+dgsHTMLLoader — HTML string → DGS rich text table converter
 
-独立的 HTML 解析工具。将 HTML 标记字符串转换为 setText() 收的分段 table。
+Standalone HTML parsing tool. Converts an HTML markup string into the segment table accepted by setText().
 
-用法:
+Usage:
   local segments = dgsHTMLLoader.parse("<b>Bold</b> <font color='#FF0000'>Red</font>")
   label:setText(segments)
 
-  -- 或者直接:
+  -- or directly:
   label:setText(dgsHTMLLoader.parse(htmlString))
 ================================================================================
 ]]
@@ -25,7 +25,7 @@ local function parseAttrs(attrStr)
     return attrs
 end
 
--- 颜色解析统一走 utils/color.lua
+-- color parsing goes through utils/color.lua
 local function parseColor(colorStr)
     if not colorStr then return nil end
     local c = dgsCSSParseColor(colorStr)

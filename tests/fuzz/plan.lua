@@ -8,7 +8,7 @@ local textTypes = { Label=true, Button=true, Window=true, Edit=true, Memo=true,
 local texts = {"alpha", "two words", "", "中文换行", "العربية", "#FF8000color", "line\ntwo"}
 local function pick(r, t) return t[r(1, #t)] end
 
-function P.generate(seed)
+function P.generate(seed, coverage)
     local state = seed % 2147483646 + 1
     local function r(lo, hi)
         state = (state * 48271) % 2147483647
@@ -25,6 +25,13 @@ function P.generate(seed)
         if r(1,4) == 1 then add("click", x, y, button) end      -- 连点两下
     end
     local hidden, disabled = {}, {}
+    local function enclosed(id, wanted)
+        repeat
+            id = parents[id]
+            if kind[id] == wanted then return true end
+        until not id or id == 0
+        return false
+    end
     local function off(id)
         while id and id ~= 0 do
             if hidden[id] or disabled[id] then return true end
@@ -99,7 +106,11 @@ function P.generate(seed)
             local x,y
             if t == "ScrollPane" or t == "GridList" or t == "Memo" then rel = false end     -- 按比例搬动时，dgs3 的内部滚动条留在原地
             if which == 1 then x,y = pos(rel) else x,y = size(rel) end
-            if r(1, 12) == 1 then x = pick(r, rel and {0,-0.125,2} or {0,-12,1800}) end
+            if r(1, 12) == 1 then
+                x = pick(r, rel and {0,-0.125,2} or {0,-12,1800})
+                -- DGS3 会把负尺寸的窗口/图片/进度条反画。仍测负坐标和零尺寸。
+                if which == 2 and (t == "Window" or t == "Image" or t == "ProgressBar") then x = math.max(0,x) end
+            end
             byRatio[id] = byRatio[id] or rel
             add("call", id, which == 1 and "dgsSetPosition" or "dgsSetSize", x, y, rel)
         elseif which == 3 and textTypes[t] and t ~= "SwitchButton" then     -- 开关的文字是 textOn/textOff
@@ -154,7 +165,12 @@ function P.generate(seed)
             -- 不用 dgsSetCurrentLayerIndex：dgs3 把滚动面板的内部滚动条也排进根层级，同一个序号在两版里不是同一个位置
             -- 有内部滚动条的控件不提：dgs3 提到最前时把自己的滚动条落在后面
             local action = pick(r,{"dgsBringToFront","dgsMoveToBack"})
-            if t ~= "ScrollPane" and t ~= "GridList" and t ~= "Memo" and t ~= "ComboBox" then add("call", id, action) end
+            if t ~= "ScrollPane" and t ~= "GridList" and t ~= "Memo" and t ~= "ComboBox" then
+                if action == "dgsBringToFront" and enclosed(id, "ScrollPane") then
+                    -- DGS3 忽略外层面板的 changeOrder=false。只提当前元素，保留初始面板层级。
+                    add("call", id, action, nil, true)
+                else add("call", id, action) end
+            end
         elseif which == 18 then
             add("call", id, "dgsSetProperty", "postGUI", r(0,1)==0)
         elseif which == 19 and t == "Edit" then
@@ -167,6 +183,28 @@ function P.generate(seed)
         else
             add("frame", r(2,4))        -- 至少两帧：鼠标下换了谁，两版会差一帧知道
         end
+    end
+    -- Optional component fixture: the base seed keeps an unchanged PRNG stream and plan.
+    -- Build visible geometry after the generic steps; selection is exercised by API and click.
+    if coverage == "tabs-menu" then
+        local panel, first, second, menu, leftLabel, rightLabel = n+1, n+2, n+3, n+4, n+5, n+6
+        local x,y = r(15,65),r(18,70)
+        add("create",panel,"TabPanel",0,x,y,250,155,false)
+        add("call",panel,"dgsSetLayer","top")
+        add("create",first,"Tab",panel,0,0,0,0,false,"First")
+        add("create",second,"Tab",panel,0,0,0,0,false,"第二页")
+        add("create",leftLabel,"Label",first,8,8,140,24,false,"First contents")
+        add("create",rightLabel,"Label",second,8,8,140,24,false,"第二页内容")
+        add("call",panel,"dgsSetSelectedTab",2)
+        click(x+12,y+8,"left")
+        add("create",menu,"Menu",0,360,90,150,140,false)
+        add("call",menu,"dgsMenuAddItem",textFor("Edit"),"one")
+        add("call",menu,"dgsMenuAddSeparator")
+        add("call",menu,"dgsMenuAddItem","Next","two")
+        add("call",menu,"dgsMenuShow",360,90)
+        click(371,98,"left")
+        if r(1,2)==1 then add("call",menu,"dgsMenuHide") end
+        add("frame",3)
     end
     return plan
 end
@@ -187,6 +225,7 @@ function P.expression(op)
     local e = "E["..tostring(id).."]"
     if action == "create" then
         local t, p = op[3], op[4]
+        if t == "Tab" then return "dgsCreateTab("..Q(op[10])..", E["..p.."])" end
         local a = {}
         for i=5,8 do a[#a+1] = Q(op[i]) end
         if t == "Image" then a[#a+1] = "nil"

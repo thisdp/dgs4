@@ -1,5 +1,5 @@
--- 动图：test1 每帧整张，keep/clear/restore 是三种擦除方式，inter 是隔行的
-local names = {} for _, name in ipairs({ "test1", "test2", "keep", "clear", "restore", "solid", "inter", "tri" }) do if fileExists("gif/" .. name .. ".gif") then names[#names + 1] = name end end        -- 前两个在 old_dgs/dgs 里，拷到 gif/ 就会一起跑
+-- Animated images: test1 draws a full frame every frame; keep/clear/restore are the three disposal methods; inter is interlaced
+local names = {} for _, name in ipairs({ "test1", "test2", "keep", "clear", "restore", "solid", "inter", "tri" }) do if fileExists("gif/" .. name .. ".gif") then names[#names + 1] = name end end        -- The first two are in old_dgs/dgs; copying them into gif/ makes them run too
 local gifs = {}
 for i, name in ipairs(names) do
     local gif = dgsCreateGIF("gif/" .. name .. ".gif") gifs[name] = gif

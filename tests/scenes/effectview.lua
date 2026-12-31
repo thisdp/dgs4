@@ -1,4 +1,4 @@
--- 特效面板：里面的东西先画到一张画布上，再整体加着色器
+-- Effect panel: contents are drawn onto a canvas first, then a shader is applied to the whole
 showCursor(true)
 local back = dgsCreateImage(40, 40, 400, 300, nil, false, nil, tocolor(120, 60, 40))
 local view = dgsCreateEffectView(60, 60, 340, 240, false)
@@ -20,7 +20,7 @@ dgsSetAlpha(view, 0.5) Sim.step(4) shot("faded")
 dgsEffectViewSetEffectShader(view) dgsSetAlpha(view, 1) dgsSetPosition(view, 120, 90, false) Sim.step(4) shot("moved") at(160, 130)
 note("bad", pcall(dgsEffectViewSetEffectShader, view, view) and "ok" or "error")
 if version ~= "dgs4" then return end
-dgsSetAlpha(view, 0.5) Sim.step(3) shot("group") dgsSetAlpha(view, 1)       -- 没有着色器时整体变淡，重叠的地方不会透出来
+dgsSetAlpha(view, 0.5) Sim.step(3) shot("group") dgsSetAlpha(view, 1)       -- Without a shader, everything fades as a whole; overlapping parts do not show through
 Sim.step(5) local painted = Sim.lastCount Sim.step(1) note("static", Sim.lastCount == painted)
 dgsSetSize(view, 250, 200, false) dgsSetText(first, "Changed") Sim.step(3) shot("resized")
 local pane = dgsCreateScalePane(500, 60, 400, 300, false, nil, 800, 600) dgsSetProperty(pane, "bgColor", tocolor(20, 60, 40)) dgsSetProperty(pane, "scale", { 0.5, 0.5 })

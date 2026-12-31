@@ -1,4 +1,4 @@
--- 调试层：三种模式；停用的元素；创建位置；固定住看一个元素
+-- Debug layer: three modes; disabled elements; creation locations; pin one element to inspect
 showCursor(true) if version ~= "dgs4" then setElementData(getResourceRootElement(getResourceFromName("dgs")), "DGS-enableDebug", 1) end
 local w = dgsCreateWindow(500, 300, 500, 300, "Window", false) local b = dgsCreateButton(20, 20, 160, 40, "Button", false, w) local off = dgsCreateButton(20, 80, 160, 40, "Disabled", false, w) dgsSetEnabled(off, false)
 dgsCreateEdit(20, 140, 200, 30, "text", false, w)

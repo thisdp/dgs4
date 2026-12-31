@@ -1,4 +1,4 @@
--- 键盘事件 onDgsKey：焦点、点击、鼠标键、输入框打字、cancelEvent。
+-- Keyboard events onDgsKey: focus, click, mouse buttons, typing in input fields, cancelEvent.
 showCursor(true)
 local WATCH = { "onDgsKey", "onDgsEditAccepted" }
 local SHORT = { onDgsKey = "Key", onDgsEditAccepted = "Accepted" }
@@ -59,22 +59,22 @@ local inner = dgsCreateButton(10, 40, 100, 30, "inner", false, win)
 Sim.step(3)
 reset()
 
--- 1) 没有焦点：不发事件
+-- 1) No focus: no event
 Sim.press("a") report("no focus")
--- 2) 点击按钮获得焦点；鼠标键也会发 onDgsKey
+-- 2) Click a button to gain focus; mouse buttons also fire onDgsKey
 reset() Sim.click(150, 120) report("click button")
 reset() Sim.press("a") report("letter with button focused")
 reset() Sim.press("arrow_l") report("arrow with button focused")
--- 3) 窗口里的子按钮：焦点在子按钮，事件源也是子按钮
+-- 3) Child button inside a window: focus is on the child, and the event source is the child too
 reset() Sim.click(460, 155) report("click inner button")
 reset() Sim.press("b") report("letter with inner focused")
--- 4) 用 dgsFocus 设焦点
+-- 4) Set focus with dgsFocus
 reset() dgsFocus(btn) Sim.step(1)
 reset() Sim.press("c") report("letter after dgsFocus")
--- 5) 输入框打字
+-- 5) Type in an input field
 reset() Sim.click(150, 215) report("click edit")
 reset() Sim.type("hi") report("type in edit")
--- 6) 在 onDgsKey 里 cancelEvent 不改变输入框已处理的按键
+-- 6) cancelEvent in onDgsKey does not change keys already handled by the input field
 dgsSetText(edit, "")
 local cancelKey = function() cancelEvent() end
 addEventHandler("onDgsKey", root, cancelKey)
@@ -82,11 +82,11 @@ reset() Sim.press("x")
 note("edit text after cancelled key", ("%q"):format(dgsGetText(edit)))
 report("cancelled key")
 removeEventHandler("onDgsKey", root, cancelKey)
--- 7) 点空白处失去焦点后按键不再发
+-- 7) After clicking blank space to lose focus, keys are no longer sent
 reset() Sim.click(700, 500) report("click empty")
 reset() Sim.press("z") report("letter after blur")
 Sim.step(20) reset() Sim.click(150, 120) reset()
--- 8) 在输入框里发送 enter、tab 等键
+-- 8) Send enter, tab and other keys inside an input field
 dgsSetText(edit, "")
 Sim.click(150, 215)
 reset() Sim.press("enter") report("enter in edit")

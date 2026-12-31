@@ -1,0 +1,26 @@
+-- sim-viewport: 640 360
+-- Separate two candidates in seed 5107 rather than assuming they share a cause.
+showCursor(true)
+local pane = dgsCreateScrollPane(437, 72, 60, 32, false)
+dgsSetProperty(pane, "changeOrder", false)
+dgsSetAlpha(pane, 0)
+Sim.step(2)
+dgsSetAlpha(pane, 0.1)
+Sim.step(2)
+dgsSetAlpha(pane, 0.25)
+shot("only-empty-pane")
+dgsSetVisible(pane, false)
+local selector = dgsCreateSelector(339, 105, 179, 139, false)
+dgsSelectorAddItem(selector, "العربية")
+dgsSelectorAddItem(selector, "line\ntwo")
+dgsSelectorAddItem(selector, "#FF8000color")
+addEventHandler("onDgsSelectorSelect", selector, function(new, old)
+    note("selector event", new, old)
+end, false)
+for _,p in ipairs({{345,174},{462,135}}) do
+    Sim.move(p[1], p[2])
+    Sim.step(2, 150)
+    Sim.click(p[1], p[2])
+    note("selected", p[1], p[2], dgsSelectorGetSelectedItem(selector))
+end
+shot("selector")

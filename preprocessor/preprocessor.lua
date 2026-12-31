@@ -59,11 +59,11 @@ function macroReplace(codeString, macroTable)
     end
 
     --[[
-    单遍扫描展开函数宏。
+    Expand function macros in a single pass.
 
-    关键：遇到非宏函数（如 math.floor(...)）时只跳过函数名，继续扫描括号内部，
-    否则 getA(...) 嵌在 math.floor(getA(x) * t) 里永远不会被展开。
-    旧实现每个宏各 gsub 一次全文，62KB 约 90ms；这里一遍扫描约 10ms。
+    Key point: on a non-macro function (e.g. math.floor(...)) skip only the function name and keep scanning inside the parentheses,
+    otherwise getA(...) nested in math.floor(getA(x) * t) would never be expanded.
+    The old implementation ran gsub over the whole file once per macro, about 90ms for 62KB; this single pass is about 10ms.
     ]]
     local function expandPass(str)
         local out = {}
@@ -77,7 +77,7 @@ function macroReplace(codeString, macroTable)
 
             out[#out + 1] = str:sub(i, nameStart - 1)
 
-            -- find 的第二个返回值是整段匹配的结尾，正好是 `(` 的位置
+            -- find's second return value is the end of the whole match, exactly the position of '('
             local openPos = nameEnd
             local parens = str:sub(openPos):match("^%b()")
 
@@ -89,8 +89,8 @@ function macroReplace(codeString, macroTable)
                 if data then
                     local params = splitParams(parens:sub(2, -2))
                     if #params ~= #data[1] then
-                        -- 注释/字符串里可能出现形如 getA(a,b) 的文本；参数个数不匹配时
-                        -- 保持原样，避免把文档注释当成代码展开。
+                        -- Comments/strings may contain text like getA(a,b); when the argument count does not match
+                        -- leave it as is so doc comments are not expanded as code.
                         out[#out + 1] = str:sub(nameStart, openPos + #parens - 1)
                         i = openPos + #parens
                     else
@@ -101,7 +101,7 @@ function macroReplace(codeString, macroTable)
                         expr = expr:gsub(data[1][k], safe)
                     end
 
-                    -- 行号必须和源码 1:1：宏调用/展开结果都不允许跨行
+                    -- Line numbers must stay 1:1 with the source: neither macro calls nor expansions may cross lines
                     if parens:find("\n", 1, true) or expr:find("\n", 1, true) then
                         error("[DGS]Macro '" .. name .. "' must stay on one line")
                     end
@@ -109,7 +109,7 @@ function macroReplace(codeString, macroTable)
                         i = openPos + #parens
                     end
                 else
-                    -- 非宏：输出到 '('，再从括号内部继续扫描
+                    -- Non-macro: output up to '(' and continue scanning inside the parentheses
                     out[#out + 1] = str:sub(nameStart, openPos)
                     i = openPos + 1
                 end

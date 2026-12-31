@@ -1,9 +1,9 @@
 --[[
 ================================================================================
-DGS4 阿拉伯文：哪些是字母、哪些是附加符号、每个字母能和前后哪边连起来
+DGS4 Arabic: which code points are letters, which are diacritics, and which side each letter can join on
 ================================================================================
 
-排方向和选字形在 dgsBidi.lua，折行和画在 textLayout.lua。
+Bidi ordering and glyph selection are in dgsBidi.lua; line breaking and drawing are in textLayout.lua.
 ]]
 
 local strchar = string.char
@@ -35,9 +35,9 @@ local function inRanges(cp, ranges)
     return false
 end
 
--- 阿拉伯字母（含 Supplement / Extended-A / 表现形）
+-- Arabic letters (including Supplement / Extended-A / presentation forms)
 local ARABIC_LETTER_RANGES = {
-    0x0621, 0x063F,   -- 主区字母
+    0x0621, 0x063F,   -- Base block letters
     0x0641, 0x064A,
     0x066E, 0x066F,
     0x0671, 0x06D3,
@@ -50,7 +50,7 @@ local ARABIC_LETTER_RANGES = {
     0xFE70, 0xFEFF,   -- Presentation Forms-B
 }
 
--- 阿拉伯附加符号（harakat 等）：对连接是"透明"的
+-- Arabic diacritics (harakat etc.): "transparent" for joining
 local ARABIC_MARK_RANGES = {
     0x0610, 0x061A,
     0x064B, 0x065F,
@@ -63,9 +63,9 @@ local ARABIC_MARK_RANGES = {
     0x08E3, 0x08FF,
 }
 
--- 只从右侧（前一个字母）连接的字母
+-- Letters that join only from the right (the previous letter)
 --   0622-0625 آأؤإ · 0627 ا · 0629 ة · 062F-0632 دذرز
---   0648 و · 0649 ى · 0671-0673 ٱٲٳ · 0688-0699 扩展区右连字母
+--   0648 و · 0649 ى · 0671-0673 ٱٲٳ · 0688-0699 right-joining letters from the Extended block
 local JOIN_RIGHT_ONLY = {
     0x0622, 0x0625, 0x0627, 0x0627, 0x0629, 0x0629,
     0x062F, 0x0632, 0x0648, 0x0648, 0x0649, 0x0649,
@@ -75,7 +75,7 @@ local JOIN_RIGHT_ONLY = {
     0x0759, 0x075B, 0x076B, 0x076C, 0x0771, 0x0771, 0x0773, 0x0774, 0x0778, 0x0779,
 }
 
--- 不连接的字母
+-- Non-joining letters
 local JOIN_NONE = {
     [0x0621] = true,   -- ء hamza
     [0x0674] = true,   -- ٴ
@@ -94,16 +94,16 @@ function dgsIsArabicMark(cp)
 end
 
 --[[
-返回 "D" | "R" | "U" | "C" | "T" | nil
-  D 双向连接（ب ت ن …）
-  R 只连前一个字母（ا د ر و …）
-  U 不连接（ء）
-  C 连接符（ـ tatweel / ZWJ）
-  T 透明（音符、harakat、格式符）—— 判定连接时跳过
+Returns "D" | "R" | "U" | "C" | "T" | nil
+  D dual-joining (ب ت ن …)
+  R joins only the previous letter (ا د ر و …)
+  U non-joining (ء)
+  C connector (ـ tatweel / ZWJ)
+  T transparent (diacritics, harakat, format characters) — skipped when deciding joining
 ]]
 function dgsArabicJoiningType(cp)
-    if cp == 0x0640 or cp == ZWJ_CP then return "C" end          -- tatweel、零宽连接符
-    if cp == ZWNJ_CP then return "U" end        -- 零宽不连字：波斯文靠它断开前后的字母
+    if cp == 0x0640 or cp == ZWJ_CP then return "C" end          -- tatweel, zero-width joiner
+    if cp == ZWNJ_CP then return "U" end        -- zero-width non-joiner: Persian uses it to break joining with neighbors
     if dgsIsArabicMark(cp) then return "T" end
     if JOIN_NONE[cp] then return "U" end
     if inRanges(cp, JOIN_RIGHT_ONLY) then return "R" end
@@ -111,7 +111,7 @@ function dgsArabicJoiningType(cp)
     return nil
 end
 
--- 每个字母连写以后的字形：{ 单独, 只连前, 只连后, 前后都连 }
+-- Shaped form of each letter after joining: { isolated, joins previous only, joins next only, joins both }
 dgsArabicForms = {
     [0x0621] = {0xFE80},
     [0x0622] = {0xFE81, 0xFE82},
@@ -149,7 +149,7 @@ dgsArabicForms = {
     [0x0648] = {0xFEED, 0xFEEE},
     [0x0649] = {0xFEEF, 0xFEF0},
     [0x064A] = {0xFEF1, 0xFEF2, 0xFEF3, 0xFEF4},
-    -- 波斯文、乌尔都文、维吾尔文等用的字母
+    -- Letters used by Persian, Urdu, Uyghur, etc.
     [0x0671] = {0xFB50, 0xFB51},
     [0x0679] = {0xFB66, 0xFB67, 0xFB68, 0xFB69},
     [0x067A] = {0xFB5E, 0xFB5F, 0xFB60, 0xFB61},
@@ -191,7 +191,7 @@ dgsArabicForms = {
     [0x06D3] = {0xFBB0, 0xFBB1},
 }
 
--- 字母 Lam（U+0644）后面跟着各种 Alef 时合成一个字形：{ 单独, 连前 }
+-- Lam (U+0644) followed by any Alef forms one glyph: { isolated, joins previous }
 dgsArabicLamAlef = {
     [0x0622] = {0xFEF5, 0xFEF6},
     [0x0623] = {0xFEF7, 0xFEF8},

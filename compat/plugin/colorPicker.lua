@@ -378,7 +378,7 @@ updateColorOnSelectorChange_EditLabel = function()
 	if not isElement(cp) then return dgsUnbindFromColorPicker(source) end
 	local colorType = dgsElementData[source].colorType
 	local colorAttribute = dgsElementData[source].colorAttribute
-	local colorValue = dgsGetProperty(source,changeProperty or "text")
+	local colorValue = dgsGetProperty(source,"text")
 	local value = tonumber(colorValue)
 	if value then
 		if colorAttribute == "A" then
@@ -504,8 +504,8 @@ function dgsBindToColorPicker(cs,colorPicker,colorType,colorAttribute,staticMode
 		end
 		
 		if dgsElementData[cs].maskTexture then
-			dxSetShaderValue(shader,"maskTexture",maskTexture)
-			dxSetShaderValue(shader,"useMaskTexture",true)
+			dxSetShaderValue(dgsElementData[cs].shader,"maskTexture",dgsElementData[cs].maskTexture)
+			dxSetShaderValue(dgsElementData[cs].shader,"useMaskTexture",true)
 		end
 		dgsAddEventHandler("onDgsColorPickerComponentSelectorChange",cs,"updateColorOnSelectorChange_ComponentSelector",false)
 		source = cs
@@ -674,6 +674,14 @@ function XYToHSL(X,Y)
 	local H,S = X*360,Y*100
 	return H-H%1,100-(S-S%1)
 end
+-- The angle from the center of a picker to a point on the screen, and the distance as a part of its size
+local function dgsFindRotationByCenter(element,x,y,offset)
+	local posX,posY = dgsGetPosition(element,false,true)
+	local width,height = dgsGetSize(element,false)
+	posX,posY = posX+width/2,posY+height/2
+	return findRotation(posX,posY,x,y,offset),(x-posX)/width,(y-posY)/height
+end
+
 ---------------------HSVRing Color Picker
 function HSVRingChange()
 	local cx,cy = dgsGetCursorPosition()

@@ -1,6 +1,6 @@
--- 旧版面向对象写法：dgsImportOOPClass() 返回 compat/import/classlib.lua 的源码，
--- loadstring 执行后得到 dgsOOP，元素可以当作实例用方法和属性读写。
--- 只测 DGS4（旧版 DGS3 自带自己的 classlib.lua，不需要这套导入）。
+-- Old object-oriented syntax: dgsImportOOPClass() returns the source of compat/import/classlib.lua,
+-- after loadstring executes it you get dgsOOP; elements can be used as instances to read/write methods and properties.
+-- Only tests DGS4 (old DGS3 ships its own classlib.lua and does not need this import).
 if version ~= "dgs4" then return end
 local dgs = Sim.resources.dgs.env
 local bad = 0
@@ -30,7 +30,7 @@ if not ok then note("import oop", bad .. " 项没过", tostring(runErr)) return 
 eq("dgsOOP exists", type(dgsOOP), "table")
 eq("root export saved", getElementData(root, "__DGSRes") == Sim.resources.dgs.handle, true)
 
--- DGS3 的全局构造函数现在返回 OOP 实例
+-- DGS3's global constructors now return OOP instances
 local win = dgsWindow(100, 100, 320, 240, "OOP window")
 eq("window instance", type(win), "table")
 eq("window element", type(win.dgsElement), "userdata")
@@ -48,7 +48,7 @@ eq("child getParent", btn:getParent() == win, true)
 eq("getInstance", dgsGetInstance(btn.dgsElement) == btn, true)
 eq("getInstanceByType", dgsGetInstanceByType(btn.dgsElement, "dgsButton") == btn, true)
 
--- 属性读写和方法
+-- Property read/write and methods
 eq("property read", btn.text, "Click")
 btn.text = "From property"
 eq("property write", btn:getText(), "From property")
@@ -60,7 +60,7 @@ btn:setSize(95, 35)
 eq("getPosition", num(btn:getPosition()), "30,40")
 eq("getSize", num(btn:getSize()), "95,35")
 
--- position / size 接口
+-- position / size interface
 eq("position interface read", btn.position.x, 30)
 btn.position.x = 50
 eq("position interface write", num(btn:getPosition()), "50,40")
@@ -70,7 +70,7 @@ eq("size interface read", btn.size.w, 95)
 btn.size.w = 105
 eq("size interface write", num(btn:getSize()), "105,35")
 
--- 事件：回调里的 source / this 是 OOP 实例
+-- Events: source / this in callbacks are OOP instances
 local fired, sourceInstance = 0, nil
 btn:on("dgsTextChange", function()
     fired = fired + 1
@@ -80,7 +80,7 @@ btn:setText("Event text")
 eq("event fired", fired, 1)
 eq("event source", sourceInstance == btn, true)
 
--- 各组件的方法都能通过 OOP 调用
+-- Methods of each component can be called through OOP
 local check = win:dgsCheckBox(10, 90, 20, 20, "C", false)
 eq("checkbox set", check:setSelected(true) == check, true)
 eq("checkbox get", check:getSelected(), true)
@@ -97,7 +97,7 @@ eq("grid item", grid:getItemText(1, 1), "Cell")
 grid:setSelectedItem(1, 1)
 eq("grid selected", num(grid:getSelectedItem()), "1,1")
 
--- 插件元素也走同一套实例
+-- Plugin elements use the same instance model
 local svg = dgsSVG(120, 80)
 eq("svg instance", type(svg), "table")
 local doc = svg:getDocument()
@@ -115,7 +115,7 @@ win:destroy()
 eq("window destroyed", isElement(win.dgsElement), false)
 eq("child destroyed", isElement(btn.dgsElement), false)
 
--- 没先导入 DGS 函数的资源直接调用 dgsImportOOPClass()：classlib 自己要能导入
+-- A resource that has not imported DGS functions calls dgsImportOOPClass() directly: classlib itself must be able to import
 local fresh = Sim.load("oopfresh", ".", {scripts = {}})
 local freshOk, dgsName, freshText = Sim.run(fresh, [[
     local source = assert(exports.dgs:dgsImportOOPClass())

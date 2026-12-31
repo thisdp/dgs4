@@ -1,20 +1,20 @@
 --[[
 ================================================================================
-DGS4 主程序 - 核心事件循环
+DGS4 main - core event loop
 ================================================================================
 
-这是 DGS4 的主程序入口，负责每帧的流程。
+This is the DGS4 main entry point; it drives the per-frame work.
 
-绘制见 core/functions/renderer.lua，输入见 core/functions/input.lua。
+Drawing: see core/functions/renderer.lua. Input: see core/functions/input.lua.
 ]]
 
--- 调试层打开时是一个函数（core/functions/debug.lua），每帧画完以后调用：更新、绘制各用了多少毫秒
+-- When the debug layer is on this is a function (core/functions/debug.lua) called after each frame's drawing: how many milliseconds update and draw each took
 gAfterRender = nil
 
--- ==================== 每帧 ====================
+-- ==================== Each frame ====================
 
--- 顺序有讲究：
---   输入 → 动画 → 布局 → 扁平绘制表 → 绘制（记录指令）→ 回放
+-- Order matters:
+--   input → animation → layout → flat draw list → paint (record commands) → replay
 function dgsRender()
     local startedAt = getTickCount()
     for i = 1, #gBeforeRender do gBeforeRender[i]() end
@@ -25,7 +25,7 @@ function dgsRender()
     local now = getTickCount()
     dgsStepAnimations(now)
 
-    -- 还没变完的元素（光标闪烁、颜色过渡）这一帧再画一次
+    -- Elements that have not settled yet (cursor blink, color transition) are painted once more this frame
     if next(gLiveElements) ~= nil then
         local live = gLiveElements
         gLiveElements = {}
@@ -33,14 +33,14 @@ function dgsRender()
             if element.dt.valid then
                 if not element.onFrame then element:markPaint()
                 elseif element.dt.cache.exactW or not element.markPaint then element:onFrame(now)
-                else gLiveElements[element] = true end          -- 刚创建，还没排过版，下一帧再说
+                else gLiveElements[element] = true end          -- Just created, not laid out yet; handle it next frame
             end
         end
     end
 
     dgsUpdateDirtyElements()
     if gTreeChanged or gLayoutChanged then
-        gHoverStale = true              -- 下一帧重新找鼠标下的元素
+        gHoverStale = true              -- Re-find the element under the mouse next frame
         for i = 1, #gCanvases do gCanvases[i].stale = true end
     end
     if gTreeChanged or gLayoutChanged and gClipInUse then dgsBuildFlatList() end
@@ -48,7 +48,7 @@ function dgsRender()
     gLayoutChanged = false
     dgsPaint()
     dgsRefreshCanvases()
-    if dgsDraw3D then dgsDraw3D() end   -- 有过 3D 元素才会加载那部分代码
+    if dgsDraw3D then dgsDraw3D() end   -- That part of the code is only loaded once a 3D element has existed
     local replayAt = getTickCount()
     dgsReplay()
     dgsDrawDragPreview()
@@ -64,7 +64,7 @@ end
 addCommandHandler("debugdgs", setDebugMode)
 addCommandHandler("debugdgs4", setDebugMode)
 
--- 绑定渲染事件（每帧调用）。优先级可以用 dgsSetRenderSetting("renderPriority", …) 改。
+-- Bind the render event (called every frame). Priority can be changed with dgsSetRenderSetting("renderPriority", …).
 function dgsSetRenderPriority(priority)
     removeEventHandler("onClientRender", root, dgsRender)
     if addEventHandler("onClientRender", root, dgsRender, false, priority) then return true end

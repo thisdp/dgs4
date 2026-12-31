@@ -1,5 +1,5 @@
--- 画布：把自定义绘制的内容画进 RenderTarget，再当图片用；顺便测后端渲染。
--- 旧版 dgsCustomTexture 只刷新 RenderTarget、不画出来，所以旧版记录里看不到画布的绘制位置。
+-- Canvas: draw custom-renderer content into a RenderTarget and use it as an image; also tests back-end rendering.
+-- The old dgsCustomTexture only refreshed the RenderTarget and never drew it, so the old version's records show no canvas drawing position.
 local source = dgsCreateCustomRenderer([[
     dxDrawRectangle(0, 0, width, height, tocolor(200, 40, 40, 255))
     dxDrawRectangle(width / 4, height / 4, width / 2, height / 2, tocolor(255, 255, 255, 255))
@@ -30,7 +30,7 @@ note("backend", pcall(dgsAddToBackEndRenderList, canvas))
 Sim.step(3) shot("backend")
 dgsRemoveFromBackEndRenderList(canvas)
 
--- 放进窗口，移动窗口后画的位置要跟着变
+-- Put it in a window; after moving the window, the draw position must follow
 local window = dgsCreateWindow(900, 60, 340, 260, "", false)
 local winCanvas = dgsCreateCanvas(source, 311, 199)
 dgsCreateImage(10, 10, 311, 199, winCanvas, false, window)
@@ -40,7 +40,7 @@ dgsSetPosition(window, 200, 200, false)
 Sim.step(4) Sim.step(1)
 note("window moved", canvasOps(winCanvas, 311, 199))
 
--- 放进滚动面板，滚动后画的位置也要跟着变
+-- Put it in a scroll pane; after scrolling, the draw position must also follow
 local pane = dgsCreateScrollPane(0, 0, 300, 200, false)
 local paneCanvas = dgsCreateCanvas(source, 281, 603)
 dgsCreateImage(0, 0, 281, 603, paneCanvas, false, pane)

@@ -1,4 +1,4 @@
--- 连续空格：行首、中间、颜色交界处、行尾，从左往右和从右往左的混排，都不能少
+-- Consecutive spaces: at line start, middle, color boundaries, line end, in left-to-right and right-to-left mixed text — none may be lost
 if version ~= "dgs4" then return end
 local plain, mixed = "    if a then    b  =  1    end   |", "مگه و می  a                انگین حجم"
 local function row(y, value, props) local l = dgsCreateLabel(40, y, 600, 24, "", false) for k, v in pairs(props or {}) do dgsSetProperty(l, k, v) end dgsSetText(l, value) return l end

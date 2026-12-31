@@ -1,4 +1,4 @@
--- 随机对比 seed 1：滚轮不仅发给鼠标下的控件，还像其它键一样发给焦点。
+-- Random comparison seed 1: the wheel is sent not only to the control under the mouse but also to the focus, like other keys.
 showCursor(true)
 local edit = dgsCreateEdit(20, 20, 130, 28, "", false)
 local under = dgsCreateButton(200, 20, 130, 28, "hover", false)

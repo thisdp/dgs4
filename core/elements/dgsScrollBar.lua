@@ -1,14 +1,14 @@
 --[[
 ================================================================================
-DGS4 滚动条（也当滑块用）
+DGS4 scrollbar (also usable as a slider)
 ================================================================================
 
-scrollPosition 一直是 0~100；map = { 最小, 最大 } 决定对外显示成什么数；grades 大于 0 时只停在这么多格上。
-  multiplier          滚一格走多少：{ 像素, false } 或 { 槽长的比例, true }
-  troughClickAction   点滑槽："step" 往那边走两格，"jump" 直接跳过去，"none" 没反应
-  cursorLength        滑块长度：{ 像素或比例, 是否比例 }
-分段编号：1 上/左箭头，2 滑块前面的槽，3 滑块，4 滑块后面的槽，5 下/右箭头。
-onDgsElementScroll(滚动条, 新值, 旧值, 新位置, 旧位置)
+scrollPosition is always 0~100; map = { min, max } decides the number shown externally; when grades > 0 it only stops on that many steps.
+  multiplier          how far one step moves: { pixels, false } or { ratio of trough, true }
+  troughClickAction   clicking the trough: "step" moves two steps that way, "jump" jumps directly, "none" does nothing
+  cursorLength        thumb length: { pixels or ratio, is ratio }
+Segment ids: 1 up/left arrow, 2 trough before the thumb, 3 thumb, 4 trough after the thumb, 5 down/right arrow.
+onDgsElementScroll(scrollbar, new value, old value, new position, old position)
 ]]
 
 local floor = math.floor
@@ -48,9 +48,9 @@ class "dgsScrollBar" { extends = { dgsElement2D },
         return self
     end,
 
-    -- ==================== 尺寸 ====================
+    -- ==================== Size ====================
 
-    -- 槽长、滑块长、滑块能走多远、箭头占多长、整条的粗细
+    -- Trough length, thumb length, how far the thumb can travel, arrow length, total thickness
     getMetrics = function(self)
         local dt = self.dt
         local size = dt.cache.size
@@ -65,7 +65,7 @@ class "dgsScrollBar" { extends = { dgsElement2D },
         return slot, cursor, slot - cursor, arrow, thick, long
     end,
 
-    -- 屏幕坐标落在哪一段
+    -- Which segment a screen coordinate falls on
     getSection = function(self, mx, my)
         local dt = self.dt
         local position = dt.cache.position
@@ -81,9 +81,9 @@ class "dgsScrollBar" { extends = { dgsElement2D },
         return 4, along
     end,
 
-    -- ==================== 位置 ====================
+    -- ==================== Position ====================
 
-    -- 唯一改位置的地方：按格数取整、锁定、触发事件都在这里
+    -- The only place that changes position: rounding to grades, locking, firing events all happen here
     _moveTo = function(self, position, how)
         local dt = self.dt
         if dt.locked then return false end
@@ -121,7 +121,7 @@ class "dgsScrollBar" { extends = { dgsElement2D },
         return position
     end,
 
-    -- 走 count 格（滚轮一次 1 格）
+    -- Move count steps (wheel = 1 step)
     step = function(self, down, count, how)
         local dt = self.dt
         local slot = self:getMetrics()
@@ -142,7 +142,7 @@ class "dgsScrollBar" { extends = { dgsElement2D },
         return true
     end,
 
-    -- ==================== 输入 ====================
+    -- ==================== Input ====================
 
     onScroll = function(self, down)
         self:step(down, 1, "slow")
@@ -176,7 +176,7 @@ class "dgsScrollBar" { extends = { dgsElement2D },
         local dt = self.dt
         local mouse = gInputState.mousePos
         local section, along = self:getSection(mouse.x, mouse.y)
-        if section ~= dt.pressed then return end        -- 滑块已经走到鼠标下面了，停
+        if section ~= dt.pressed then return end        -- The thumb is already under the mouse; stop
         if section == 1 or section == 5 then
             self:step(section == 5, 0.5, "slow")
         elseif section == 2 or section == 4 then
@@ -185,7 +185,7 @@ class "dgsScrollBar" { extends = { dgsElement2D },
             elseif dt.troughClickAction == "jump" then
                 local _, cursor, range, arrow = self:getMetrics()
                 if range > 0 then self:_moveTo((along - arrow - cursor / 2) / range * 100, "fast") end
-                dt.pressed, dt.grab = 3, arrow + cursor / 2      -- 跳过去之后可以接着拖
+                dt.pressed, dt.grab = 3, arrow + cursor / 2      -- After jumping it can keep dragging
             end
         end
     end,
@@ -199,7 +199,9 @@ class "dgsScrollBar" { extends = { dgsElement2D },
     end,
     onMouseLeave = function(self) self.dt.hoverSection = nil end,
 
-    -- ==================== 绘制 ====================
+    -- ==================== Drawing ====================
+
+    insideBox = dgsBoxStyle.inside,         -- keeps to the rounded corners of the list or pane it belongs to
 
     render = function(self)
         local dt = self.dt
@@ -211,14 +213,14 @@ class "dgsScrollBar" { extends = { dgsElement2D },
         local pressed, hovered = dt.pressed, gElementState.hovered == self and dt.hoverSection or nil
         local function stateOf(section) return pressed == section and 3 or not pressed and hovered == section and 2 or 1 end
 
-        -- 沿着滚动条方向画一段：start 从头算起，粗细居中
+        -- Draw a segment along the scrollbar: start from the beginning, thickness centered
         local function piece(image, start, length, width, color, rot)
             if length <= 0 or not color then return end
             color = applyColorAlpha(dgsDisabledColor(self, color), alpha)
-            if not image then rot = 0 end           -- 纯色不用转
+            if not image then rot = 0 end           -- Solid color does not need rotation
             local gap = (thick - width) / 2
             if horizontal then
-                -- 图片按竖着的样子画好的，横着用时转过来
+                -- Images are made for vertical use; rotate them when used horizontally
                 if rot % 180 ~= 0 then
                     dgsDrawFill(image, x + start + (length - width) / 2, y + gap + (width - length) / 2, width, length, color, postGUI, rot)
                 else
@@ -238,7 +240,7 @@ class "dgsScrollBar" { extends = { dgsElement2D },
         if type(troughColor) == "table" then color1, color2 = troughColor[1], troughColor[2] end
         local middle = dt.scrollPosition / 100 * range + cursor / 2
         if dt.troughImageSectionMode and isElement(image1) and getElementType(image1) ~= "shader" then
-            -- 图片不缩放，前后两段各显示自己那一部分
+            -- Images are not scaled; the two segments each show their own part
             local mw, mh = dxGetMaterialSize(image1)
             local part, gap = middle / slot, (thick - troughWidth) / 2
             local tint1 = applyColorAlpha(dgsDisabledColor(self, color1), alpha)
@@ -273,7 +275,7 @@ class "dgsScrollBar" { extends = { dgsElement2D },
 dgsThreeStateMethods(dgsScrollBar, "arrowColor", "cursorColor", "arrowBgColor")
 dgsPlainMethods(dgsScrollBar, "paint", "locked", "scrollArrow", "wheelReversed", "troughClickAction", "troughColor", "grades")
 
--- 长度类的属性：{ 值, 是否比例 }。取的时候可以指定要像素还是比例
+-- Length-type properties: { value, is ratio }. When getting, specify pixels or ratio
 for _, property in ipairs({ "cursorLength", "cursorWidth", "troughWidth", "arrowWidth", "multiplier" }) do
     local name = property:sub(1, 1):upper() .. property:sub(2)
     dgsScrollBar["set" .. name] = function(self, value, relative)
@@ -297,7 +299,7 @@ dgsRegisterProperties("dgs-scrollbar", dgsMergeProperties(
             onGet = function(instance) return instance.dt.scrollPosition end, dirty = false },
         grades = { onSet = function(instance, value) instance:setGrades(value, true) end,
             onGet = function(instance) return instance.dt.grades end, dirty = false },
-        -- { 箭头, 滑块, 滑槽 } 一次给三张
+        -- { arrow, thumb, trough } three images at once
         image = { onSet = function(instance, value)
             instance.dt.arrowImage, instance.dt.cursorImage, instance.dt.troughImage = value[1], value[2], value[3]
             instance:markPaint()

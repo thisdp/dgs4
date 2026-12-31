@@ -1,5 +1,5 @@
--- LabelBlurEffect：给 label 文字加模糊垫底；窗口移动、滚动时跟着走
--- 旧版 dgs 的 meta.xml 没加载这个插件；为了旧版对照，下面临时把旧源码执行进 DGS 3
+-- LabelBlurEffect: blurred backing for label text; follows window movement and scrolling
+-- The old dgs meta.xml did not load this plugin; for old-version comparison, the old source is executed into DGS 3 below temporarily
 local createBlurTextEffect = dgsCreateBlurTextEffect
 if not createBlurTextEffect then
     local f = assert(fileOpen("../w/old_dgs/dgs/plugin/labelBlurEffect.lua"))
@@ -44,7 +44,7 @@ shot("labelblur")
 blurImageState(400, 160, "root blur")
 blurShaderState("root shader")
 
--- 旧版 customRenderer 的 resize 判断写反了；比较尺寸能看出两版差异
+-- The old customRenderer's resize check was inverted; comparing sizes shows the difference between the two versions
 dgsSetSize(label, 300, 100, false)
 Sim.step(3)
 local effect = dgsGetProperty(label, "blurEffect")
@@ -54,7 +54,7 @@ note("bb size", dgsBlurBoxGetResolution(blurbox))
 destroyElement(label)
 note("destroyed", isElement(blurbox), isElement(effect))
 
--- 放进窗口，移动窗口后模糊层的位置要跟着变
+-- Put it in a window; after moving the window the blur layer position must follow
 local window = dgsCreateWindow(600, 300, 460, 260, "", false)
 local winLabel = dgsCreateLabel(10, 10, 400, 160, "Window", false, window)
 local winBlur = createBlurTextEffect(winLabel, 0, 0, 5, 1.0, 1.5)
@@ -67,7 +67,7 @@ note("window moved", dgsGetPosition(winLabel, false, true))
 blurImageState(400, 160, "window moved blur")
 destroyElement(window)
 
--- 放进滚动面板，滚动后面板里的标签和模糊层一起移动
+-- Put it in a scroll pane; after scrolling, the label and blur layer inside move together
 local pane = dgsCreateScrollPane(0, 0, 500, 300, false)
 local paneLabel = dgsCreateLabel(0, 20, 400, 160, "Pane", false, pane)
 local paneBlur = createBlurTextEffect(paneLabel, 0, 0, 5, 1.0, 1.5)

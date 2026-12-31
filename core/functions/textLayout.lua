@@ -1,23 +1,23 @@
 --[[
 ================================================================================
-DGS4 段落排版：折行、混排方向、光标和点击的位置
+DGS4 paragraph layout: line breaking, mixed-direction runs, cursor and click positions
 ================================================================================
 
-一段（没有换行符的一串字）用一张表表示：
+A paragraph (a run of characters without newline) is represented by one table:
 
-  text      原文                    n        字数（按 Unicode 字符算，不是字节）
-  spans     样式，可以没有：{ { 从第几个字, 到第几个字, 样式 }, … }，按顺序、不重叠
-  lines     排好的行，nil 表示要重新排
-  height    总高
+  text      source text              n        character count (Unicode characters, not bytes)
+  spans     styles, optional: { { from character, to character, style }, ... }, in order, non-overlapping
+  lines     laid-out lines, nil means it needs relayout
+  height    total height
 
-样式：{ color, font, scaleX, scaleY, bg, image, w, h, alt }。image 是插在文字里的图片
-（贴图、着色器、动图插件都行），在原文里占一个字（U+FFFC）；alt 是取回纯文本时代替它的文字。
+Style: { color, font, scaleX, scaleY, bg, image, w, h, alt }. image is an image inserted in the text
+(texture, shader or animated-image plugin all work); it occupies one character (U+FFFC); alt is the text that replaces it when extracting plain text.
 
-一行：{ from, to, y, h, w, runs }。runs 是从左到右要画的几段，真要画或要算位置时才拆。
+A line: { from, to, y, h, w, runs }. runs are the segments to draw left to right, split only when actually drawing or computing positions.
 
-纯文字又没有阿拉伯文、希伯来文的段落走捷径：整行就是一段，一次 dxDrawText。
+Plain text without Arabic or Hebrew paragraphs take the shortcut: the whole line is one segment, one dxDrawText.
 
-光标位置 i 指第 i 个字的后面（0 是最前面）。
+Cursor position i means after the i-th character (0 is before the first).
 ================================================================================
 ]]
 
@@ -26,7 +26,7 @@ local floor, max, min = math.floor, math.max, math.min
 local concat = table.concat
 local textWidth, fontHeight = dxGetTextWidth, dxGetFontHeight
 
-dgsObjectChar = "\239\191\188"      -- U+FFFC，图片在原文里占的位置
+dgsObjectChar = "\239\191\188"      -- U+FFFC, the position an image occupies in the source text
 local OBJECT = 0xFFFC
 local LRM = "\226\128\142"
 
@@ -36,13 +36,13 @@ function dgsUtf8Length(text)
 end
 
 --[[
-富文本的各种写法统一成 文字 + 样式段。每一段可以是字符串，或者
-  { text = , color = , font = , scale = （或 scaleX、scaleY）, background = , shadow = CSS 阴影, bold = true }
-  { image = , width = , height = , color = , alt = 取回纯文本时代替它的文字 }
-颜色可以是数字，也可以是 "#FF0000"、"rgba(…)"。coded 为 true 时段里的 #RRGGBB 当颜色码。
+All rich-text forms are normalized to text + style runs. Each run can be a string, or
+  { text = , color = , font = , scale = (or scaleX, scaleY), background = , shadow = CSS shadow, bold = true, link = target }
+  { image = , width = , height = , color = , alt = text to use when extracting plain text }
+Colors can be numbers, or "#FF0000", "rgba(...)". When coded is true, #RRGGBB inside a run is treated as a color code.
 ]]
-local function colorOf(value) return type(value) == "string" and dgsCSSParseColor(value) or value end
-local FONTS = { default = "default-bold" }          -- 自带字体里只有它有粗体
+local colorOf = dgsReadColor
+local FONTS = { default = "default-bold" }          -- Only this one has a bold face among the built-in fonts
 function dgsParseRichText(value, coded)
     if type(value) ~= "table" then return tostring(value == nil and "" or value) end
     if value.text or value.image or value.texture then value = { value } end
@@ -51,18 +51,21 @@ function dgsParseRichText(value, coded)
         local e = value[i]
         if type(e) ~= "table" then e = { text = e } end
         local image = e.image or e.texture
+        local link = e.link ~= nil and e.link ~= false and tostring(e.link) or nil
         local text = image and dgsObjectChar or tostring(e.text or e[1] or "")
         local count = image and 1 or dgsUtf8Length(text)
         local style
         if image then
-            style = { image = image, w = e.width or e.iw or 20, h = e.height or e.ih or 20, alt = e.alt, color = colorOf(e.color) }
+            style = { image = image, w = e.width or e.iw or 20, h = e.height or e.ih or 20, alt = e.alt, color = colorOf(e.color),
+                link = link, linkRef = link and {} or nil }
         else
             local font = e.bold and FONTS[e.font or "default"] or e.font
             font = dgsCSSResolveFont(font)
             local sx, sy = e.scaleX or e.scale, e.scaleY or e.scale
             local bg, shadow = e.bg or e.background or e.backgroundColor, e.shadow and dgsTextShadow.parseText(e.shadow) or nil
-            if e.color or font or sx or sy or bg or shadow then
-                style = { color = colorOf(e.color), font = font, scaleX = sx, scaleY = sy or sx, bg = colorOf(bg), shadow = shadow }
+            if e.color or font or sx or sy or bg or shadow or link then
+                style = { color = colorOf(e.color), font = font, scaleX = sx, scaleY = sy or sx, bg = colorOf(bg), shadow = shadow,
+                    link = link, linkRef = link and {} or nil }
             end
         end
         if coded and not image and find(text, "#%x%x%x%x%x%x") then
@@ -70,7 +73,7 @@ function dgsParseRichText(value, coded)
             text, parts = dgsParseColorCodes(text)
             count = dgsUtf8Length(text)
             local done = 0
-            for _, part in ipairs(parts or {}) do       -- 颜色码盖过这一段的颜色，其余样式照旧
+            for _, part in ipairs(parts or {}) do       -- Color codes override the run's color; other styles stay
                 if style and part[1] > done + 1 then spans[#spans + 1] = { at + done + 1, at + part[1] - 1, style } end
                 local mixed = { color = part[3].color }
                 for k, v in pairs(style or {}) do if k ~= "color" then mixed[k] = v end end
@@ -91,7 +94,7 @@ function dgsParagraph(text, spans)
     return { text = text, spans = spans }
 end
 
--- "普通#FF0000红色" → "普通红色" 和样式。颜色码不带透明度，跟着整段文字的走
+-- "plain#FF0000red" → "plainred" and styles. Color codes carry no alpha; they inherit the alpha of the text they appear in
 function dgsParseColorCodes(text)
     local out, spans, count, at, style = {}, {}, 0, 1, nil
     local function add(to)
@@ -109,9 +112,9 @@ function dgsParseColorCodes(text)
     return concat(out), spans[1] and spans or nil
 end
 
--- ==================== 按字取 ====================
+-- ==================== Character access ====================
 
--- 每个字从第几个字节开始；全是 ASCII 时返回 false（字和字节一一对应）
+-- Byte offset where each character starts; returns false for pure ASCII (characters and bytes correspond one to one)
 local function offsets(p)
     local off = p.off
     if off ~= nil then return off end
@@ -138,7 +141,7 @@ function dgsParagraphLength(p)
     return p.n
 end
 
--- 第 i 到第 j 个字
+-- Characters i through j
 local function slice(p, i, j)
     if i > j then return "" end
     local off = offsets(p)
@@ -166,7 +169,7 @@ local function codepoints(p)
 end
 dgsParagraphCodepoints = codepoints
 
--- 有没有从右往左的字。D6–DF 是希伯来文和阿拉伯文主区的首字节，其余是补充区、字形区和方向符号
+-- Whether there is any right-to-left character. D6–DF are the leading bytes of Hebrew and the Arabic main block; the rest cover supplementary, presentation and direction-sign blocks
 function dgsHasRtl(text)
     if not find(text, "[\214-\239]") then return false end
     return (find(text, "[\214-\223][\128-\191]") or find(text, "\224[\160-\163]") or find(text, "\239[\172-\187]") or find(text, "\226\128\143")) and true or false
@@ -188,7 +191,7 @@ local function analyse(p, base)
     end
 end
 
--- 这个字能不能单独停光标：附加符号跟着前面的字走
+-- Whether a character can stop the caret by itself: combining marks follow the previous character
 function dgsIsCaretStop(p, i)
     if i <= 0 or i >= p.n or not offsets(p) then return true end
     local cp = codepoints(p)[i + 1]
@@ -196,7 +199,7 @@ function dgsIsCaretStop(p, i)
     return not (dgsBidiClass(cp) == "NSM" or cp == 0x200D or codepoints(p)[i] == 0x200D)
 end
 
--- ==================== 样式 ====================
+-- ==================== Styles ====================
 
 local function styleAt(p, i, from)
     local spans = p.spans
@@ -210,7 +213,7 @@ local function styleAt(p, i, from)
 end
 dgsParagraphStyleAt = styleAt
 
--- 替换一段字以后，样式跟着移动。count 是新字数，added 是新字自己的样式（可以没有，从 1 数起）
+-- After replacing a range of characters, styles shift along. count is the new character count, added is the style of the new characters (optional, counted from 1)
 function dgsShiftSpans(spans, from, to, count, added)
     local out = {}
     local delta = count - (to - from + 1)
@@ -235,10 +238,10 @@ function dgsShiftSpans(spans, from, to, count, added)
     return out[1] and out or nil
 end
 
--- ==================== 量宽 ====================
+-- ==================== Measure width ====================
 
 --[[
-排版用的默认样式：{ font, sx, sy }。相同字体、缩放的字高只量一次。
+Default style for layout: { font, sx, sy }. Font height for the same font and scale is measured only once.
 ]]
 local heights = setmetatable({}, { __mode = "k" })
 local function heightOf(font, sy)
@@ -256,16 +259,16 @@ local function plainWidth(text, sx, font)
     return textWidth(text, sx, font) or 0
 end
 
--- 从右往左的一段，从第 i 到第 j 个字，按显示顺序（从左到右）拼成要画的字符串。
--- 开头和字形之间夹零宽的 LRM，系统就不会再反过来排一次。
--- 空格后面不夹：量宽度时系统不算行尾的空格，MTA 只按最后连着的空格补，中间夹了东西就会少算
+-- A right-to-left run, characters i through j, assembled in display order (left to right) into the string to draw.
+-- Inserting a zero-width LRM between the start and the glyphs stops the system from reversing it again.
+-- No insertion after a space: when measuring width the system ignores trailing spaces, and MTA only adds back trailing consecutive spaces, so anything inserted in between would be undercounted
 local function visual(p, i, j)
     local glyphs, joining = p.glyphs, p.joining
     local out, n = { LRM }, 1
     local k = j
     while k >= i do
         local first = k
-        while first > i and joining[first] == "T" do first = first - 1 end      -- 附加符号画在它的字母后面
+        while first > i and joining[first] == "T" do first = first - 1 end      -- Combining marks are drawn after their letter
         for m = first, k do
             if glyphs[m] ~= "" then n = n + 1; out[n] = glyphs[m] end
         end
@@ -280,7 +283,7 @@ local function runText(p, i, j, level)
     return slice(p, i, j)
 end
 
--- 第 i 到第 j 个字的宽度，按样式和方向拆开量
+-- Width of characters i through j, measured separately by style and direction
 local function rangeWidth(p, i, j, base)
     if not p.spans and not p.rtl then return plainWidth(slice(p, i, j), base.sx, base.font) end
     local total, span = 0, 1
@@ -306,22 +309,22 @@ local function rangeWidth(p, i, j, base)
     return total
 end
 
--- ==================== 折行 ====================
+-- ==================== Line breaking ====================
 
-local function isWide(cp)      -- 中日韩文字之间都可以换行
+local function isWide(cp)      -- Lines can break between CJK characters
     return cp >= 0x2E80 and cp <= 0x9FFF or cp >= 0xAC00 and cp <= 0xD7AF or cp >= 0xF900 and cp <= 0xFAFF or cp >= 0xFF00 and cp <= 0xFFEF or cp >= 0x20000
 end
-local NO_START = {}            -- 不能放在行首的标点
+local NO_START = {}            -- Punctuation that cannot be placed at the start of a line
 for _, cp in ipairs({
-    -- 中文标点
+    -- Chinese punctuation
     0x3001, 0x3002, 0xFF0C, 0xFF0E, 0xFF01, 0xFF1F, 0xFF1B, 0xFF1A,
     0xFF09, 0x300D, 0x300F, 0x3011, 0x300B, 0x3009, 0x201D, 0x2019,
     0x2026, 0x30FC, 0x3005,
-    -- 英文/半角标点（直引号/撇号没有上下之分，不做禁则）
+    -- English/half-width punctuation (straight quotes/apostrophes have no opening/closing distinction, so no kinsoku rule)
     0x21, 0x29, 0x2C, 0x2E, 0x3A, 0x3B, 0x3F, 0x3E, 0x5D, 0x7D,
 }) do NO_START[cp] = true end
 
-local NO_END = {}              -- 不能放在行尾的开括号、开引号
+local NO_END = {}              -- Opening brackets and quotes that cannot be placed at the end of a line
 for _, cp in ipairs({
     0xFF08, 0x300C, 0x300E, 0x3010, 0x300A, 0x3008, 0x3014, 0x3016,
     0x201C, 0x2018,
@@ -338,13 +341,13 @@ local function canBreakAfter(p, i)
     return isWide(a) or isWide(b)
 end
 
--- 从第 from 个字开始，最多放到第几个字还不超宽
+-- Starting at character from, the largest character index that still fits in width
 local function fit(p, from, width, base)
     local n = p.n
     local limit = min(n, from + max(32, floor(width / 2)))
     local total = rangeWidth(p, from, limit, base)
     if total <= width then
-        while limit < n do      -- 很窄的字：一次放宽一点
+        while limit < n do      -- Very narrow characters: loosen a little at a time
             local further = min(n, limit + 64)
             if rangeWidth(p, from, further, base) > width then break end
             limit = further
@@ -365,8 +368,8 @@ local function fit(p, from, width, base)
 end
 
 --[[
-把一段折成行。width 为 nil 时不折。wrap："char" 在哪儿都能断，其它按词断。
-base = { font, sx, sy, direction }，direction：0 从左往右，1 从右往左，nil 自动判断。
+Break a paragraph into lines. width nil means no wrapping. wrap: "char" breaks anywhere, otherwise by word.
+base = { font, sx, sy, direction }, direction: 0 left to right, 1 right to left, nil auto-detect.
 ]]
 function dgsLayoutParagraph(p, width, base, wrap)
     analyse(p, base.direction)
@@ -389,16 +392,16 @@ function dgsLayoutParagraph(p, width, base, wrap)
                     end
                 end
                 local text = p.off and codepoints(p) or nil
-                while to < n and (text and text[to + 1] or byte(p.text, to + 1)) == 32 do to = to + 1 end   -- 行尾的空格留在这一行
+                while to < n and (text and text[to + 1] or byte(p.text, to + 1)) == 32 do to = to + 1 end   -- Trailing spaces stay on this line
                 while to < n and to > from and not dgsIsCaretStop(p, to) do to = to - 1 end
                 if not naturalBreak and to < n and to > from then
-                    -- 长英文词之类找不到自然断点时，宁可往前挪一个字，也不让禁则标点
-                    -- 落在行首/行尾（把前一个字一起带到下一行）。
+                    -- When no natural break point exists (e.g. a long English word), it would rather move one character back than let forbidden punctuation
+                    -- land at the start/end of a line (bringing the previous character to the next line).
                     local cps, k = codepoints(p), to
                     while k > from and (NO_END[cps[k]] or NO_START[cps[k + 1]] or not dgsIsCaretStop(p, k)) do
                         k = k - 1
                     end
-                    if not (NO_END[cps[k]] or NO_START[cps[k + 1]]) then to = k end     -- 整行都是标点（“！！！！！”）时照样排满，不然一行只剩一个字
+                    if not (NO_END[cps[k]] or NO_START[cps[k + 1]]) then to = k end     -- A line made entirely of punctuation ("!!!!!") still fills up, otherwise a line would hold only one character
                 end
             end
         end
@@ -422,7 +425,7 @@ function dgsLayoutParagraph(p, width, base, wrap)
     return lines
 end
 
--- ==================== 一行里的几段 ====================
+-- ==================== Runs within a line ====================
 
 local function buildRuns(p, line, base)
     local runs = {}
@@ -440,7 +443,7 @@ local function buildRuns(p, line, base)
     end
     local levels = p.levels
     local last = line.to
-    if levels then      -- L1：行尾的空格回到整段的方向
+    if levels then      -- L1: trailing spaces take the paragraph direction
         while last >= line.from and (p.classes[last] == "WS" or p.classes[last] == "S") do last = last - 1 end
     end
     local i, k = line.from, 1
@@ -484,7 +487,7 @@ function dgsLineWidth(p, line, base)
     return line.w
 end
 
--- 一段里，第 i 个字后面的位置离这一段左边多远
+-- Within a run, how far the position after character i is from the run's left edge
 local function offsetInRun(p, run, i, base)
     if run.image then
         local after = i >= run.to
@@ -497,18 +500,18 @@ local function offsetInRun(p, run, i, base)
         if i < run.from then return 0 end
         return plainWidth(slice(p, run.from, i), sx, font)
     end
-    -- 从右往左：后面的字都在左边
+    -- Right to left: later characters are on the left
     if i < run.from then return run.w end
     if i >= run.to then return 0 end
     local x = plainWidth(visual(p, i + 1, run.to), sx, font)
     local first = p.joined[i + 1]
-    if first and first <= i then       -- 光标在合成一个字形的两个字母中间
+    if first and first <= i then       -- The caret is between the two letters of one glyph
         x = x + plainWidth(p.glyphs[first], sx, font) / 2
     end
     return x
 end
 
--- 光标位置 i 在这一行的横坐标。落在两段交界时，跟着前面那个字
+-- X coordinate of cursor position i on this line. When it falls on a run boundary, it follows the preceding character
 function dgsLineCaretX(p, line, i, base)
     local runs = dgsLineRuns(p, line, base)
     if not runs[1] then return 0 end
@@ -522,7 +525,7 @@ function dgsLineCaretX(p, line, i, base)
     return line.w
 end
 
--- 横坐标 x 离哪个光标位置最近。第二个返回值：点在前一个字（-1）还是后一个字（1）上
+-- Which cursor position is nearest to x. Second return value: whether the click is on the previous character (-1) or next (1)
 function dgsLineHit(p, line, x, base)
     local runs = dgsLineRuns(p, line, base)
     local count = #runs
@@ -534,7 +537,7 @@ function dgsLineHit(p, line, x, base)
     end
     local rtl = run.level % 2 == 1
     local lx = min(run.w, max(0, x - run.x))
-    -- 二分：low 的位置在鼠标左边（从右往左时在右边），high 在另一边
+    -- Binary search: low is to the left of the mouse (to the right in RTL), high is on the other side
     local low, high = run.from - 1, run.to
     local lowX, highX = offsetInRun(p, run, low, base), offsetInRun(p, run, high, base)
     while high - low > 1 do
@@ -548,7 +551,7 @@ function dgsLineHit(p, line, x, base)
     return nearer, side
 end
 
--- 选中第 from 到第 to 个字时，这一行要涂的几块：{ x, w, x, w, … }
+-- Rectangles to highlight on this line when selecting characters from through to: { x, w, x, w, ... }
 function dgsLineSelection(p, line, from, to, base)
     local out = {}
     for _, run in ipairs(dgsLineRuns(p, line, base)) do
@@ -567,8 +570,8 @@ function dgsLineSelection(p, line, from, to, base)
     return out
 end
 
--- 光标往左或往右一格。方向按整段的方向算（和 Windows、浏览器一样）：
--- 从左往右的段落里，右键总是去下一个字，中间夹着阿拉伯文也不会来回打转。返回新位置；在边上返回 nil
+-- Move the caret one cell left or right. Direction follows the paragraph direction (like Windows and browsers):
+-- In a left-to-right paragraph, right always goes to the next character, even with Arabic in between it does not bounce back and forth. Returns the new position; nil at the edge
 function dgsLineStep(p, i, left)
     local step = left and -1 or 1
     if p.base == 1 then step = -step end
@@ -578,7 +581,7 @@ function dgsLineStep(p, i, left)
     return target, step
 end
 
--- ==================== 词 ====================
+-- ==================== Words ====================
 
 local function kindOf(cp)
     if not cp then return 0 end
@@ -592,7 +595,7 @@ local function kindOf(cp)
     return 2
 end
 
--- 点在位置 i 时所在的词：返回开头和结尾的光标位置。side 是 1 看后面的字，-1 看前面的字
+-- The word containing position i: returns its start and end cursor positions. side 1 looks at the following characters, -1 at the preceding ones
 function dgsWordAt(p, i, side)
     dgsParagraphLength(p)
     local cps = codepoints(p)
@@ -605,7 +608,7 @@ function dgsWordAt(p, i, side)
     return a - 1, b
 end
 
--- 按词移动：step 是 -1 或 1
+-- Move by word: step is -1 or 1
 function dgsWordStep(p, i, step)
     dgsParagraphLength(p)
     local cps = codepoints(p)
@@ -621,15 +624,15 @@ function dgsWordStep(p, i, step)
     return i
 end
 
--- ==================== 画一行 ====================
+-- ==================== Draw a line ====================
 
--- 把一段文字放在 x 处，只画 L、T、R、B 围住的部分。dxDrawText 的裁剪总是从框的边上开始排，
--- 所以左边露出一半时改成靠右对齐，上面露出一半时改成靠下对齐，这样不用另开画布。
+-- Place a run of text at x and draw only the part inside L, T, R, B. dxDrawText's clipping always lays out from the box edge,
+-- so when the left half sticks out, align right instead; when the top half sticks out, align bottom; this avoids a separate canvas.
 local function put(text, x, y, w, h, L, T, R, B, color, sx, sy, font, postGUI)
     local alignX, left, right, alignY, top, bottom, clip = "left", x, x + w, "top", y, y + h, false
     if x < L then
         local body = find(text, " +$")
-        if body then            -- 靠右对齐时系统不算行尾的空格
+        if body then            -- With right alignment the system does not count trailing spaces
             right = right - plainWidth(sub(text, body), sx, font)
             text = sub(text, 1, body - 1)
         end
@@ -642,7 +645,7 @@ local function put(text, x, y, w, h, L, T, R, B, color, sx, sy, font, postGUI)
     dgsDrawPlainText(text, left, top, right, bottom, color, sx, sy, font, alignX, alignY, clip, postGUI)
 end
 
--- fontOverride：旧版阴影可以用另一种字体
+-- fontOverride: the old shadow can use a different font
 local function drawRunText(p, run, x, y, h, L, T, R, B, color, base, postGUI, fontOverride)
     local style = run.style
     local sx, sy, font = style and style.scaleX or base.sx, style and style.scaleY or base.sy, fontOverride or style and style.font or base.font
@@ -650,10 +653,10 @@ local function drawRunText(p, run, x, y, h, L, T, R, B, color, base, postGUI, fo
         put(run.text, x, y, run.w, h, L, T, R, B, color, sx, sy, font, postGUI)
         return
     end
-    -- 有一部分在外面：k 是从左数第几个字的边界
+    -- Part is outside: k is the boundary of the k-th character from the left
     local rtl, count = run.level % 2 == 1, run.to - run.from + 1
     local function edge(k) return offsetInRun(p, run, rtl and run.to - k or run.from - 1 + k, base) end
-    local function firstPast(limit, low)       -- 第一个右边超过 limit 的字
+    local function firstPast(limit, low)       -- The first character whose right edge exceeds limit
         local high = count
         while low < high do
             local mid = floor((low + high) / 2)
@@ -668,7 +671,7 @@ local function drawRunText(p, run, x, y, h, L, T, R, B, color, base, postGUI, fo
     local a = x < L and firstPast(L - x, 1) or 1
     local b = x + run.w > R and firstPast(R - x, a) or count
     local xa = edge(a - 1)
-    if x + xa < L and b > a then        -- 左边露出一半的那个字单独画
+    if x + xa < L and b > a then        -- Draw the character whose left half sticks out separately
         local x1 = edge(a)
         put(part(a, a), x + xa, y, x1 - xa, h, L, T, R, B, color, sx, sy, font, postGUI)
         a, xa = a + 1, x1
@@ -676,7 +679,7 @@ local function drawRunText(p, run, x, y, h, L, T, R, B, color, base, postGUI, fo
     put(part(a, b), x + xa, y, edge(b) - xa, h, L, T, R, B, color, sx, sy, font, postGUI)
 end
 
--- 图片原来多大；不知道就返回 nil
+-- The image's original size; nil if unknown
 function dgsGetImageSize(image)
     if type(image) == "table" then
         if image.dt then return image.getImageSize and image:getImageSize() end
@@ -699,7 +702,7 @@ function dgsDrawClippedFill(image, x, y, w, h, L, T, R, B, color, postGUI)
     end
     if x >= L and y >= T and x + w <= R and y + h <= B then return dgsDrawFill(image, x, y, w, h, color, postGUI) end
     local mw, mh = dgsGetImageSize(image)
-    if not mw then return end               -- 不知道原图大小就等它整个露出来再画
+    if not mw then return end               -- If the original image size is unknown, wait until it is fully exposed before drawing
     local x1, y1, x2, y2 = max(x, L), max(y, T), min(x + w, R), min(y + h, B)
     if x2 <= x1 or y2 <= y1 then return end
     local u, v = 0, 0
@@ -708,7 +711,7 @@ function dgsDrawClippedFill(image, x, y, w, h, L, T, R, B, color, postGUI)
         image, 0, 0, 0, color, postGUI)
 end
 
--- 文字的底色。旋转时矩形转不了，改画 1×1 的白图
+-- Text background. Rotation cannot rotate rectangles, so draw a 1×1 white image instead
 function dgsDrawTextBackground(x, y, w, h, L, T, R, B, color, options)
     if options.rotation then
         dxDrawImage(x, y, w, h, DGSBuiltInTex.white_1x1, options.rotation, options.cx - x - w / 2, options.cy - y - h / 2, color, options.postGUI)
@@ -723,17 +726,20 @@ local OUTLINE8 = { 1, 1, -1, 1, -1, -1, 1, -1, 0, 1, -1, 0, 0, -1, 1, 0 }
 local SINGLE = { 1, 1 }
 
 --[[
-画一行。x、y 是这一行左上角，L、T、R、B 是看得见的范围。options：
+Draw a line. x, y are the line's top-left; L, T, R, B are the visible bounds. options:
   color, alpha, postGUI
-  shadow = { 横, 竖, 颜色, 描边 }
-  rotation, cx, cy      绕屏幕上这一点旋转，这时不裁剪
-  tint                  只画字，都用这个颜色（阴影用）
-  only                  只画这个样式的字；false 是只画没有自带阴影的字
+  shadow = { horizontal, vertical, color, outline }
+  rotation, cx, cy      rotate around this screen point; clipping is disabled then
+  tint                  draw text only, all in this color (used for shadows)
+  only                  draw only characters of this style; false draws only characters without their own shadow
+  linkColor             color for link runs without their own color
+  hoverLinkRef          link whose part is under the mouse; only that one is underlined
 ]]
 function dgsDrawLine(p, line, x, y, base, L, T, R, B, options)
     local runs = dgsLineRuns(p, line, base)
     local alpha, postGUI, shadow, tint, only = options.alpha or 1, options.postGUI, options.shadow, options.tint, options.only
     local rotation, cx, cy = options.rotation, options.cx, options.cy
+    local linkColor, hoverLink = options.linkColor, options.hoverLinkRef
     local normal = applyColorAlpha(tint or options.color, alpha)
     for r = 1, #runs do
         local run = runs[r]
@@ -744,13 +750,14 @@ function dgsDrawLine(p, line, x, y, base, L, T, R, B, options)
             if run.image then
                 local h = style.h or 16
                 local ix, iy = floor(rx), floor(y + (line.h - h) / 2)
-                if tint then        -- 图片没有阴影
+                if tint then        -- Images have no shadow
                 elseif rotation then dgsDrawFill(run.image, ix, iy, run.w, h, applyColorAlpha(style.color or 0xFFFFFFFF, alpha), postGUI, rotation, cx - ix - run.w / 2, cy - iy - h / 2)
                 else dgsDrawClippedFill(run.image, ix, iy, run.w, h, L, T, R, B, applyColorAlpha(style.color or 0xFFFFFFFF, alpha), postGUI) end
             else
                 local h = heightOf(style and style.font or base.font, style and style.scaleY or base.sy)
                 local ry = floor(y + (line.h - h) / 2)
-                local color = not tint and style and style.color and applyColorAlpha(style.color, alpha) or normal
+                local styleColor = style and (style.color or style.link and linkColor)
+                local color = not tint and styleColor and applyColorAlpha(styleColor, alpha) or normal
                 local function draw(dx, dy, c, other)
                     if not rotation then return drawRunText(p, run, rx + dx, ry + dy, h, L, T, R, B, c, base, postGUI, other) end
                     dxDrawText(run.text, rx + dx, ry + dy, rx + dx + run.w, ry + dy + h, c, style and style.scaleX or base.sx, style and style.scaleY or base.sy,
@@ -762,6 +769,16 @@ function dgsDrawLine(p, line, x, y, base, L, T, R, B, options)
                     for i = 1, #around, 2 do draw(shadow[1] * around[i], (shadow[2] or 0) * around[i + 1], dark, shadow[5]) end
                 end
                 draw(0, 0, color)
+                if hoverLink and style and style.linkRef == hoverLink then
+                    local thick = max(1, floor(h / 14))
+                    local uy = ry + h - thick
+                    if rotation then
+                        dxDrawImage(rx, uy, run.w, thick, DGSBuiltInTex.white_1x1, rotation, cx - rx - run.w / 2, cy - uy - thick / 2, color, postGUI)
+                    else
+                        local x1, y1, x2, y2 = max(rx, L), max(uy, T), min(rx + run.w, R), min(uy + thick, B)
+                        if x2 > x1 and y2 > y1 then dxDrawRectangle(x1, y1, x2 - x1, y2 - y1, color, postGUI) end
+                    end
+                end
             end
         end
     end

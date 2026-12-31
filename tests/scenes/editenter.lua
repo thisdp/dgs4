@@ -1,5 +1,5 @@
 -- sim-viewport: 640 360
--- 单行输入框：选中文字后按回车不能把字删掉；设成同样的文字，光标和事件都不动
+-- Single-line input field: pressing enter with text selected must not delete the text; setting the same text leaves caret and events untouched
 showCursor(true) Sim.step(2)
 local edit = dgsCreateEdit(100, 100, 169, 29, "abcd efgh", false)
 addEventHandler("onDgsTextChange", edit, function() note("change", dgsGetText(edit)) end)
