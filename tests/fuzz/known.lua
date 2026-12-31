@@ -15,7 +15,6 @@ local M = {
     gridOldColumn = "GridListSelect 第四参 DGS3 为旧选中集合，DGS4 为旧列号（审查确认）。",
     dropExtra = "Drop 的 x/y/来源是 DGS4 加在 data 后面的参数（审查确认）。",
     pasteExtra = "Paste 的 mime 是 DGS4 加在 data/kind 后面的参数（审查确认）。",
-    windowCloseButton = "窗口拉边时 DGS4 会额外发内部关闭按钮的 PositionChange（审查确认）。",
     comboScrollbar = "属性审查 b813247 已接受 Combo 的额外滚动条，只归一已验证的内部生命周期序列。",
     dgs3LayerHole = "DGS3 先夹层索引再移除元素，插入空洞；渲染及滚动面板遍历空槽时报错。参见 cases/。",
     dgs3Visibility = "DGS3 dgsSetParent 不更新 visibleInherited；DGS4 按新父链立即计算可见性。",
@@ -55,7 +54,7 @@ local M = {
     shorterEdit = "5131：用短字替换输入框内容时，DGS3 保留旧负 showPos，DGS4 重新夹到可显示范围。仅记录画面原因，不跳过文本比较。",
     gridEase = "5185：同一滚动百分比的短期插值不同，停稳以后都选第 3 行；不屏蔽点选事件。",
 
-    cancellation = "两版取消时的区别有意保留；生成器不安装取消处理函数。",
+    cancellation = "DGS4 取消事件有效；DGS3 的内部处理抢在用户处理函数之前执行，取消不起作用。生成器不安装取消处理函数。",
 }
 function M.combo(a, b, order, event)
     local x,y = a[event],b[event]

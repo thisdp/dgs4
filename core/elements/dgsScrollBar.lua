@@ -9,6 +9,7 @@ scrollPosition is always 0~100; map = { min, max } decides the number shown exte
   cursorLength        thumb length: { pixels or ratio, is ratio }
 Segment ids: 1 up/left arrow, 2 trough before the thumb, 3 thumb, 4 trough after the thumb, 5 down/right arrow.
 onDgsElementScroll(scrollbar, new value, old value, new position, old position)
+A bar inside a combo box, grid list or pane fires it twice, as in DGS 3: first on that element (scrollbar, new value, old value), then on the bar itself.
 ]]
 
 local floor = math.floor
@@ -101,8 +102,8 @@ class "dgsScrollBar" { extends = { dgsElement2D },
         self:markPaint()
         local map = dt.map
         local scale = (map[2] - map[1]) / 100
-        dgsTriggerEvent("onDgsElementScroll", self, self.dt.element, position * scale + map[1], old * scale + map[1], position, old)
-        if dt.valid and dt.ownerPane and dt.ownerPane.onBarMoved then dt.ownerPane:onBarMoved(self, old * scale + map[1]) end
+        if dt.ownerPane and dt.ownerPane.onBarMoved then dt.ownerPane:onBarMoved(self, old * scale + map[1]) end
+        if dt.valid then dgsTriggerEvent("onDgsElementScroll", self, dt.element, position * scale + map[1], old * scale + map[1], position, old) end
         return true
     end,
 

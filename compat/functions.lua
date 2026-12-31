@@ -622,7 +622,18 @@ function dgsButtonRemoveForm(handle)
 end
 function dgsGetBrowser(handle) return handle end        -- Browser elements are MTA's browser itself
 
-function dgsGetRegisteredProperties(typeName) return dgsGetTypePropertyList((typeName:gsub("^dgs%-dx", "dgs-"))) end
+-- Element files load on first use; load the one that declares this type, otherwise the list would be empty
+local elementClasses = {}
+for name in ("Window Button Label Image Line CheckBox RadioButton SwitchButton ProgressBar Edit Memo ComboBox Selector ScrollBar ScrollPane ScalePane GridList TabPanel Menu DetectArea Browser EffectView CustomRenderer 3DInterface 3DText 3DImage 3DLine"):gmatch("%S+") do
+    elementClasses["dgs-" .. name:lower()] = "dgs" .. name
+end
+elementClasses["dgs-tab"] = "dgsTabPanel"
+function dgsGetRegisteredProperties(typeName)
+    if type(typeName) ~= "string" then error(dgsGenAsrt(typeName, "dgsGetRegisteredProperties", 1, "string"), 2) end
+    typeName = typeName:gsub("^dgs%-dx", "dgs-")
+    if elementClasses[typeName] then dgsNeed(elementClasses[typeName]) end
+    return dgsGetTypePropertyList(typeName)
+end
 
 -- Hit area
 function dgsApplyDetectArea(handle, area) return dgsSetProperty(need(handle, "dgsApplyDetectArea"), "dgsCollider", area) end

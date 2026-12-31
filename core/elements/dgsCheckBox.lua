@@ -7,7 +7,7 @@ state: true checked, false unchecked, nil indeterminate.
   buttonSide        whether the box is left or right of the text
   buttonAlignment   whether the box sits next to the text or against the element's edge
   buttonSize        { size, is ratio of height } or { width, height, is ratio }
-onDgsCheckBoxChange(new state, old state) fires before the change; cancelling it prevents the change.
+onDgsCheckBoxChange(new state, old state): handlers already read the new state, as in DGS 3; cancelling the event puts the old state back.
 ]]
 
 class "dgsCheckBox" { extends = { dgsElement2D },
@@ -50,12 +50,14 @@ class "dgsCheckBox" { extends = { dgsElement2D },
     setState = function(self, state)
         local old = self.dt.state
         if state == old then return true end
-        dgsTriggerEvent("onDgsCheckBoxChange", self, state, old)
-        if wasEventCancelled() or not self.dt.valid then return false end
-        self.dt.state = state
+        local dt = self.dt
+        dt.state = state
+        local accepted = dgsTriggerEvent("onDgsCheckBoxChange", self, state, old)
+        if not dt.valid then return false end
+        if not accepted and dt.state == state then dt.state = old end       -- A handler may have set another state itself
         self:markPaint()
         if gStyleHook then gStyleHook("checked", self) end
-        return true
+        return accepted
     end,
 
     onMouseDown = function(self, button)

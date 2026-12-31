@@ -93,6 +93,7 @@ class "dgsWindow" { extends = { dgsElement2D },
         b.font = "default-bold"
         b.positionAlignment = { "right" }
         b.ignoreParentTitle = true
+        b.quietMove = true                       -- Follows the window's right edge; DGS 3 fires no onDgsPositionChange for it
         local icon = type(style.closeIconImage) == "table" and dgsCreateTextureFromStyle(nil, dt.styleOwner, style.closeIconImage)
         if icon then
             local image = dgsImage(button, 0, 0, 16, 16, icon)

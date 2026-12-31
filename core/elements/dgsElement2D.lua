@@ -562,7 +562,7 @@ Update logic: compute absolute position and size
         -- handlers may delete elements or read positions, which mid-layout would corrupt elements not laid out yet.
         local parentResized = oldParentW ~= nil and (oldParentW ~= parentW or oldParentH ~= parentH)
         if parentResized and oldLocalX ~= nil then
-            if not explicitPos and (oldLocalX ~= localX or oldLocalY ~= localY) then
+            if not explicitPos and not dt.quietMove and (oldLocalX ~= localX or oldLocalY ~= localY) then
                 dgsQueueLayoutEvent("onDgsPositionChange", self, oldLocalX, oldLocalY,
                     oldParentW and oldParentW ~= 0 and oldLocalX / oldParentW or 0,
                     oldParentH and oldParentH ~= 0 and oldLocalY / oldParentH or 0)
