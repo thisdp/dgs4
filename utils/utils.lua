@@ -46,7 +46,7 @@ gDirtyList = {}
 gElementsByMTAElement = {}
 
 -- ==================== Element state management ====================
--- Use one shared table for element state such as focus and hover (see MouseData in old_dgs)
+-- Use one shared table for element state such as focus and hover (see MouseData in DGS 3)
 gElementState = {
     hovered = nil,              -- Element currently hovered by the mouse
     focused = nil,              -- Element currently focused

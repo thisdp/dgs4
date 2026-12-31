@@ -1,5 +1,5 @@
 --[[
-Source returned by the old dgsG2DLoadHooker() (from old_dgs/dgs/dgsExportedFunction.lua).
+Source returned by the old dgsG2DLoadHooker() (from its dgsExportedFunction.lua).
 After execution, gui* globals are replaced with DGS versions; native GUI functions remain in _gui*.
 
 compat/import.lua replaces $DGSRES with the current DGS resource name before returning. The old DGS resource's

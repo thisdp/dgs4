@@ -5,7 +5,7 @@ XML = os.path.join(ROOT, "dgsComponents.xml")
 ANNOT = re.compile(r"@dgsLazy\b")
 NAME = re.compile(r'^\s*(?:function\s+([A-Za-z0-9_]+)\s*\(|class\s+"([A-Za-z0-9_]+)")', re.M)
 
-skip_dirs = {"old_dgs", "tests", ".git", "utils", "preprocessor"}
+skip_dirs = {"tests", ".git", "utils", "preprocessor"}
 
 def scan():
     mapping = {}

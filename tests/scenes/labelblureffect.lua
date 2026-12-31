@@ -2,7 +2,8 @@
 -- The old dgs meta.xml did not load this plugin; for old-version comparison, the old source is executed into DGS 3 below temporarily
 local createBlurTextEffect = dgsCreateBlurTextEffect
 if not createBlurTextEffect then
-    local f = assert(fileOpen("../w/old_dgs/dgs/plugin/labelBlurEffect.lua"))
+    Sim.listed[Sim.resources.dgs.path]["plugin/labelBlurEffect.lua"] = true
+    local f = assert(fileOpen(":dgs/plugin/labelBlurEffect.lua"))
     local source = fileRead(f, fileGetSize(f))
     fileClose(f)
     local fn = assert(loadstring(source, "@labelBlurEffect.lua"))

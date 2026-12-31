@@ -1,6 +1,6 @@
 --[[
 ================================================================================
-DGS4 table utility library - table operations from old_dgs
+DGS4 table utility library - table operations from DGS 3
 ================================================================================
 ]]
 

@@ -13,7 +13,9 @@ if w then
     assert(w>=1 and w<=4096 and h>=1 and h<=4096, "bad sim viewport")
     Sim.width, Sim.height, Sim.cursor.x, Sim.cursor.y = w,h,w/2,h/2
 end
-local where = {dgs3 = os.getenv("DGS3") or "old_dgs/dgs", dgs4 = "."}
+-- dgs3 is not part of this repository: set DGS3 to a folder that holds it (https://github.com/thisdp/dgs)
+local where = {dgs3 = os.getenv("DGS3"), dgs4 = "."}
+assert(version ~= "dgs3" or where.dgs3, "set DGS3 to the folder of the old dgs")
 local dgs = Sim.load("dgs", where[version] or version)
 if Sim.errors then io.stderr:write("dgs 载入时有 ", Sim.errors, " 个错误\n") end
 Sim.resources.test = nil

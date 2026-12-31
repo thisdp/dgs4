@@ -1,5 +1,5 @@
 --[[
-The old DGS 3 object-oriented syntax (old_dgs/dgs/classlib.lua), moved to DGS4 as is.
+The old DGS 3 object-oriented syntax (its classlib.lua), moved to DGS4 as is.
 dgsImportOOPClass() returns this file's source to the caller, who loadstring's it.
 
 Adaptation for DGS4: SVG document nodes now use dgsSVGGetDocument — DGS4 no longer exposes

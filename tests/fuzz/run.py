@@ -24,7 +24,7 @@ def replay_inputs():
     tracked = subprocess.check_output(["git","ls-files","-z"],cwd=ROOT).decode().split("\0")
     fuzz = {"tests/fuzz/"+n+".lua" for n in ("fuzz","getters","known","plan")}
     return [n for n in tracked if n and (
-        n in fuzz or n.startswith("tests/sim/") or not n.startswith(("tests/","docs/","old_dgs/")))]
+        n in fuzz or n.startswith("tests/sim/") or not n.startswith(("tests/","docs/")))]
 
 
 def digest_inputs(files, base):

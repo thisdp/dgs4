@@ -2229,7 +2229,7 @@ ShaderPerformanceMonitor = {
 
 ## 13. 面向 HTML/CSS 的 DGS3 功能对齐路线
 
-原则：**对齐的是能力，不是 API 形状**。DGS3 的 60+ 个蓝图（`old_dgs/dgs/blueprints`）
+原则：**对齐的是能力，不是 API 形状**。DGS3 的 60+ 个蓝图（旧版源码的 `blueprints` 目录）
 按 CSS 概念重新归位，DGS4 用更少、更通用的原语实现。
 
 ### 13.1 能力分层与现状

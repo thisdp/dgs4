@@ -4,7 +4,7 @@ local P, G, K = dofile(basedir.."plan.lua"), dofile(basedir.."getters.lua"), dof
 local export = dofile("tests/sim/export.lua")
 local out, first, count = assert(arg[1]), tonumber(arg[2]) or 1, tonumber(arg[3]) or 1
 local graphics, minimize = arg[4] == "screens", arg[5] == "reduce"
-local refs = os.getenv("DGS3") or "old_dgs/dgs"
+local refs = assert(os.getenv("DGS3"), "set DGS3 to the folder of the old dgs (https://github.com/thisdp/dgs)")
 local function pack(...) return {n=select("#",...),...} end
 local function safe(v) return tostring(v):gsub("[\r\n\t]", " "):sub(1,4000) end
 local function err(s) return "error:"..s end
