@@ -615,7 +615,7 @@ local function pickFont(value)
     if type(value) ~= "string" then return value end
     for _, name in ipairs(dgsCSSSplitTopLevel(value, ",")) do
         name = dgsCSSResolveFont(trim(name):gsub("[\"']", ""):lower())
-        if fontBuiltIn[name] or name == "unifont" then return name end
+        if fontBuiltIn[name] then return name end
     end
     unreadable("font-family", value)
 end
@@ -714,15 +714,15 @@ local TRANSLATE = {
         if not font then            -- the one it has without style sheets
             font = dt.css and dt.css.base.font
             if font == nil then font = dt.font end
-            if not font or font == NONE then
+            if not font or font == NONE or not dgsFont.isAlive(font) then
                 local style = dgsStyleOf(dt.styleOwner)
                 local section = dt.styleSection and style[dt.styleSection]
                 font = section and section.font or style.systemFontElement
             end
         end
         local bold = value == "bold" or value == "bolder" or (tonumber(value) or 0) >= 600
-        if font == "default" and bold then out.font = "default-bold"
-        elseif font == "default-bold" and not bold then out.font = "default" end
+        local wanted = dgsFont.weight(font, bold)
+        if wanted ~= font then out.font = wanted end
     end,
     textAlign = function(out, value) out.alignment = out.alignment or {}; out.alignment[1] = HORIZONTAL[value] end,
     verticalAlign = function(out, value) out.alignment = out.alignment or {}; out.alignment[2] = VERTICAL[value] end,

@@ -42,7 +42,6 @@ All rich-text forms are normalized to text + style runs. Each run can be a strin
 Colors can be numbers, or "#FF0000", "rgba(...)". When coded is true, #RRGGBB inside a run is treated as a color code.
 ]]
 local colorOf = dgsReadColor
-local FONTS = { default = "default-bold" }          -- Only this one has a bold face among the built-in fonts
 function dgsParseRichText(value, coded)
     if type(value) ~= "table" then return tostring(value == nil and "" or value) end
     if value.text or value.image or value.texture then value = { value } end
@@ -59,12 +58,11 @@ function dgsParseRichText(value, coded)
             style = { image = image, w = e.width or e.iw or 20, h = e.height or e.ih or 20, alt = e.alt, color = colorOf(e.color),
                 link = link, linkRef = link and {} or nil }
         else
-            local font = e.bold and FONTS[e.font or "default"] or e.font
-            font = dgsCSSResolveFont(font)
+            local font = dgsCSSResolveFont(e.font)
             local sx, sy = e.scaleX or e.scale, e.scaleY or e.scale
             local bg, shadow = e.bg or e.background or e.backgroundColor, e.shadow and dgsTextShadow.parseText(e.shadow) or nil
-            if e.color or font or sx or sy or bg or shadow or link then
-                style = { color = colorOf(e.color), font = font, scaleX = sx, scaleY = sy or sx, bg = colorOf(bg), shadow = shadow,
+            if e.color or font or e.bold or sx or sy or bg or shadow or link then
+                style = { color = colorOf(e.color), font = font, bold = e.bold and true or nil, scaleX = sx, scaleY = sy or sx, bg = colorOf(bg), shadow = shadow,
                     link = link, linkRef = link and {} or nil }
             end
         end
@@ -253,6 +251,15 @@ local function heightOf(font, sy)
 end
 dgsFontHeight = heightOf
 
+-- The font of a run: its own or the one of the element, in bold when asked for
+local function fontOf(style, base)
+    if not style then return base.font end
+    local font = style.font or base.font
+    if not style.bold then return font end
+    if style.boldFrom ~= font or not dgsFont.isAlive(style.boldFont) then style.boldFrom, style.boldFont = font, dgsFont.weight(font, true) end
+    return style.boldFont
+end
+
 local function plainWidth(text, sx, font)
     if text == "" then return 0 end
     if find(text, "\t", 1, true) then text = gsub(text, "\t", "    ") end
@@ -302,7 +309,7 @@ local function rangeWidth(p, i, j, base)
         if style and style.image then
             total = total + (style.w or 16) * (stop - i + 1)
         else
-            total = total + plainWidth(runText(p, i, stop, level), style and style.scaleX or base.sx, style and style.font or base.font)
+            total = total + plainWidth(runText(p, i, stop, level), style and style.scaleX or base.sx, fontOf(style, base))
         end
         i = stop + 1
     end
@@ -412,7 +419,7 @@ function dgsLayoutParagraph(p, width, base, wrap)
                 local style, stop
                 style, stop, k = styleAt(p, i, k)
                 if style then
-                    h = max(h, style.image and (style.h or 16) or heightOf(style.font or base.font, style.scaleY or base.sy))
+                    h = max(h, style.image and (style.h or 16) or heightOf(fontOf(style, base), style.scaleY or base.sy))
                 end
                 i = stop + 1
             end
@@ -467,7 +474,7 @@ local function buildRuns(p, line, base)
         else
             local text = runText(p, i, stop, level)
             runs[#runs + 1] = { from = i, to = stop, level = level, style = style, text = text,
-                w = plainWidth(text, style and style.scaleX or base.sx, style and style.font or base.font) }
+                w = plainWidth(text, style and style.scaleX or base.sx, fontOf(style, base)) }
         end
         i = stop + 1
     end
@@ -494,7 +501,7 @@ local function offsetInRun(p, run, i, base)
         return (after ~= (run.level % 2 == 1)) and run.w or 0
     end
     local style = run.style
-    local sx, font = style and style.scaleX or base.sx, style and style.font or base.font
+    local sx, font = style and style.scaleX or base.sx, fontOf(style, base)
     if run.level % 2 == 0 then
         if i >= run.to then return run.w end
         if i < run.from then return 0 end
@@ -648,7 +655,7 @@ end
 -- fontOverride: the old shadow can use a different font
 local function drawRunText(p, run, x, y, h, L, T, R, B, color, base, postGUI, fontOverride)
     local style = run.style
-    local sx, sy, font = style and style.scaleX or base.sx, style and style.scaleY or base.sy, fontOverride or style and style.font or base.font
+    local sx, sy, font = style and style.scaleX or base.sx, style and style.scaleY or base.sy, fontOverride or fontOf(style, base)
     if x >= L and x + run.w <= R then
         put(run.text, x, y, run.w, h, L, T, R, B, color, sx, sy, font, postGUI)
         return
@@ -754,14 +761,14 @@ function dgsDrawLine(p, line, x, y, base, L, T, R, B, options)
                 elseif rotation then dgsDrawFill(run.image, ix, iy, run.w, h, applyColorAlpha(style.color or 0xFFFFFFFF, alpha), postGUI, rotation, cx - ix - run.w / 2, cy - iy - h / 2)
                 else dgsDrawClippedFill(run.image, ix, iy, run.w, h, L, T, R, B, applyColorAlpha(style.color or 0xFFFFFFFF, alpha), postGUI) end
             else
-                local h = heightOf(style and style.font or base.font, style and style.scaleY or base.sy)
+                local h = heightOf(fontOf(style, base), style and style.scaleY or base.sy)
                 local ry = floor(y + (line.h - h) / 2)
                 local styleColor = style and (style.color or style.link and linkColor)
                 local color = not tint and styleColor and applyColorAlpha(styleColor, alpha) or normal
                 local function draw(dx, dy, c, other)
                     if not rotation then return drawRunText(p, run, rx + dx, ry + dy, h, L, T, R, B, c, base, postGUI, other) end
                     dxDrawText(run.text, rx + dx, ry + dy, rx + dx + run.w, ry + dy + h, c, style and style.scaleX or base.sx, style and style.scaleY or base.sy,
-                        other or style and style.font or base.font, "left", "top", false, false, postGUI, false, false, rotation, cx, cy)
+                        other or fontOf(style, base), "left", "top", false, false, postGUI, false, false, rotation, cx, cy)
                 end
                 if shadow then
                     local around = shadow[4] == 2 and OUTLINE8 or shadow[4] and shadow[4] ~= 0 and OUTLINE4 or SINGLE

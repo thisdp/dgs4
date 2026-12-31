@@ -38,7 +38,7 @@ end
 -- ==================== Reading ====================
 
 local env = {
-    tocolor = tocolor, dxCreateFont = dxCreateFont, dxCreateScreenSource = dxCreateScreenSource,
+    tocolor = tocolor, dxCreateFont = dgsFont.create, dxCreateScreenSource = dxCreateScreenSource,
     dxCreateTexture = function(path) return dxCreateTexture(path) end,
     dxCreateShader = function(path) return dxCreateShader(path) end,
 }
@@ -211,7 +211,7 @@ function dgsSetSystemFont(font, size, bold, quality, name, res)
         style.systemFontElement = font
     else
         local path = font:find(":") and font or caller ~= resource and ":" .. getResourceName(caller) .. "/" .. font or font
-        local created = dxCreateFont(path, size or 9, bold or false, quality or "proof")
+        local created = dgsFont.create(path, size or 9, bold or false, quality or "proof")
         if created then
             style.systemFontElement = created
         else

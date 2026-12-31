@@ -63,7 +63,9 @@ fontBuiltIn = {
     ["bankgothic"] = true,
     ["diploma"] = true,
     ["beckett"] = true,
+    ["unifont"] = true,
 }
+for name in pairs(dgsFontAliases) do fontBuiltIn[name] = true end       -- "arial-bold" etc., see font.lua
 
 -- Compilation cache for conditional translation + environment for condition expressions (global lookups after setfenv go here).
 local cTranslationBuffer = {}

@@ -58,6 +58,7 @@
 	<file src="core/functions/dragDrop.lua" fileType="script" />
 	<file src="core/functions/debug.lua" fileType="script" />
 	<file src="core/functions/property.lua" fileType="script" />
+	<file src="core/functions/font.lua" fileType="script" />
 	<file src="core/functions/renderer.lua" fileType="script" />
 	<file src="core/functions/dimensionManager.lua" fileType="script" />
 	<file src="core/functions/input.lua" fileType="script" />

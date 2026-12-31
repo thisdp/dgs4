@@ -187,7 +187,7 @@ dgsRegisterProperties("dgs-switchbutton", dgsMergeProperties(
         textOff = { onSet = function(instance, value) instance:setText(nil, value) end,
             onGet = function(instance) return instance.dt.textOff end, dirty = false },
         font = { onSet = function(instance, value) instance:setFont(value) end,
-            onGet = function(instance) return instance.dt.font end, dirty = false },
+            onGet = function(instance) return dgsFont.real(instance.dt.font) end, dirty = false },
         textSize = { onSet = function(instance, sx, sy)
             if type(sx) == "table" then sx, sy = sx[1], sx[2] end
             instance:setTextSize(sx, sy)

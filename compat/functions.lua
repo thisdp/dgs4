@@ -245,15 +245,17 @@ function dgsGetText(handle)
     return instance.dt.props.text or false
 end
 
+-- The same file, size, weight and quality give a resource the same font again (font.lua)
 function dgsCreateFont(path, size, bold, quality)
-    return dxCreateFont(dgsGetCallerPath(path), size, bold, quality)
+    if type(path) ~= "string" then error(dgsGenAsrt(path, "dgsCreateFont", 1, "string"), 2) end
+    return dgsFont.share(dgsGetCallerPath(path), size, bold, quality, sourceResource or resource)
 end
 setter("dgsSetFont", function(instance, font)
     if instance.setFont then instance:setFont(font) else dgsStoreData(instance, "font", font) end
 end)
 function dgsGetFont(handle)
     local instance = need(handle, "dgsGetFont")
-    return instance.dt.font or instance.dt.props.font
+    return dgsFont.real(instance.dt.font) or instance.dt.props.font
 end
 
 -- ==================== Sound ====================

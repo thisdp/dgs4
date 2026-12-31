@@ -152,6 +152,28 @@ function dgsDrawProvider(x, y, w, h, u, v, us, vs, image, rot, rx, ry, color, po
     return true
 end
 
+local aliases = dgsFontAliases
+
+-- Bold text of a font without a bold face: copies next to each other (font.lua). Returns the font to draw the text itself with
+local function drawCopies(alias, text, l, t, r, b, color, sx, sy, ax, ay, clip, wrap, ...)
+    local font = alias.font
+    if alias.thick then
+        local reach, count = dgsFont.getSteps(font)
+        for i = 1, count do
+            local step, left, right = floor(reach * i / count + 0.5), l, r
+            -- MTA divides positions by the scale and rounds them down, so only multiples of the scale really move the text;
+            -- the hundredth keeps 25.9999 from becoming 25. The box only gets smaller, so that clipping still works;
+            -- but wrapped text needs its width
+            if wrap then left, right = l + (step + 0.01) * sx, r + (step + 0.01) * sx
+            elseif ax == "right" then right = r - (step - 0.01) * sx
+            elseif ax == "center" then left = l + (2 * step + 0.01) * sx
+            else left = l + (step + 0.01) * sx end
+            dxDrawText(text, left, t, right, b, color, sx, sy, font, ax, ay, clip, wrap, ...)
+        end
+    end
+    return font
+end
+
 -- MTA's dxDrawText has two forms: one scale number, or two numbers for X and Y. They are normalized to two here.
 function dxDrawText(text, l, t, r, b, color, sx, sy, font, ax, ay, clip, wrap, postGUI, coded, sub, rot, rcx, rcy, spacing, ...)
     if type(sy) ~= "number" and sy ~= nil then
@@ -160,15 +182,19 @@ function dxDrawText(text, l, t, r, b, color, sx, sy, font, ax, ay, clip, wrap, p
     r, b = r or l, b or t
     sx = sx or 1
     sy = sy or sx
+    font = font or "default"
+    if aliases[font] then
+        font = drawCopies(aliases[font], text, l, t, r, b, color, sx, sy, ax or "left", ay, clip, wrap, postGUI, coded, sub, rot, rcx, rcy, spacing)
+    end
     local ops = rec
     if not ops then
-        return rawText(text, l, t, r, b, color or 0xFFFFFFFF, sx, sy, font or "default", ax or "left", ay or "top",
+        return rawText(text, l, t, r, b, color or 0xFFFFFFFF, sx, sy, font, ax or "left", ay or "top",
             clip or false, wrap or false, postGUI and not target or false, coded or false, sub or false,
             rot or 0, rcx or 0, rcy or 0, spacing or 0)
     end
     local n = ops.n
     ops[n + 1], ops[n + 2], ops[n + 3], ops[n + 4], ops[n + 5], ops[n + 6] = OP_TEXT, text, l, t, r, b
-    ops[n + 7], ops[n + 8], ops[n + 9], ops[n + 10], ops[n + 11], ops[n + 12] = color or 0xFFFFFFFF, sx, sy, font or "default", ax or "left", ay or "top"
+    ops[n + 7], ops[n + 8], ops[n + 9], ops[n + 10], ops[n + 11], ops[n + 12] = color or 0xFFFFFFFF, sx, sy, font, ax or "left", ay or "top"
     ops[n + 13], ops[n + 14], ops[n + 15], ops[n + 16], ops[n + 17] = clip or false, wrap or false, postGUI or false, coded or false, sub or false
     ops[n + 18], ops[n + 19], ops[n + 20], ops[n + 21] = rot or 0, rcx or 0, rcy or 0, spacing or 0
     ops.n = n + 21
@@ -179,6 +205,7 @@ end
 -- The hot path avoids dxDrawText's overload/default dispatch and does not record a fixed list of arguments.
 function dgsDrawPlainText(text, l, t, r, b, color, sx, sy, font, ax, ay, clip, postGUI)
     font = font or "default"
+    if aliases[font] then font = drawCopies(aliases[font], text, l, t, r, b, color, sx, sy, ax or "left", ay, clip, false, postGUI) end
     local ops = rec
     if not ops then
         return rawText(text, l, t, r, b, color, sx, sy, font, ax or "left", ay, clip or false, false,

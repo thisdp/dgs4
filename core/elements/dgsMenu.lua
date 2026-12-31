@@ -563,7 +563,7 @@ dgsRegisterProperties("dgs-menu", dgsMergeProperties(
     dgsPlainProperties("paint", "bgColor", "bgImage", "itemColor", "itemImage", "itemTextColor", "itemIconOffset", "separatorTextColor",
         "separatorLine", "arrowOffset", "shadow"),
     dgsPlainProperties("none", "autoHide"), layout, {
-        font = { onSet = function(self, font) self:setFont(font) self:itemsChanged() end, onGet = function(self) return self.dt.font end, dirty = false },
+        font = { onSet = function(self, font) self:setFont(font) self:itemsChanged() end, onGet = function(self) return dgsFont.real(self.dt.font) end, dirty = false },
         preSelect = { readOnly = true, onGet = function(self) return self.dt.preSelect end },
         subMenu = handleOf("subMenu"), rootMenu = handleOf("root"),
         itemData = { readOnly = true, onGet = function(self) return asLegacy(self.dt.items, 0) end },

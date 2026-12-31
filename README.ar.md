@@ -148,7 +148,7 @@ dgsSetCSS(dgsCreateButton(340, 60, 200, 40, "one element", false), "border: 2px 
 
 ![بطاقة منسّقة باستخدام CSS](docs/css.png)
 
-يمكن أن تستخدم المحدِّدات النوع و`.class` و`#id` (الخاصية `id`) و`[name=value]` و`>` و`+` و`~` و`:hover` و`:active` و`:focus` و`:checked` و`:disabled` و`:nth-child()` و`:not()`. يضبط كل تصريح خاصية DGS التي تحمل الاسم نفسه بصيغة camelCase، فمثلًا `row-height` هي `rowHeight`. وعندما لا يعود التصريح منطبقًا تستعيد الخاصية قيمتها السابقة. تدعم محدِّدات الخصائص أيضًا `^=` و`$=` و`*=` و`~=` و`|=`. ويمكن كتابة الأطوال بـ`px` و`%` و`em` و`rem` و`vw` و`vh` و`calc()` و`min()` و`max()` و`clamp()`، ولا تقبل `margin` و`padding` و`gap` النسب المئوية.
+يمكن أن تستخدم المحدِّدات النوع و`.class` و`#id` (الخاصية `id`) و`[name=value]` و`>` و`+` و`~` و`:hover` و`:active` و`:focus` و`:checked` و`:disabled` و`:nth-child()` و`:not()`. يضبط كل تصريح خاصية DGS التي تحمل الاسم نفسه بصيغة camelCase، فمثلًا `row-height` هي `rowHeight`. وعندما لا يعود التصريح منطبقًا تستعيد الخاصية قيمتها السابقة. تدعم محدِّدات الخصائص أيضًا `^=` و`$=` و`*=` و`~=` و`|=`. ويمكن كتابة الأطوال بـ`px` و`%` و`em` و`rem` و`vw` و`vh` و`calc()` و`min()` و`max()` و`clamp()`، ولا تقبل `margin` و`padding` و`gap` النسب المئوية. تعمل `font-weight: bold` وكذلك `bold = true` في النص المنسق مع كل الخطوط: خطوط `dgsCreateFont` تُحمَّل مرة ثانية بنسخة عريضة، أما الخطوط التي لا يعرف DGS ملفها فتُرسم عدة مرات بإزاحة بسيطة.
 
 تقبل `dgsAddStyleSheet` أيضًا مسار ملف `.css`. وهي تشمل العناصر التي ينشئها موردك فقط، وتشمل عناصر جميع الموارد إذا كان الوسيط الثاني `true`. ويمكن ضبط `borderRadius` و`border` و`backgroundColor` و`backgroundImage` بواسطة `dgsSetProperty` كذلك.
 

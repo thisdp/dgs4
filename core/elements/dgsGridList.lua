@@ -1632,7 +1632,7 @@ dgsRegisterProperties("dgs-gridlist", dgsMergeProperties(
         "rowTextPosOffset", "rowShadow", "rowWordBreak", "rowFont", "rowImageStyle", "itemPadding", "itemColorTemplate", "sectionFont",
         "sectionColumnOffset", "defaultColumnOffset", "colorCoded", "clip", "sortEnabled", "defaultSortFunctions", "defaultSortIcons", "rowSelect"),
     dgsPlainProperties("none", "multiSelection", "enableNavigation", "autoSort", "itemClick"), {
-        font = { dirty = false, onSet = function(instance, font) instance:setFont(font) end, onGet = function(instance) return instance.dt.font end },
+        font = { dirty = false, onSet = function(instance, font) instance:setFont(font) end, onGet = function(instance) return dgsFont.real(instance.dt.font) end },
         selectionMode = through("setSelectionMode", "getSelectionMode"),
         sortColumn = through("setSortColumn", "getSortColumn"),
         sortFunction = through("setSortFunction", "getSortFunction"),

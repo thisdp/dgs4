@@ -33,6 +33,7 @@
 	<script src="core/functions/drawable.lua" />
 	<script src="core/functions/property.lua" />
 	<!-- renderer replaces dx* with "recordable" versions; it must come before every file that draws -->
+	<script src="core/functions/font.lua" />
 	<script src="core/functions/renderer.lua" />
 	<script src="core/functions/dimensionManager.lua" />
 	<script src="core/functions/shadowSpec.lua" />

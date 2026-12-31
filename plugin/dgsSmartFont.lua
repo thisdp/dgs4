@@ -96,7 +96,7 @@ Font Creation and Retrieval
         end
 
         -- Create new font
-        local font = dxCreateFont(name, size, bold, quality)
+        local font = dgsFont.create(name, size, bold, quality)
         if not isElement(font) then return false end
 
         self.dt.fontCache[cacheKey] = {

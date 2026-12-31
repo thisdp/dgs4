@@ -89,7 +89,7 @@ end
 function dgsGetElementFont(element)
     local dt = element.dt
     local font = dt.font
-    if font and (type(font) == "string" or isElement(font)) then return dgsCSSResolveFont(font) end
+    if font and dgsFont.isAlive(font) then return dgsCSSResolveFont(font) end
     local style = dgsStyleOf(dt.styleOwner)
     local section = dt.styleSection and style[dt.styleSection]
     return dgsCSSResolveFont(section and section.font or style.systemFontElement)
@@ -262,7 +262,7 @@ function dgsTextProperties()
         },
         font = {
             onSet = function(instance, font) instance:setFont(font) end,
-            onGet = function(instance) return instance.dt.font end, dirty = false,
+            onGet = function(instance) return dgsFont.real(instance.dt.font) end, dirty = false,
         },
         textSize = {
             onSet = function(instance, sx, sy)
