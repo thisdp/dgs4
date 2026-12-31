@@ -11,10 +11,11 @@ Style sheets
     ]])
     dgsAddClass(panel, "menu")
 
-Selectors   type (button, dgs-button), *, .class, #id, [name], [name=value], :not(...), descendant, >, +, ~, commas
+Selectors   type (button, dgs-button), *, .class, #id, [name], [name=value] (also ^= $= *= ~= |=), :not(...),
+            descendant, >, +, ~, commas
 States      :hover :active :focus :focus-within :enabled :disabled :checked
 Structure   :root :first-child :last-child :only-child :nth-child(...) :empty
-Values      var(--name, fallback), inherit, !important, @media (min-width: ...)
+Values      var(--name, fallback), inherit, !important, @media (min-width: ...), calc(), min(), max(), clamp()
 
 :root is not an element: it is what all top level elements are in. Use it for variables, color and fonts.
 
@@ -76,6 +77,24 @@ local function readNth(text)
     if tonumber(text) then return 0, tonumber(text) end
 end
 
+-- What stood in the [...] of the selectors being read; there it is replaced by [number], as it may contain anything
+local boxed = {}
+local function restoreBoxed(text) return (text:gsub("%[(%d+)%]", function(n) return "[" .. (boxed[tonumber(n)] or n) .. "]" end)) end
+
+-- name, name=value, name^="value" i
+local function readAttribute(text)
+    local name, rest = text:match("^%s*([%w_%-]+)%s*(.-)%s*$")
+    if not name then return end
+    if rest == "" then return { name = name } end
+    local how, value = rest:match("^([~|^$*]?)=%s*(.-)$")
+    if not how then return end
+    local quote, inner, flag = value:match("^([\"'])(.*)%1%s*([iIsS]?)$")
+    if quote then value = inner
+    elseif value:find("[%s\"']") then return end
+    local ignoreCase = flag == "i" or flag == "I"
+    return { name = name, how = how, value = ignoreCase and value:lower() or value, ignoreCase = ignoreCase }
+end
+
 local readCompound
 
 -- One part of a selector without combinators: button.primary#ok:hover
@@ -89,8 +108,9 @@ function readCompound(text)
         elseif mark == "[" then
             local inside, finish = text:match("^%[([^%]]*)%]()", at)
             if not inside then return end
-            local name, value = inside:match("^%s*([%w_%-]+)%s*=%s*(.-)%s*$")
-            part.attributes[#part.attributes + 1] = { name or trim(inside), value and value:gsub("^[\"'](.*)[\"']$", "%1") or nil }
+            local item = readAttribute(boxed[tonumber(inside)] or inside)
+            if not item then return end
+            part.attributes[#part.attributes + 1] = item
             part.middle, at = part.middle + 1, finish
         else
             local name, finish = text:match("^([%w_%-]+)()", mark:find("[.#:]") and at + 1 or at)
@@ -167,6 +187,28 @@ local function splitOutside(text, separator)
     return parts
 end
 
+local WEIGHT = { normal = true, bold = true, bolder = true, lighter = true }
+
+-- "bold 16px sans" -> { fontWeight = "bold", fontSize = "16px", fontFamily = "sans" }.
+-- nil when there is no size in it: then it is the name of a font, as in DGS
+local function readFont(value)
+    if type(value) ~= "string" then return end
+    local out, family = { fontWeight = "normal" }, nil
+    for _, token in ipairs(splitOutside(value:gsub("%s+", " "), " ")) do
+        local size, lineHeight = token:match("^([^/]+)(/?.*)$")
+        if family then family[#family + 1] = token
+        elseif WEIGHT[token] or token:find("^%d00$") then out.fontWeight = token
+        elseif token == "italic" or token == "oblique" or token == "small-caps" then complain("font: '" .. token .. "' is not supported")
+        elseif size and type(dgsCSSParseUnit(size)) == "table" then
+            out.fontSize, family = size, {}
+            if lineHeight ~= "" then complain("font: a line height is not supported") end
+        else return end
+    end
+    if not family or not family[1] then return end
+    out.fontFamily = table.concat(family, " ")
+    return out
+end
+
 local function addDeclaration(list, name, value, base)
     local important = false
     if type(value) == "string" then
@@ -177,6 +219,12 @@ local function addDeclaration(list, name, value, base)
                 return "url(" .. (path:find(":", 1, true) and path or base .. path:gsub("^/", "")) .. ")"
             end)
         end
+    end
+    local parts = name == "font" and readFont(value)
+    if parts then
+        for key, item in pairs(parts) do list[key] = { item, important } end
+        list.font = nil
+        return
     end
     list[camel(name)] = { value, important }
 end
@@ -198,31 +246,78 @@ local function readDeclarations(source, base)
     return list
 end
 
-local function mediaMatches(query)
+-- Pixels of a length that does not belong to an element: 40em, 50vw, calc(20px + 1rem). nil when it is none
+local function plainPixels(value)
+    local unit = dgsCSSParseUnit(value)
+    if type(unit) ~= "table" or unit.u == 1 or unit.u == 2 or unit.u == 4 or unit.relative then return end
+    return dgsCSSCompute(unit, function(one)
+        if one.u == 5 or one.u == 6 then return one.v / 100 * select(one.u - 4, guiGetScreenSize()) end
+        return (one.u == 7 or one.u == 8) and one.v * gRootFontSize or one.v
+    end)
+end
+
+-- (min-width: 800px). nil when it cannot be read
+local function mediaFeature(text)
     local width, height = guiGetScreenSize()
-    for _, option in ipairs(dgsCSSSplitTopLevel(query, ",")) do
-        local fits = true
-        for name, value in option:gmatch("%(%s*([%w%-]+)%s*:%s*(.-)%s*%)") do
-            local number = dgsCSSParseLength(value) or 0
-            if name == "min-width" then fits = fits and width >= number
-            elseif name == "max-width" then fits = fits and width <= number
-            elseif name == "min-height" then fits = fits and height >= number
-            elseif name == "max-height" then fits = fits and height <= number
-            elseif name == "orientation" then fits = fits and (value == "portrait") == (height > width)
-            else complain("unknown media feature " .. name); fits = false end
-        end
-        if fits then return true end
+    local name, value = text:match("^%(%s*([%w%-]+)%s*:%s*(.-)%s*%)$")
+    if name == "orientation" and (value == "portrait" or value == "landscape") then return (value == "portrait") == (height > width) end
+    local limit, side = (name or ""):match("^(%a-)%-?(%a+)$")
+    local number = value and plainPixels(value)
+    if not number or side ~= "width" and side ~= "height" then return end
+    local size = side == "width" and width or height
+    if limit == "min" then return size >= number elseif limit == "max" then return size <= number
+    elseif limit == "" then return size == number end
+end
+
+-- "screen and (min-width: 800px)", "not (max-width: 800px)", "not all and (orientation: portrait)". nil when it cannot be read
+local function mediaOption(text)
+    local negate, rest = false, text:gsub("^only%s+", "")
+    local after = rest:match("^not%s+(.*)$") or rest:match("^not(%(.*)$")
+    if after then negate, rest = true, after end
+    local fits, first = true, true
+    while true do
+        local part, finish = rest:match("^(%b())%s*()")
+        if not part and first then
+            part, finish = rest:match("^(%a+)%s*()")
+            if part == "print" or part == "speech" then fits = false
+            elseif part ~= "screen" and part ~= "all" then return end
+        elseif part then
+            local found = mediaFeature(part)
+            if found == nil then return end
+            fits = fits and found
+        else return end
+        first, rest = false, rest:sub(finish)
+        if rest == "" then break end
+        rest = rest:match("^and%s*(.*)$")
+        if not rest then return end
     end
-    return false
+    return fits ~= negate
+end
+
+local function mediaMatches(query)
+    query = trim(query:lower():gsub("%s+", " "))
+    if query == "" then return true end
+    local result = false
+    for _, option in ipairs(dgsCSSSplitTopLevel(query, ",")) do
+        local fits = mediaOption(trim(option))
+        if fits == nil then complain("cannot read '@media " .. trim(option) .. "'") end
+        result = result or fits or false
+    end
+    return result
 end
 
 local function addRule(sheet, selectors, declarations)
+    boxed = {}
+    selectors = selectors:gsub("%b[]", function(inside)
+        boxed[#boxed + 1] = inside:sub(2, -2)
+        return "[" .. #boxed .. "]"
+    end)
     for _, text in ipairs(dgsCSSSplitTopLevel(selectors, ",")) do
         local selector = readSelector(text)
         if selector then
             sheet.rules[#sheet.rules + 1] = { selector = selector, declarations = declarations, sheet = sheet, order = #sheet.rules }
         else
-            complain("cannot read the selector '" .. trim(text) .. "'")
+            complain("cannot read the selector '" .. trim(restoreBoxed(text)) .. "'")
         end
     end
 end
@@ -230,6 +325,12 @@ end
 local function readText(sheet, text, base)
     local at = 1
     while true do
+        local statement, after = text:match("^%s*(@[%w%-]+)[^{};]*;()", at)        -- @import url(a.css);
+        while statement do
+            if statement ~= "@charset" then complain(statement .. " is not supported") end
+            at = after
+            statement, after = text:match("^%s*(@[%w%-]+)[^{};]*;()", at)
+        end
         local head, block, finish = text:match("^%s*([^{}]-)%s*(%b{})()", at)
         if not head then break end
         block = block:sub(2, -2)
@@ -296,6 +397,22 @@ local function attribute(element, name)
     return dgsHasProperty(element, name) and dgsGetProperty(element, name) or nil
 end
 
+local function matchesAttribute(value, item)
+    if value == nil or value == false then return false end
+    if not item.how then return true end
+    if type(value) == "table" then return false end
+    value = tostring(value)
+    if item.ignoreCase then value = value:lower() end
+    local how, want = item.how, item.value
+    if how == "" then return value == want end
+    if want == "" then return false end
+    if how == "^" then return value:sub(1, #want) == want
+    elseif how == "$" then return value:sub(-#want) == want
+    elseif how == "*" then return value:find(want, 1, true) ~= nil
+    elseif how == "~" then return not want:find("%s") and (" " .. value:gsub("%s", " ") .. " "):find(" " .. want .. " ", 1, true) ~= nil end
+    return value == want or value:sub(1, #want + 1) == want .. "-"         -- |=
+end
+
 local function matchesPart(element, part)
     if part.root then return false end
     local dt = element.dt
@@ -306,8 +423,7 @@ local function matchesPart(element, part)
         if not (classes and classes[name]) then return false end
     end
     for _, item in ipairs(part.attributes) do
-        local value = attribute(element, item[1])
-        if value == nil or value == false or item[2] and tostring(value) ~= item[2] then return false end
+        if not matchesAttribute(attribute(element, item.name), item) then return false end
     end
     for _, state in ipairs(part.states) do
         if not hasState(element, state) then return false end
@@ -479,21 +595,62 @@ local function textProperty(out, index, kind, suffix, value)
     return found
 end
 
+local function unreadable(name, value) complain("cannot read '" .. name .. ": " .. tostring(value) .. "'") end
+
 -- Font sizes: DGS scales a font, 1em is the height of the font at scale 1
 local function fontScale(value)
     if type(value) == "number" then return value end
     local unit = dgsCSSParseUnit(value)
-    if type(unit) ~= "table" then return tonumber(unit) end
-    if unit.u == 2 then return unit.v / 100 elseif unit.u == 7 or unit.u == 8 then return unit.v end
-    return unit.v / gRootFontSize
+    if type(unit) == "table" and unit.u ~= 1 and unit.u ~= 4 then
+        local height = dgsCSSCompute(unit, function(one)
+            return one.u == 2 and one.v / 100 * gRootFontSize or plainPixels(one)
+        end)
+        if height >= 0 then return height / gRootFontSize end
+    end
+    unreadable("font-size", value)
+end
+
+-- The first font of the list that exists
+local function pickFont(value)
+    if type(value) ~= "string" then return value end
+    for _, name in ipairs(dgsCSSSplitTopLevel(value, ",")) do
+        name = dgsCSSResolveFont(trim(name):gsub("[\"']", ""):lower())
+        if fontBuiltIn[name] or name == "unifont" then return name end
+    end
+    unreadable("font-family", value)
+end
+
+-- What calc(), em, rem, vw and vh come to for properties that only know pixels. Percentages stay as they are.
+local function toPixels(value, element, all)
+    if type(value) ~= "string" or not value:find("[%(ervREV]") then return value end
+    local function pixelsOf(unit)
+        if unit.u ~= 7 then return plainPixels(unit) end
+        local scale = all.fontSize and fontScale(all.fontSize)
+        if scale then return unit.v * dxGetFontHeight(scale, "default") end
+        return element:resolveValue(unit)
+    end
+    local out = splitOutside(value, " ")
+    for i, token in ipairs(out) do
+        local body, comma = token:match("^(.-)(,?)$")
+        local unit = body ~= "" and dgsCSSParseUnit(body)
+        if type(unit) == "table" and unit.u >= 5 and not unit.relative then
+            local number = dgsCSSCompute(unit, pixelsOf)
+            out[i] = ("%.6g"):format(number) .. (unit.number and "" or "px") .. comma
+        end
+    end
+    return table.concat(out, " ")
 end
 
 local HORIZONTAL = { left = "left", right = "right", center = "center", start = "left", ["end"] = "right" }
 local VERTICAL = { top = "top", bottom = "bottom", middle = "center", center = "center" }
 
+-- Anything dgsSetSize and dgsSetPosition understand
+local function isLength(value) return type(value) ~= "string" or type(dgsCSSParseUnit(value)) == "table" end
+
 local function edge(axis, side)
     return function(out, value)
         if value == "auto" then return end
+        if not isLength(value) then return unreadable(side or axis, value) end
         out[axis] = value
         if side then
             out.positionAlignment = out.positionAlignment or {}
@@ -502,20 +659,36 @@ local function edge(axis, side)
     end
 end
 
+local function measure(name)
+    return function(out, value)
+        local unit = type(value) == "string" and dgsCSSParseUnit(value)
+        if not isLength(value) or type(unit) == "table" and unit.v and unit.v < 0 then return unreadable(name, value) end
+        out[name] = value
+    end
+end
+
+-- Pixels as a number; percentages and the like stay text, as they depend on the parent
 local function limit(property, slot)
     return function(out, value)
         out[property] = out[property] or {}
-        out[property][slot] = dgsCSSParseLength(tostring(value))
+        if value == "none" or value == "auto" then return end
+        local unit = dgsCSSParseUnit(value)
+        if type(value) ~= "number" and (type(unit) ~= "table" or unit.u == 1 or unit.u == 4) then return unreadable(property, value) end
+        out[property][slot] = type(unit) == "table" and (unit.u == 3 and unit.v or value) or value
     end
 end
 
 -- function(out, value, element, index, all): puts DGS properties into out
 local TRANSLATE = {
     left = edge("left"), top = edge("top"), right = edge("left", "right"), bottom = edge("top", "bottom"),
-    width = function(out, value) out.width = value end,
-    height = function(out, value) out.height = value end,
+    width = measure("width"), height = measure("height"),
     minWidth = limit("minSize", 1), minHeight = limit("minSize", 2), maxWidth = limit("maxSize", 1), maxHeight = limit("maxSize", 2),
-    opacity = function(out, value) out.alpha = tonumber(value) end,
+    opacity = function(out, value)
+        local text = type(value) == "string" and value:match("^([%d%.]+)%%$")
+        local unit = not text and type(value) == "string" and dgsCSSParseUnit(value)
+        out.alpha = text and tonumber(text) / 100 or tonumber(value) or type(unit) == "table" and unit.number and dgsCSSCompute(unit) or nil
+        if not out.alpha then unreadable("opacity", value) end
+    end,
     visibility = function(out, value) if value ~= "visible" then out.visible = false elseif out.visible == nil then out.visible = true end end,
     display = function(out, value, element, index)
         if value == "none" then out.visible = false return end
@@ -533,9 +706,20 @@ local TRANSLATE = {
         local scale = fontScale(value)
         if scale then textProperty(out, index, typeNames[element.dt.type], "TextSize", { scale, scale }) end
     end,
-    fontFamily = function(out, value) out.font = type(value) == "string" and dgsCSSResolveFont(value:gsub(",.*", ""):gsub("[\"']", "")) or value end,
+    fontFamily = function(out, value, element, index) if index.font then out.font = pickFont(value) or out.font end end,
+    font = function(out, value, element, index) if index.font then out.font = out.font or pickFont(value) end end,
     fontWeight = function(out, value, element, index, all)
-        local font = out.font or all.font or element.dt.font
+        if not index.font then return end
+        local dt, font = element.dt, out.font
+        if not font then            -- the one it has without style sheets
+            font = dt.css and dt.css.base.font
+            if font == nil then font = dt.font end
+            if not font or font == NONE then
+                local style = dgsStyleOf(dt.styleOwner)
+                local section = dt.styleSection and style[dt.styleSection]
+                font = section and section.font or style.systemFontElement
+            end
+        end
         local bold = value == "bold" or value == "bolder" or (tonumber(value) or 0) >= 600
         if font == "default" and bold then out.font = "default-bold"
         elseif font == "default-bold" and not bold then out.font = "default" end
@@ -559,7 +743,9 @@ local TRANSLATE = {
 }
 -- These have to come after the others
 local LATE = { fontWeight = 1, visibility = 1, backgroundColor = 1, backgroundImage = 1 }
-local STRINGS = { border = true, boxShadow = true, borderRadius = true, margin = true, padding = true }
+local STRINGS = { border = true, boxShadow = true, borderRadius = true, margin = true, padding = true, gap = true }
+local SIDES = { margin = true, padding = true, gap = true, spacing = true }     -- only pixels
+local OWN_UNITS = { flex = true, flexBasis = true, gridTemplateColumns = true, gridTemplateRows = true, columns = true, text = true }
 local INHERITED = { "color", "fontFamily", "fontSize", "fontWeight", "textAlign" }
 
 -- "12px" -> 12, "4px 8px" -> { 4, 8 }, "red blue" -> two colors
@@ -591,6 +777,12 @@ local function translate(element, all)
         local entry = index[name]
         if not entry and element.noLifeEvents or element.dt.type == "dgs-combobox-Box" then return end      -- a part of a control
         if not entry then return complain("'" .. name .. "' is not a property of " .. typeNames[element.dt.type]) end
+        if not OWN_UNITS[name] then value = toPixels(value, element, all) end
+        if SIDES[name] and type(value) == "string" then
+            for token in value:gmatch("%S+") do
+                if not token:find("^[+-]?%d*%.?%d*p?x?$") then return unreadable(name, value) end
+            end
+        end
         if entry.plain then value = plainValue(value, entry)
         elseif type(value) == "string" and not STRINGS[name] then
             if value == "true" then value = true elseif value == "false" then value = false
@@ -813,6 +1005,13 @@ local function compute(element)
         end
         all[name] = value
     end
+    local font = readFont(all.font)             -- "bold 16px sans" that came from a variable
+    if font then
+        all.font = nil
+        for name, value in pairs(font) do
+            if all[name] == nil then all[name] = value end
+        end
+    end
     for _, name in ipairs(INHERITED) do
         if all[name] ~= nil then
             own = own or setmetatable({}, { __index = above })
@@ -970,7 +1169,7 @@ function dgsAddStyleSheet(css, everywhere)
         table.sort(names)           -- a Lua table has no order; equally strong rules follow the alphabet
         for _, name in ipairs(names) do
             if name:find("^@media") then
-                if mediaMatches(name) then
+                if mediaMatches(name:gsub("^@media", "")) then
                     for inner, declarations in pairs(css[name]) do addRule(sheet, inner, readDeclarations(declarations, base)) end
                 end
             else

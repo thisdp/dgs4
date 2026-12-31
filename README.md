@@ -122,7 +122,7 @@ dgsSetCSS(dgsCreateButton(340, 60, 200, 40, "one element", false), "border: 2px 
 
 ![Card styled with CSS](docs/css.png)
 
-Selectors can use types, `.class`, `#id` (the `id` property), `[name=value]`, `>`, `+`, `~`, `:hover`, `:active`, `:focus`, `:checked`, `:disabled`, `:nth-child()` and `:not()`. A declaration sets the DGS property of the same name in camelCase, so `row-height` is `rowHeight`; when it no longer applies, the property gets its earlier value back.
+Selectors can use types, `.class`, `#id` (the `id` property), `[name=value]`, `>`, `+`, `~`, `:hover`, `:active`, `:focus`, `:checked`, `:disabled`, `:nth-child()` and `:not()`. A declaration sets the DGS property of the same name in camelCase, so `row-height` is `rowHeight`; when it no longer applies, the property gets its earlier value back. Attribute selectors also know `^=`, `$=`, `*=`, `~=` and `|=`. Lengths can be `px`, `%`, `em`, `rem`, `vw`, `vh`, `calc()`, `min()`, `max()` and `clamp()`; `margin`, `padding` and `gap` take no percentages.
 
 `dgsAddStyleSheet` also takes the path of a `.css` file. It covers the controls your resource creates, and those of all resources when the second argument is `true`. `borderRadius`, `border`, `backgroundColor` and `backgroundImage` work with `dgsSetProperty` too.
 

@@ -59,6 +59,13 @@ function dgsPlainLength(value, whole)
     if type(value) == "table" and value.u == 2 and whole then return value.v / 100 * whole end
 end
 
+-- "50%" as a size limit -> its parsed form, false when it cannot be read
+local limitUnits = setmetatable({}, { __index = function(known, text)
+    local unit = dgsCSSParseUnit(text)
+    known[text] = type(unit) == "table" and unit.u ~= 1 and unit.u ~= 4 and unit or false
+    return known[text]
+end })
+
 class "dgsElement2D" { extends = {dgsElement},
     dgsElement2D = function(self, elementType, element)
         dgsElement.dgsElement(self, elementType or "dgs-element2d", element)
@@ -191,6 +198,7 @@ unitCode:
   7 = em  (multiple of own font size)
   8 = rem (multiple of root font size)
   9 = fn  (dynamic function, stored in the value itself)
+  10 = calc() / min() / max() / clamp()
 ================================================================================
 ]]
 
@@ -216,6 +224,7 @@ Argument formats:
   "30vh"      "30vh"     percentage of screen height
   "1.5em"     "1.5em"    multiple of own font size
   "2rem"      "2rem"     multiple of root font size
+  "calc(100% - 20px)"    also min(), max() and clamp()
   function    fn(...)    dynamic computation
   nil         nil        keep the current value
 
@@ -280,11 +289,15 @@ Argument formats:
         local place = self:getPlace()
         if place then return place[3], place[4] end
         local w, h = self.dt.size.w, self.dt.size.h
-        if type(w) == "number" and type(h) == "number" then return w, h end
+        local limited = self.dt.minSize or self.dt.maxSize
+        if not limited and type(w) == "number" and type(h) == "number" then return w, h end
         local pw, ph
-        if type(w) == "table" and w.u == 2 or type(h) == "table" and h.u == 2 then pw, ph = self:getParentSize() end
+        if limited or type(w) == "table" and w.u == 2 or type(h) == "table" and h.u == 2 then pw, ph = self:getParentSize() end
         w, h = dgsPlainLength(w, pw), dgsPlainLength(h, ph)
-        if w and h then return w, h end
+        if w and h then
+            if limited then return self:clampSize(w, h, pw, ph) end
+            return w, h
+        end
         dgsUpdateDirtyElements()                    -- auto, fr and the like are only known after the real layout pass
         return self.dt.cache.exactW or 0, self.dt.cache.exactH or 0
     end,
@@ -296,12 +309,7 @@ Argument formats:
         local x, y = self.dt.position.x, self.dt.position.y
         if type(x) == "number" and type(y) == "number" then return x, y end
         local pw, ph = self:getParentSize()
-        x, y = dgsPlainLength(x, pw), dgsPlainLength(y, ph)
-        if x and y then return x, y end
-        dgsUpdateDirtyElements()
-        local cache, parent = self.dt.cache, self.parent and self.parent.dt.cache
-        if parent and parent.inner and not self.dt.ignoreContentOffset then parent = parent.inner end
-        return cache.exactX - (parent and parent.exactX or 0), cache.exactY - (parent and parent.exactY or 0)
+        return self:resolveValue(x, pw, "x"), self:resolveValue(y, ph, "y")
     end,
 
     -- The { x, y, width, height } assigned by a layout container (dgsLayout), relative to the parent. nil when not in a layout
@@ -344,11 +352,11 @@ Argument formats:
         local align = dt.positionAlignment
         if align and align[1] == "right" then dx = -dx end
         if align and align[2] == "bottom" then dy = -dy end
-        local function move(value, delta, whole)
+        local function move(value, delta, whole, axis)
             if type(value) == "table" and value.u == 2 then return { u = 2, v = value.v + delta / whole * 100 } end
-            return (type(value) == "number" and value or type(value) == "table" and value.v or 0) + delta
+            return self:resolveValue(value, whole, axis) + delta
         end
-        self:moveTo(move(dt.position.x, dx, pc and pc.exactW or screenW), move(dt.position.y, dy, pc and pc.exactH or screenH))
+        self:moveTo(move(dt.position.x, dx, pc and pc.exactW or screenW, "x"), move(dt.position.y, dy, pc and pc.exactH or screenH, "y"))
     end,
 
     -- Resize to this many pixels; if it was a percentage, keep storing a percentage
@@ -464,13 +472,27 @@ If it cannot be computed, returns the minimum default value.
     -- How big it is inside a parent of this size (already clamped by min/max size)
     wantedSize = function(self, parentW, parentH)
         local dt = self.dt
-        return self:clampSize(self:resolveValue(dt.size.w, parentW, "w"), self:resolveValue(dt.size.h, parentH, "h"))
+        return self:clampSize(self:resolveValue(dt.size.w, parentW, "w"), self:resolveValue(dt.size.h, parentH, "h"), parentW, parentH)
     end,
-    clampSize = function(self, w, h)
-        local minSize, maxSize = self.dt.minSize, self.dt.maxSize
-        if maxSize then w, h = math.min(w, maxSize[1] or w), math.min(h, maxSize[2] or h) end
-        if minSize then w, h = math.max(w, minSize[1] or 0), math.max(h, minSize[2] or 0) end
+    clampSize = function(self, w, h, parentW, parentH)
+        local dt = self.dt
+        if dt.maxSize then
+            w, h = math.min(w, self:getLimit(dt.maxSize, 1, parentW) or w), math.min(h, self:getLimit(dt.maxSize, 2, parentH) or h)
+        end
+        if dt.minSize then
+            w, h = math.max(w, self:getLimit(dt.minSize, 1, parentW) or 0), math.max(h, self:getLimit(dt.minSize, 2, parentH) or 0)
+        end
         return w, h
+    end,
+
+    -- dt.minSize / dt.maxSize = { width, height }: pixels, or a string such as "50%" or "calc(100% - 20px)".
+    -- side: 1 width, 2 height. nil when there is no limit, or a percentage of a parent whose size is not known yet
+    getLimit = function(self, limits, side, parentSize)
+        local value = limits and limits[side]
+        if not value or type(value) == "number" then return value or nil end
+        local unit = limitUnits[value]
+        if not unit or not parentSize and (unit.u == 2 or unit.relative) then return nil end
+        return self:resolveValue(unit, parentSize, side == 1 and "w" or "h")
     end,
 
 --[[
@@ -638,6 +660,7 @@ Values were already pre-parsed by _parseUnit in setPosition/setSize into a struc
   {u=6, v=N}       → percentage of screen height Nvh
   {u=7, v=N}       → multiple of own font size Nem
   {u=8, v=N}       → multiple of root font size Nrem
+  {u=10, …}        → calc() and the like, see dgsCSSCompute
 
 No regex or string operations — pure integer comparisons + simple arithmetic.
 Safe to call thousands of times per frame.
@@ -690,6 +713,10 @@ Safe to call thousands of times per frame.
 
             elseif unit == 8 then  -- rem
                 return (gRootFontSize or 15) * value.v
+
+            elseif unit == 10 then  -- calc
+                local result = dgsCSSCompute(value, function(one) return self:resolveValue(one, parentValue, axis) end)
+                return (axis == "w" or axis == "h") and result < 0 and 0 or result
             end
         end
 

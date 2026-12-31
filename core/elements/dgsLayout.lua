@@ -96,7 +96,9 @@ local function parseTracks(value)
         return out
     end
     local function add(text)
-        for part in text:gmatch("%S+") do out[#out + 1] = dgsCSSParseUnit(part) end
+        for _, part in ipairs(dgsCSSSplitTopLevel(text:gsub("%s+", " "), " ")) do
+            if part ~= "" then out[#out + 1] = dgsCSSParseUnit(part) end
+        end
     end
     if type(value) == "table" then
         for i, one in ipairs(value) do out[i] = dgsCSSParseUnit(one) end
@@ -104,7 +106,9 @@ local function parseTracks(value)
     end
     local at = 1
     while at <= #value do
-        local from, to, count, inner = value:find("repeat%s*%(%s*([%w%-]+)%s*,%s*([^)]*)%)", at)
+        local from, to, inside = value:find("repeat%s*(%b())", at)
+        local count, inner = (inside or ""):match("^%(%s*([%w%-]+)%s*,%s*(.-)%s*%)$")
+        if from and not count then return nil end
         add(value:sub(at, (from or #value + 1) - 1))
         if not from then break end
         if tonumber(count) then
@@ -134,7 +138,7 @@ end
 Distribute free space on the main axis proportionally (can be negative). Items exceeding their own min/max are fixed first, then the rest is distributed again, like CSS's algorithm.
 info.main starts from info.base and is changed to the distributed size
 ]]
-local function resolveLine(items, first, last, free, side)
+local function resolveLine(items, first, last, free, side, whole)
     local growing = free > 0
     for i = first, last do items[i].dt.flow.fixed = false end
     for _ = first, last do
@@ -150,11 +154,12 @@ local function resolveLine(items, first, last, free, side)
         local share = growing and grow < 1 and free * grow or free         -- If the sum is under 1, only distribute that much
         local over = 0
         for i = first, last do
-            local dt = items[i].dt
+            local item = items[i]
+            local dt = item.dt
             local info = dt.flow
             if not info.fixed then
                 local want = info.base + share * (growing and info.grow or info.shrink * info.base) / total
-                local low, high = dt.minSize and dt.minSize[side] or 0, dt.maxSize and dt.maxSize[side]
+                local low, high = item:getLimit(dt.minSize, side, whole) or 0, item:getLimit(dt.maxSize, side, whole)
                 local real = max(high and min(want, high) or want, low)
                 info.main, info.over = real, real - want
                 over = over + real - want
@@ -307,7 +312,7 @@ class "dgsLayout" { extends = { dgsElement2D },
         local w = not autoW and self:resolveValue(size.w, parentW, "w") or nil
         local h = not autoH and self:resolveValue(size.h, parentH, "h") or nil
         local contentW, contentH = self:getNaturalSize(w, h)
-        return self:clampSize(w or contentW, h or contentH)
+        return self:clampSize(w or contentW, h or contentH, parentW, parentH)
     end,
 
     -- How tall after the width is fixed. If the height is hardcoded, return nil
@@ -417,7 +422,7 @@ class "dgsLayout" { extends = { dgsElement2D },
         for l = 1, count do
             local line = lines[l]
             if innerMain and line.used ~= innerMain then
-                resolveLine(items, line.first, line.last, innerMain - line.used, side)
+                resolveLine(items, line.first, line.last, innerMain - line.used, side, isRow and wholeW or wholeH)
                 line.used = gapMain * (line.last - line.first)
                 for i = line.first, line.last do
                     local info = items[i].dt.flow
@@ -733,7 +738,11 @@ class "dgsLayout" { extends = { dgsElement2D },
     -- Spacing. With two numbers, like CSS: rows first, then columns
     setGap = function(self, rowGap, columnGap)
         if type(rowGap) == "table" then rowGap, columnGap = rowGap[1], rowGap[2] end
-        rowGap = tonumber(rowGap) or type(rowGap) == "string" and dgsCSSParseLength(rowGap) or 5
+        if type(rowGap) == "string" and not tonumber(rowGap) then           -- "10px 20px"
+            local row, column = rowGap:match("^%s*(%S+)%s*(%S*)")
+            rowGap, columnGap = row and dgsCSSParseLength(row), column and dgsCSSParseLength(column) or columnGap
+        end
+        rowGap = tonumber(rowGap) or 5
         self.dt.gap = { rowGap, tonumber(columnGap) or rowGap }
         self:markDirty()
         return true
@@ -891,7 +900,7 @@ dgsRegisterProperties("dgs-element2d", {
                 elseif value == "auto" then value, shrink, basis = 1, 1, "auto"
                 else
                     local parts = {}
-                    for part in value:gmatch("%S+") do parts[#parts + 1] = part end
+                    for _, part in ipairs(dgsCSSSplitTopLevel(value, " ")) do if part ~= "" then parts[#parts + 1] = part end end
                     value, shrink, basis = parts[1], parts[2], parts[3]
                     if shrink and not tonumber(shrink) then shrink, basis = nil, shrink end      -- "1 100px"
                 end

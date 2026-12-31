@@ -395,9 +395,11 @@ local function drag(x, y)
         return
     end
     local minSize, maxSize = element.dt.minSize, element.dt.maxSize
+    local parentW, parentH = element:getParentSize()
     local function limit(value, axis)
-        value = math.max(value, minSize and minSize[axis] or 10)
-        return maxSize and maxSize[axis] and math.min(value, maxSize[axis]) or value
+        local whole = axis == 1 and parentW or parentH
+        value = math.max(value, element:getLimit(minSize, axis, whole) or 10)
+        return math.min(value, element:getLimit(maxSize, axis, whole) or value)
     end
     local w = limit(dragging.w + dx * dragging.sx, 1)
     local h = limit(dragging.h + dy * dragging.sy, 2)

@@ -122,7 +122,7 @@ dgsSetCSS(dgsCreateButton(340, 60, 200, 40, "one element", false), "border: 2px 
 
 ![用 CSS 设置样式的卡片](docs/css.png)
 
-选择器可以用类型、`.类名`、`#编号`（`id` 属性）、`[名字=值]`、`>`、`+`、`~`、`:hover`、`:active`、`:focus`、`:checked`、`:disabled`、`:nth-child()` 和 `:not()`。每条声明设置同名的 DGS 属性，连字符改成驼峰写法，例如 `row-height` 就是 `rowHeight`；规则不再适用时，属性恢复成原来的值。
+选择器可以用类型、`.类名`、`#编号`（`id` 属性）、`[名字=值]`、`>`、`+`、`~`、`:hover`、`:active`、`:focus`、`:checked`、`:disabled`、`:nth-child()` 和 `:not()`。每条声明设置同名的 DGS 属性，连字符改成驼峰写法，例如 `row-height` 就是 `rowHeight`；规则不再适用时，属性恢复成原来的值。属性选择器还可以用 `^=`、`$=`、`*=`、`~=`、`|=`。长度可以写 `px`、`%`、`em`、`rem`、`vw`、`vh`、`calc()`、`min()`、`max()`、`clamp()`；`margin`、`padding`、`gap` 不支持百分比。
 
 `dgsAddStyleSheet` 也可以传 `.css` 文件的路径。它只管你的资源创建的控件，第二个参数传 `true` 时管所有资源的控件。`borderRadius`、`border`、`backgroundColor`、`backgroundImage` 也可以直接用 `dgsSetProperty` 设置。
 

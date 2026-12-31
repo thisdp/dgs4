@@ -206,8 +206,11 @@ function dgsReadColor(value)
 end
 
 
--- CSS unit parsing: number / auto / px / % / fr / vw / vh / em / rem / function
--- Returns {u = unit number, v = value}; u: 0=number 1=auto 2=% 3=px 4=fr 5=vw 6=vh 7=em 8=rem 9=fn
+local parseMath
+
+-- CSS unit parsing: number / auto / px / % / fr / vw / vh / em / rem / calc() / function
+-- Returns {u = unit number, v = value}; u: 0=number 1=auto 2=% 3=px 4=fr 5=vw 6=vh 7=em 8=rem 9=fn 10=calc (see below)
+-- A string that is no length gives the number 0 ("0" itself gives { u = 3, v = 0 })
 function dgsCSSParseUnit(value)
     if value == nil then return nil end
     if type(value) == "number" then return value end
@@ -218,9 +221,9 @@ function dgsCSSParseUnit(value)
     local v = value:lower()
     if v == "auto" then return { u = 1 } end
 
-    local num, suffix = v:match("^([%d.]+)([%a%%]*)$")
-    if num then
-        local n = tonumber(num)
+    local num, suffix = v:match("^([+-]?[%d.]+)([%a%%]*)$")
+    local n = num and tonumber((num:gsub("^%+", "")))
+    if n then
         if suffix == "" or suffix == "px" then return { u = 3, v = n } end
         if suffix == "%" then return { u = 2, v = n } end
         if suffix == "fr" then return { u = 4, v = n } end
@@ -229,8 +232,107 @@ function dgsCSSParseUnit(value)
         if suffix == "em" then return { u = 7, v = n } end
         if suffix == "rem" then return { u = 8, v = n } end
     end
+    if v:find("(", 1, true) then return parseMath(v) or 0 end
 
     return 0
+end
+
+--[[
+calc(), min(), max() and clamp(). They may be nested; a number without a unit counts as pixels where a length is needed.
+The result is { u = 10, op, a, b, ..., number = true when it has no unit, relative = true when it contains a percentage };
+a, b, ... are numbers, { u =, v = } or further operations. dgsCSSCompute turns it into a number.
+]]
+local FUNCTIONS = { calc = 1, min = 1, max = 1, clamp = 3 }
+
+function parseMath(text)
+    local at = 1
+    local readSum
+
+    local function isNumber(item) return type(item) == "number" or item.number end
+    local function join(op, a, b)
+        local number, relative = true, false
+        for _, item in ipairs({ a, b }) do
+            number = number and isNumber(item)
+            relative = relative or type(item) == "table" and (item.relative or item.u == 2)
+        end
+        return { u = 10, op, a, b, number = number or nil, relative = relative or nil }
+    end
+
+    local function readOne()
+        at = text:find("%S", at) or #text + 1
+        local name, after = text:match("^(%a*)%(()", at)
+        if name then
+            if name ~= "" and not FUNCTIONS[name] then return end
+            at = after
+            local result, count = nil, 0
+            local low
+            while true do
+                local item = readSum()
+                if not item then return end
+                count = count + 1
+                if name == "clamp" then             -- clamp(low, value, high) = max(low, min(value, high))
+                    if count == 1 then low = item elseif count == 2 then result = item else result = join("min", result, item) end
+                else
+                    result = result and join(name, result, item) or item
+                end
+                at = text:find("%S", at) or #text + 1
+                local mark = text:sub(at, at)
+                at = at + 1
+                if mark == ")" then break end
+                if mark ~= "," or name == "" or name == "calc" then return end
+            end
+            if count < (FUNCTIONS[name] or 1) or name == "clamp" and count > 3 then return end
+            return low and join("max", low, result) or result
+        end
+        local token, finish = text:match("^([+-]?[%d.]+[%a%%]*)()", at)
+        if not token then return end
+        at = finish
+        local item = dgsCSSParseUnit(token)
+        if type(item) ~= "table" or item.u == 1 or item.u == 4 then return end      -- auto and fr have no place here
+        return token:find("[%a%%]$") and item or item.v
+    end
+
+    local function readProduct()
+        local left = readOne()
+        while left do
+            local mark, after = text:match("^%s*([*/])()", at)
+            if not mark then return left end
+            at = after
+            local right = readOne()
+            if not right then return end
+            if mark == "*" and not isNumber(left) and not isNumber(right) then return end
+            if mark == "/" and (not isNumber(right) or dgsCSSCompute(right) == 0) then return end
+            left = join(mark, left, right)
+        end
+    end
+
+    function readSum()
+        local left = readProduct()
+        while left do
+            local mark, after = text:match("^%s*([+-])()", at)
+            if not mark then return left end
+            at = after
+            local right = readProduct()
+            if not right then return end
+            left = join(mark, left, right)
+        end
+    end
+
+    local result = readOne()
+    if not result or text:find("%S", at) then return end
+    if type(result) == "number" then return { u = 10, "+", result, 0, number = true } end
+    return result
+end
+
+-- resolve(unit) gives the pixels of a { u =, v = }; only needed when there are any
+function dgsCSSCompute(item, resolve)
+    if type(item) == "number" then return item end
+    if item.u ~= 10 then return resolve(item) end
+    local op, a, b = item[1], dgsCSSCompute(item[2], resolve), dgsCSSCompute(item[3], resolve)
+    if op == "+" then return a + b elseif op == "-" then return a - b
+    elseif op == "*" then return a * b elseif op == "/" then return a / b
+    elseif op == "min" then return a < b and a or b end
+    return a > b and a or b
 end
 
 -- ==================== CSS generic font names ====================

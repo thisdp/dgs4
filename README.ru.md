@@ -122,7 +122,7 @@ dgsSetCSS(dgsCreateButton(340, 60, 200, 40, "one element", false), "border: 2px 
 
 ![Карточка, оформленная с помощью CSS](docs/css.png)
 
-В селекторах можно использовать тип, `.class`, `#id` (свойство `id`), `[name=value]`, `>`, `+`, `~`, `:hover`, `:active`, `:focus`, `:checked`, `:disabled`, `:nth-child()` и `:not()`. Объявление задаёт свойство DGS с тем же именем в camelCase: `row-height` — это `rowHeight`. Когда правило перестаёт действовать, свойство получает прежнее значение.
+В селекторах можно использовать тип, `.class`, `#id` (свойство `id`), `[name=value]`, `>`, `+`, `~`, `:hover`, `:active`, `:focus`, `:checked`, `:disabled`, `:nth-child()` и `:not()`. Объявление задаёт свойство DGS с тем же именем в camelCase: `row-height` — это `rowHeight`. Когда правило перестаёт действовать, свойство получает прежнее значение. В селекторах атрибутов работают также `^=`, `$=`, `*=`, `~=` и `|=`. Длины: `px`, `%`, `em`, `rem`, `vw`, `vh`, `calc()`, `min()`, `max()` и `clamp()`; `margin`, `padding` и `gap` не принимают проценты.
 
 `dgsAddStyleSheet` принимает и путь к файлу `.css`. Правила действуют на элементы, созданные вашим ресурсом, а если второй аргумент равен `true` — на элементы всех ресурсов. Свойства `borderRadius`, `border`, `backgroundColor` и `backgroundImage` можно задавать и через `dgsSetProperty`.
 
