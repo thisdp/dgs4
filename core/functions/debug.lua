@@ -9,7 +9,6 @@ Debug layer: /debugdgs [0|1|2|3], style follows DGS 3
   3  disabled elements can be selected too; it writes which file and line created each element from then on
 
 Differences from DGS 3: text is reassembled only every 0.1 seconds, and the time shown is the average over that interval.
-When the old dgs is also installed, /debugdgs responds in both, and this left panel shifts right; /debugdgs4 controls only this set.
 This file loads on first use.
 ]]
 
@@ -59,30 +58,28 @@ local function tally()
 end
 
 local function writeOverview(now)
-    local old = getResourceFromName("dgs")
-    local left = old and old ~= resource and getResourceState(old) == "running" and 600 or 0
     local top = screenH * 0.4
     local n, state, mouse = math.max(frames, 1), gElementState, gInputState.mousePos
     local all = (updateMs + drawMs) / n
     local x, y = getCursorPosition()
-    write(left + 5, top - 175, {
+    write(5, top - 175, {
         ("DGS 4 (%s) | Free VMemory: %dM"):format(getResourceName(resource), dxGetStatus().VideoMemoryFreeForMTA),
         ("Memory used: %.2fK"):format(collectgarbage("count")),
         ("%sCPU Time(All-Update-Draw): %.2fms-%.2fms-%.2fms"):format(all <= 8 and GREEN or all <= 20 and YELLOW or RED, all, updateMs / n, drawMs / n),
     })
-    write(left + 10, top - 130, {
+    write(10, top - 130, {
         "Cursor Pos On Screen: " .. (x and ("%d,%d"):format(x * screenW, y * screenH) or "Hidden"),
         "Cursor Pos DGS: " .. (x and ("%d,%d"):format(mouse.x, mouse.y) or "Hidden"),
         "Focused:", "Enter:", "Click L:", "Click M:", "Click R:",
     })
-    write(left + 80, top - 100, { show(state.focused), show(state.hovered), show(state.clickCandidates.left), show(state.clickCandidates.middle), show(state.clickCandidates.right) })
+    write(80, top - 100, { show(state.focused), show(state.hovered), show(state.clickCandidates.left), show(state.clickCandidates.middle), show(state.clickCandidates.right) })
 
     local total, visible, types, resources = tally()
-    write(left + 10, top - 25, { GREEN .. "Rendering: " .. visible, YELLOW .. "Created: " .. total })
+    write(10, top - 25, { GREEN .. "Rendering: " .. visible, YELLOW .. "Created: " .. total })
     local counts, names = {}, {}
     for i = 1, math.min(#types, math.floor((screenH - top) / LINE) - 2) do counts[i], names[i] = types[i][2], types[i][1] end
-    write(left + 15, top + 5, counts)
-    write(left + 50, top + 5, names)
+    write(15, top + 5, counts)
+    write(50, top + 5, names)
 
     local right = {
         ("FPS: %.0f | Repainted: %.1f per frame"):format(frames * 1000 / math.max(now - since, 1), painted / n),
@@ -95,7 +92,7 @@ local function writeOverview(now)
     for i = 1, #resources do
         right[#right + 1] = ("%s : %s%d#FFFFFF/%s%d"):format(resources[i][1], GREEN, resources[i][3], YELLOW, resources[i][2])
     end
-    write(left + 300, top - 130, right)
+    write(300, top - 130, right)
 end
 
 local function writeElement(element)
